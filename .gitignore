@@ -1,2 +1,3 @@
 # NTFS alternate data streams (Windows/WSL copy artifacts)
 *:Zone.Identifier
+node_modules/
