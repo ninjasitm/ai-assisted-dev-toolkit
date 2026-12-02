@@ -1,0 +1,128 @@
+{
+  "runtimePlaceholders": [
+    "ISSUE_ID",
+    "ISSUE_KEY",
+    "FEATURE_NAME",
+    "NAME"
+  ],
+  "skills": {
+    "global": [
+      "acli",
+      "autonomous-mode",
+      "bkt-cli",
+      "brainstorming",
+      "code-review",
+      "code-simplifier",
+      "debugger",
+      "design-system",
+      "dispatching-parallel-agents",
+      "executing-plans",
+      "factory",
+      "finishing-a-development-branch",
+      "gh-cli",
+      "glab-cli",
+      "grill-me",
+      "improve-codebase-architecture",
+      "learn",
+      "linear-cli",
+      "orient-to-recent-work",
+      "ponytail",
+      "ponytail-audit",
+      "ponytail-debt",
+      "ponytail-gain",
+      "ponytail-help",
+      "ponytail-review",
+      "receiving-code-review",
+      "requesting-code-review",
+      "retro",
+      "security-reviewer",
+      "subagent-driven-development",
+      "systematic-debugging",
+      "test-driven-development",
+      "using-git-worktrees",
+      "using-superpowers",
+      "verification-before-completion",
+      "writing-plans",
+      "writing-skills"
+    ],
+    "project": [
+      "issue-tracker",
+      "logging",
+      "project-documentation"
+    ]
+  },
+  "settings": {
+    "global": {
+      "agents": [
+        "api-specialist",
+        "documenter",
+        "feature-builder",
+        "green",
+        "implementer",
+        "planner",
+        "red",
+        "refactor",
+        "researcher",
+        "reviewer",
+        "tdd"
+      ],
+      "commands": [
+        "factory",
+        "implement",
+        "ponytail",
+        "ponytail-audit",
+        "ponytail-debt",
+        "ponytail-gain",
+        "ponytail-help",
+        "ponytail-review",
+        "review-pr",
+        "review-staged",
+        "specify",
+        "tasks"
+      ],
+      "rules": [
+        "agent-conduct",
+        "logging-comments",
+        "ponytail",
+        "subagent-workflow"
+      ]
+    },
+    "project": {
+      "agents": [
+        "admin-portal",
+        "backend-architect",
+        "frontend-developer"
+      ],
+      "commands": [
+        "assign-tasks",
+        "bootstrap",
+        "bootstrap-patch",
+        "bootstrap-upgrade",
+        "commit-push",
+        "constitution",
+        "create-skill",
+        "implement-feature",
+        "implement-fixes",
+        "plan",
+        "playwright-test",
+        "release-notes",
+        "review"
+      ],
+      "rules": [
+        "api-server",
+        "coding-standards",
+        "component-structure",
+        "core-libraries",
+        "environment-tooling",
+        "logging",
+        "prisma-migrations",
+        "project-context",
+        "server-client-separation",
+        "testing-quality",
+        "ui-accessibility",
+        "version-control",
+        "what-to-avoid"
+      ]
+    }
+  }
+}

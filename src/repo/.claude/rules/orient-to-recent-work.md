@@ -5,7 +5,7 @@ description: "Orient to recent project activity before non-trivial tasks."
 
 # Orient to Recent Work
 
-Follow the protocol defined in [../../.agents/skills/orient-to-recent-work/SKILL.md](../../.agents/skills/orient-to-recent-work/SKILL.md).
+Load and follow the `orient-to-recent-work` skill.
 
 Key rules:
 - Run the orientation protocol at session start and before any multi-file change.

@@ -3,6 +3,8 @@ name: dispatching-parallel-agents
 description: Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies
 ---
 
+For the subagent workflow, use the project file `.claude/rules-snippets/subagent-workflow.md` when present; otherwise read the bundled [subagent-workflow.md](subagent-workflow.md). References below mean that selected input.
+
 # Dispatching Parallel Agents
 
 ## Overview
@@ -13,7 +15,7 @@ When multiple substantial units of work can proceed without interfering, doing t
 
 ## When to Use
 
-Read and follow [the shared subagent workflow](../../../.claude/rules-snippets/subagent-workflow.md#split-before-dispatch) for phase-by-phase splitting, ownership, dependencies, and host fallbacks. This skill gives examples; it does not redefine that workflow.
+Read and follow the selected subagent workflow, Split Before Dispatch for phase-by-phase splitting, ownership, dependencies, and host fallbacks. This skill gives examples; it does not redefine that workflow.
 
 ```dot
 digraph when_to_use {
@@ -145,7 +147,7 @@ For full-stack or cross-cutting features, dispatch domain specialists in paralle
 | Cross-app monorepo  | Specialist per app                                            | Same feature in `apps/web` + `apps/api` (no shared packages) |
 
 **Safe to parallelize:** Writers have disjoint writable scopes and settled inputs. A shared read-only file or settled contract does not require waiting.
-**Wait:** A lane that needs another lane's unfinished output, or that writes a conflicting file or shared mutable resource, runs after that dependency is reconciled. Build the dependency graph first; see `.claude/rules-snippets/subagent-workflow.md`.
+**Wait:** A lane that needs another lane's unfinished output, or that writes a conflicting file or shared mutable resource, runs after that dependency is reconciled. Build the dependency graph first; see the selected subagent workflow.
 
 ## When NOT to Use
 

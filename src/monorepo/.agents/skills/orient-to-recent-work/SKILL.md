@@ -22,8 +22,8 @@ Before starting a non-trivial task, build a compact mental model of what has hap
 
 ## Protocol (do once per session, hold the result)
 
-1. **Read `CHANGELOG.md` [Unreleased]** — pending changes the team is preparing
-2. **Read the most recent released section of `CHANGELOG.md`** — what just shipped
+1. **If `CHANGELOG.md` exists, read [Unreleased]** — pending changes the team is preparing. If absent, skip both changelog steps and use recent commits and available project history instead.
+2. **If `CHANGELOG.md` exists, read its most recent released section** — what just shipped
 3. **Run `git log --oneline -20`** — recent commits at a glance
 4. **For commits that touch files you'll modify, run `git show <hash> --stat`** — scope only, not the full diff
 5. **Hold this mental model in working memory** for the session; re-run only if task scope changes dramatically

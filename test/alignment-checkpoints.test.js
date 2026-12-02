@@ -406,7 +406,8 @@ for (const layout of LAYOUTS) {
 
   test(`${layout}: factory alignment text keeps the fit-review link and does not add a fit-file pattern or request.md`, () => {
     const content = read(layout, FACTORY);
-    assert.match(content, /\]\(\.\.\/\.\.\/\.\.\/\.claude\/rules-snippets\/fit-review\.md\)/);
+    assert.match(content, /`\.claude\/rules-snippets\/fit-review\.md` → \[fit-review\]\(bundled\/rules-snippets\/fit-review\.md\)/);
+    assert.match(content, /use the project file if present; otherwise use the linked copy bundled in this skill/);
     assert.doesNotMatch(content, /`fit-[^`]*\.md`/);
     assert.doesNotMatch(content, /request\.md/);
     assert.doesNotMatch(content, /sha256|content hash|fit hash/i);

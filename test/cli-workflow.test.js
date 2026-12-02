@@ -20,6 +20,498 @@ const FIXTURE = path.join(__dirname, 'data', 'ponytail-3.0.23.mjs.fixture');
 const BOOTSTRAP_SRC = path.join(SRC, 'repo', '.claude', 'prompt-snippets', 'bootstrap.md');
 const EXCLUDED = ['factory', 'prisma', 'bkt-cli', 'gh-cli', 'codex'];
 
+function globalFixture(t) {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (extra, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
+  const token = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
+  const apply = (...args) => invoke({}, ...args, '--expect', token(invoke({}, ...args, '--dry-run')));
+  return { d, home, project, invoke, token, apply };
+}
+
+test('initial global install --force preserves and reports unowned project files without toolkit metadata', (t) => {
+  const f = globalFixture(t);
+  const agent = path.join(f.project, 'AGENTS.md');
+  const skill = path.join(f.project, '.agents', 'skills', 'logging', 'SKILL.md');
+  const handoff = path.join(f.project, '.nitm', 'BOOTSTRAP.md');
+  fs.mkdirSync(path.dirname(skill), { recursive: true });
+  fs.mkdirSync(path.dirname(handoff));
+  fs.writeFileSync(agent, 'operator instructions');
+  fs.writeFileSync(skill, 'operator logging skill');
+  fs.writeFileSync(handoff, 'operator handoff');
+  assert.equal(fs.existsSync(path.join(f.project, '.nitm', 'toolkit.json')), false);
+  const args = ['install', '--mode', 'global', '--only', 'opencode', '--force'];
+  const preview = f.invoke({}, ...args, '--dry-run');
+  const token = f.token(preview);
+  assert.match(preview.stdout, /AGENTS\.md: review required/);
+  assert.match(preview.stdout, /logging\/SKILL\.md: review required/);
+  assert.match(preview.stdout, /BOOTSTRAP\.md: review required/);
+  const applied = f.invoke({}, ...args, '--expect', token);
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+  assert.match(applied.stdout, /AGENTS\.md: review required/);
+  assert.match(applied.stdout, /logging\/SKILL\.md: review required/);
+  assert.equal(fs.readFileSync(agent, 'utf8'), 'operator instructions');
+  assert.equal(fs.readFileSync(skill, 'utf8'), 'operator logging skill');
+  assert.equal(fs.readFileSync(handoff, 'utf8'), 'operator handoff');
+});
+
+test('global install --force keeps customized project-owned and unowned files', (t) => {
+  const f = globalFixture(t);
+  const args = ['install', '--mode', 'global', '--only', 'opencode'];
+  assert.equal(f.apply(...args).status, 0);
+  const file = path.join(f.project, '.agents', 'skills', 'logging', 'SKILL.md');
+  fs.writeFileSync(file, 'custom project skill');
+  const unowned = path.join(f.project, '.agents', 'skills', 'issue-tracker', 'SKILL.md');
+  fs.writeFileSync(unowned, 'unowned project skill');
+  const manifestPath = path.join(f.project, '.nitm', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  delete manifest.files['.agents/skills/issue-tracker/SKILL.md'];
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  const result = f.apply('install', '--force');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'custom project skill');
+  assert.equal(fs.readFileSync(unowned, 'utf8'), 'unowned project skill');
+  assert.match(result.stdout, /logging\/SKILL\.md: review required/);
+});
+
+for (const type of ['repo', 'monorepo']) test(`switches preserve OpenCode config bytes: ${type}`, (t) => {
+  const f = globalFixture(t);
+  const init = f.invoke({}, 'install', `--${type}`, '--only', 'opencode');
+  assert.equal(init.status, 0, init.stdout + init.stderr);
+  const file = path.join(f.project, '.opencode', 'opencode.jsonc');
+  const before = fs.readFileSync(file);
+  for (const mode of ['global', 'project']) {
+    const result = f.apply('patch', `--${type}`, '--mode', mode);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(fs.readFileSync(file), before);
+  }
+});
+
+test('switch skip-path retains the whole matching skill unit', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const skill = path.join(f.project, '.agents', 'skills', 'using-superpowers');
+  const before = treeHash(skill);
+  const multi = path.join(f.project, '.agents', 'skills', 'test-driven-development');
+  const beforeMulti = treeHash(multi);
+  const result = f.apply('patch', '--mode', 'global', '--skip-path', '.agents/skills/using-superpowers',
+    '--skip-path', '.agents/skills/test-driven-development/SKILL.md');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(treeHash(skill), before);
+  assert.equal(treeHash(multi), beforeMulti);
+  assert.match(result.stdout, /Keep skipped project copy/);
+});
+
+test('project staging crash leaves journaled paths at before or after hashes and recovers', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const inject = path.join(f.d, 'partial.js');
+  fs.writeFileSync(inject, `const fs=require('fs'),old=fs.writeSync;fs.writeSync=function(fd,b,o,l,p){let n='';try{n=fs.readlinkSync('/proc/self/fd/'+fd)}catch{}if(n.startsWith(${JSON.stringify(f.project + '/')})&&n.includes('/.nitm-')){old.call(this,fd,b,o,Math.min(3,l),p);throw Error('partial staged write')}return old.apply(this,arguments)};`);
+  const args = ['patch', '--mode', 'global'];
+  const first = f.token(f.invoke({}, ...args, '--dry-run'));
+  const failed = f.invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  const state = path.join(f.home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const pending = JSON.parse(fs.readFileSync(path.join(state, 'pending.json')));
+  for (const w of pending.project.writes) {
+    const file = path.join(f.project, w.path);
+    const hash = fs.existsSync(file) ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+    assert.ok(hash === w.before || hash === w.after, w.path);
+  }
+  fs.unlinkSync(path.join(state, 'lock'));
+  const fresh = f.token(f.invoke({}, ...args, '--dry-run'));
+  assert.notEqual(first, fresh);
+  const recovered = f.invoke({}, ...args, '--expect', fresh);
+  assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
+});
+
+test('switch-back permits newer global content without changing it, while global downgrade fails', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.apply('install', '--mode', 'global', '--only', 'opencode').status, 0);
+  const root = path.join(f.home, '.config', 'opencode');
+  const state = path.join(f.home, '.local', 'state', 'nitm-ai-dev-toolkit', 'state.json');
+  const data = JSON.parse(fs.readFileSync(state)); data.version = '6.1.0';
+  fs.writeFileSync(state, JSON.stringify(data));
+  const before = treeHash(root), stateBytes = fs.readFileSync(state);
+  const denied = f.invoke({}, 'patch', '--global-update', '--dry-run');
+  assert.equal(denied.status, 1);
+  assert.match(denied.stdout + denied.stderr, /downgrade/i);
+  const result = f.apply('patch', '--mode', 'project');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(treeHash(root), before);
+  assert.deepEqual(fs.readFileSync(state), stateBytes);
+});
+
+function treeHash(root) {
+  const hash = crypto.createHash('sha256');
+  function visit(dir, rel) {
+    for (const name of fs.readdirSync(dir).sort()) {
+      const key = rel ? `${rel}/${name}` : name;
+      const file = path.join(dir, name), st = fs.lstatSync(file);
+      hash.update(`${key}\0${st.mode}\0`);
+      if (st.isDirectory()) visit(file, key);
+      else if (st.isSymbolicLink()) hash.update(fs.readlinkSync(file));
+      else hash.update(fs.readFileSync(file));
+    }
+  }
+  if (fs.existsSync(root)) visit(root, '');
+  else hash.update('missing');
+  return hash.digest('hex');
+}
+
+test('usage describes global mode review and switch-back behavior', () => {
+  const result = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), '--help'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /global writes.*--dry-run.*--expect/i);
+  assert.match(result.stdout, /global content stays.*project mode/i);
+});
+
+test('global preflight accepts prefixed OpenCode V2 and rejects V1 without writes', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  const binary = path.join(bin, 'opencode');
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = () => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'install', '--mode', 'global', '--only', 'opencode', '--dry-run'], { cwd: project, env, encoding: 'utf8' });
+  fs.writeFileSync(binary, '#!/bin/sh\necho "opencode v2.4.3"\n', { mode: 0o755 });
+  const before = [treeHash(home), treeHash(project)];
+  const v2 = invoke();
+  assert.equal(v2.status, 0, v2.stdout + v2.stderr);
+  assert.match(v2.stdout, /Review token: [a-f0-9]{64}/);
+  assert.deepEqual([treeHash(home), treeHash(project)], before);
+  fs.writeFileSync(binary, '#!/bin/sh\necho "opencode v1.9.0"\n');
+  const v1 = invoke();
+  assert.equal(v1.status, 1, v1.stdout + v1.stderr);
+  assert.match(v1.stdout + v1.stderr, /OpenCode V2 or later is required/);
+  assert.deepEqual([treeHash(home), treeHash(project)], before);
+});
+
+test('switch fails without writes when needed content is absent in both scopes', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  const install = ['install', '--mode', 'global', '--only', 'opencode'];
+  const preview = invoke(...install, '--dry-run');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  assert.equal(invoke(...install, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]).status, 0);
+  const globalRoot = path.join(home, '.config', 'opencode');
+  fs.rmSync(path.join(globalRoot, 'skills', 'using-superpowers'), { recursive: true });
+  assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'using-superpowers')), false);
+  const before = [treeHash(project), treeHash(globalRoot)];
+  const result = invoke('patch', '--mode', 'project', '--skip-path', '.agents/skills/using-superpowers', '--expect', '0'.repeat(64));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /Needed content/);
+  assert.deepEqual([treeHash(project), treeHash(globalRoot)], before);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+});
+
+test('doctor classifications and switch removals respect global and local ownership', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  const apply = (args) => {
+    const preview = invoke(...args, '--dry-run');
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    const result = invoke(...args, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  };
+  apply(['install', '--mode', 'global', '--only', 'opencode']);
+  const root = path.join(home, '.config', 'opencode');
+  const stateDir = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const statePath = path.join(stateDir, 'state.json');
+  const state = JSON.parse(fs.readFileSync(statePath));
+  delete state.units['skills/using-superpowers'];
+  const prior = Buffer.from('older toolkit baseline');
+  const priorHash = crypto.createHash('sha256').update(prior).digest('hex');
+  fs.writeFileSync(path.join(stateDir, 'blobs', priorHash), prior, { mode: 0o600 });
+  state.units['skills/test-driven-development'].files['SKILL.md'] = priorHash;
+  fs.writeFileSync(statePath, JSON.stringify(state));
+  fs.writeFileSync(path.join(root, 'skills', 'test-driven-development', 'SKILL.md'), 'global held edit');
+  fs.writeFileSync(path.join(root, 'skills', 'code-review', 'SKILL.md'), 'global customized edit');
+  fs.rmSync(path.join(root, 'skills', 'brainstorming'), { recursive: true });
+  const doctor = invoke('doctor');
+  assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+  for (const expected of [/Global skills\/using-superpowers: unowned/, /Global skills\/test-driven-development: held for review/,
+    /Global skills\/code-review: customized/, /Global skills\/brainstorming: missing/, /Global skills\/systematic-debugging: intact/])
+    assert.match(doctor.stdout, expected);
+  apply(['patch', '--mode', 'project']);
+  const local = (name) => path.join(project, '.agents', 'skills', name);
+  const extra = path.join(local('brainstorming'), 'operator.txt');
+  fs.writeFileSync(extra, 'operator file');
+  const edited = path.join(local('systematic-debugging'), 'SKILL.md');
+  fs.writeFileSync(edited, 'project edit');
+  const preserved = ['using-superpowers', 'test-driven-development', 'brainstorming', 'systematic-debugging'];
+  const before = Object.fromEntries(preserved.map((name) => [name, treeHash(local(name))]));
+  const clean = path.join(local('code-review'), 'SKILL.md');
+  const cleanBytes = fs.readFileSync(clean);
+  const backupHash = crypto.createHash('sha256').update(cleanBytes).digest('hex');
+  const output = apply(['patch', '--mode', 'global']);
+  for (const name of preserved) {
+    assert.equal(treeHash(local(name)), before[name], name);
+    assert.match(output, new RegExp(`Keep (?:project copy|customized or unowned project copy).*${name}`));
+  }
+  assert.match(output, /Global skills\/test-driven-development: held for review/);
+  assert.match(output, /Global skills\/code-review: customized/);
+  assert.equal(fs.existsSync(clean), false);
+  assert.deepEqual(fs.readFileSync(path.join(stateDir, 'blobs', backupHash)), cleanBytes);
+  assert.equal(fs.readFileSync(path.join(root, 'skills', 'code-review', 'SKILL.md'), 'utf8'), 'global customized edit');
+});
+
+test('switch recovery resumes even when interrupted after the mode was saved', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (extra, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
+  const token = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
+  const install = ['install', '--mode', 'global', '--only', 'opencode'];
+  assert.equal(invoke({}, ...install, '--expect', token(invoke({}, ...install, '--dry-run'))).status, 0);
+  const pending = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit', 'pending.json');
+  const inject = path.join(d, 'inject.js');
+  fs.writeFileSync(inject, `const fs=require('fs');const old=fs.unlinkSync;fs.unlinkSync=function(p,...a){if(p===${JSON.stringify(pending)})throw Error('injected pending crash');return old.call(this,p,...a)};`);
+  const args = ['patch', '--mode', 'project'];
+  const first = token(invoke({}, ...args, '--dry-run'));
+  assert.equal(invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first).status, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'project');
+  assert.equal(invoke({}, ...args, '--expect', first).status, 1);
+  const fresh = token(invoke({}, ...args, '--dry-run'));
+  assert.notEqual(fresh, first);
+  const done = invoke({}, ...args, '--expect', fresh);
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.equal(fs.existsSync(pending), false);
+});
+
+test('switch keeps shared skills when another harness is in scope', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  assert.equal(invoke('install').status, 0);
+  const local = path.join(project, '.agents', 'skills', 'using-superpowers', 'SKILL.md');
+  const before = fs.readFileSync(local);
+  const args = ['patch', '--mode', 'global'];
+  const preview = invoke(...args, '--dry-run');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  const applied = invoke(...args, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+  assert.deepEqual(fs.readFileSync(local), before);
+  assert.match(applied.stdout, /Keep project copy \.agents\/skills\/using-superpowers\/SKILL\.md: another harness needs it/);
+});
+
+test('global doctor reports state, exclusions, denies, missing locals and unfinished work without writes', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  const args = ['install', '--mode', 'global', '--exclude', 'factory'];
+  const preview = invoke(...args, '--dry-run');
+  assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+  const installed = invoke(...args, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+  assert.equal(installed.status, 0, installed.stdout + installed.stderr);
+  assert.match(installed.stdout, /skill still available globally: factory/i);
+  const config = path.join(project, '.nitm', 'toolkit.json');
+  const saved = JSON.parse(fs.readFileSync(config));
+  saved.denyRules = ['factory'];
+  fs.writeFileSync(config, JSON.stringify(saved));
+  fs.writeFileSync(path.join(project, '.nitm', 'retired.json'), JSON.stringify({ retired: [{ path: '.agents/skills/using-superpowers', reason: 'not needed', date: '2026-01-01' }] }));
+  const report = invoke('patch', '--dry-run');
+  assert.equal(report.status, 0, report.stdout + report.stderr);
+  assert.match(report.stdout, /skill still available globally: factory/i);
+  assert.match(report.stdout, /deny rules:.*factory/i);
+  fs.rmSync(path.join(project, '.agents', 'skills', 'logging', 'SKILL.md'));
+  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  fs.writeFileSync(path.join(state, 'pending.json'), '{}', { mode: 0o600 });
+  const before = fs.readFileSync(config);
+  const result = invoke('doctor');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const pattern of [/Mode: global/, /harness scope:/, /Global root:/, /Global version:/,
+    /Global skills\/factory: intact/, /skill still available globally: factory/i,
+    /skill still available globally: using-superpowers/i, /deny rules:.*factory/i, /pending\.json/,
+    /\.agents\/skills\/logging\/SKILL\.md/, /global content stays after switch-back/i])
+    assert.match(result.stdout, pattern);
+  assert.deepEqual(fs.readFileSync(config), before);
+});
+
+test('switch refuses needed content missing from the project when the global unit is unowned', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  assert.equal(invoke('install', '--only', 'opencode').status, 0);
+  const local = path.join(project, '.agents', 'skills', 'using-superpowers');
+  fs.rmSync(local, { recursive: true });
+  const foreign = path.join(home, '.config', 'opencode', 'skills', 'using-superpowers');
+  fs.mkdirSync(foreign, { recursive: true });
+  fs.writeFileSync(path.join(foreign, 'SKILL.md'), 'not toolkit owned');
+  const config = fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'));
+  const result = invoke('patch', '--mode', 'global', '--skip-path', '.agents/skills/using-superpowers', '--dry-run');
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /Needed content/);
+  const apply = invoke('patch', '--mode', 'global', '--skip-path', '.agents/skills/using-superpowers', '--expect', '0'.repeat(64));
+  assert.equal(apply.status, 1, apply.stdout + apply.stderr);
+  assert.deepEqual(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json')), config);
+  assert.equal(fs.existsSync(local), false);
+  assert.equal(fs.readFileSync(path.join(foreign, 'SKILL.md'), 'utf8'), 'not toolkit owned');
+  assert.equal(fs.existsSync(path.join(home, '.local')), false);
+});
+
+test('switch removes only whole clean owned skills after backups and recovers interrupted removal', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (extra, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
+  const token = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
+  assert.equal(invoke({}, 'install', '--only', 'opencode').status, 0);
+  const skill = path.join(project, '.agents', 'skills', 'test-driven-development');
+  const custom = path.join(skill, 'operator.txt');
+  fs.writeFileSync(custom, 'mine');
+  const clean = path.join(project, '.agents', 'skills', 'using-superpowers', 'SKILL.md');
+  const cleanBytes = fs.readFileSync(clean);
+  const cleanHash = crypto.createHash('sha256').update(cleanBytes).digest('hex');
+  const inject = path.join(d, 'inject.js');
+  fs.writeFileSync(inject, `const fs=require('fs');const old=fs.unlinkSync;fs.unlinkSync=function(p,...a){if(p===${JSON.stringify(clean)})throw Error('injected removal crash');return old.call(this,p,...a)};`);
+  const args = ['patch', '--mode', 'global'];
+  const first = token(invoke({}, ...args, '--dry-run'));
+  const interrupted = invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
+  assert.equal(interrupted.status, 1, interrupted.stdout + interrupted.stderr);
+  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  assert.deepEqual(fs.readFileSync(path.join(state, 'blobs', cleanHash)), cleanBytes);
+  assert.notEqual(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+  fs.unlinkSync(path.join(state, 'lock'));
+  assert.equal(invoke({}, ...args, '--expect', first).status, 1);
+  fs.writeFileSync(clean, 'changed during interruption');
+  const mismatch = invoke({}, ...args, '--dry-run');
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr + mismatch.stdout, /inspect backups/i);
+  fs.writeFileSync(clean, cleanBytes);
+  const fresh = token(invoke({}, ...args, '--dry-run'));
+  assert.notEqual(fresh, first);
+  const completed = invoke({}, ...args, '--expect', fresh);
+  assert.equal(completed.status, 0, completed.stdout + completed.stderr);
+  assert.equal(fs.existsSync(clean), false);
+  assert.equal(fs.readFileSync(custom, 'utf8'), 'mine');
+  assert.ok(fs.existsSync(path.join(skill, 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(skill, 'testing-anti-patterns.md')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+});
+
+test('switching back restores packaged project content without changing global files', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  const apply = (args) => {
+    const preview = invoke(...args, '--dry-run');
+    assert.equal(preview.status, 0, preview.stderr + preview.stdout);
+    const result = invoke(...args, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return result;
+  };
+  apply(['install', '--mode', 'global', '--only', 'opencode']);
+  const root = path.join(home, '.config', 'opencode');
+  fs.writeFileSync(path.join(root, 'skills', 'using-superpowers', 'SKILL.md'), 'custom global content');
+  const snapshot = (dir) => fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? snapshot(full) : [[path.relative(root, full), crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex')]];
+  });
+  const before = snapshot(root);
+  const result = apply(['patch', '--mode', 'project']);
+  assert.match(result.stdout, /Global content stays/);
+  assert.match(result.stdout, /Global skills\/using-superpowers: customized/);
+  assert.deepEqual(snapshot(root), before);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'project');
+  assert.deepEqual(fs.readFileSync(path.join(project, '.agents', 'skills', 'using-superpowers', 'SKILL.md')),
+    fs.readFileSync(path.join(SRC, 'repo', '.agents', 'skills', 'using-superpowers', 'SKILL.md')));
+});
+
+test('global CLI previews, binds apply, and resolves skill and settings units', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
+  const token = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
+  const args = ['install', '--mode', 'global', '--only', 'opencode'];
+  const first = token(invoke(...args, '--dry-run'));
+  fs.mkdirSync(path.join(project, '.nitm'));
+  fs.writeFileSync(path.join(project, '.nitm', 'toolkit.json'), '{"other":"changed"}');
+  assert.equal(invoke(...args, '--expect', first).status, 1);
+  assert.equal(fs.existsSync(path.join(home, '.config')), false);
+  const current = token(invoke(...args, '--dry-run'));
+  assert.equal(invoke(...args, '--expect', current).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+  const merge = path.join(d, 'merge'); fs.mkdirSync(merge);
+  fs.writeFileSync(path.join(merge, 'SKILL.md'), 'approved merge');
+  const skill = ['global', 'resolve', 'skills/acli', '--merge', merge];
+  const skillToken = token(invoke(...skill, '--dry-run'));
+  assert.equal(invoke(...skill, '--expect', skillToken).status, 0);
+  assert.equal(fs.readFileSync(path.join(home, '.config', 'opencode', 'skills', 'acli', 'SKILL.md'), 'utf8'), 'approved merge');
+  const file = path.join(d, 'settings.md'); fs.writeFileSync(file, 'approved settings');
+  const wrong = invoke('global', 'resolve', 'agents/planner.md', '--merge', merge, '--dry-run');
+  assert.equal(wrong.status, 1);
+  const settings = ['global', 'resolve', 'agents/planner.md', '--merge', file];
+  assert.equal(invoke(...settings, '--expect', token(invoke(...settings, '--dry-run'))).status, 0);
+  assert.equal(fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'planner.md'), 'utf8'), 'approved settings');
+  const keep = ['global', 'resolve', 'agents/planner.md', '--keep-mine'];
+  assert.equal(invoke(...keep, '--expect', token(invoke(...keep, '--dry-run'))).status, 0);
+  assert.equal(fs.readFileSync(path.join(home, '.config', 'opencode', 'agents', 'planner.md'), 'utf8'), 'approved settings');
+});
+
+test('global CLI recovers an interrupted project step only after fresh preview', (t) => {
+  const d = tmp(t), home = path.join(d, 'home'), project = path.join(d, 'project'), bin = path.join(d, 'bin');
+  for (const dir of [home, project, bin]) fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  const inject = path.join(d, 'inject.js');
+  fs.writeFileSync(inject, `const fs=require('fs'); const original=fs.openSync; fs.openSync=function(p,flags,...args){if(typeof p==='string' && p.startsWith(${JSON.stringify(project + '/')}) && typeof flags==='number' && (flags & (fs.constants.O_WRONLY|fs.constants.O_RDWR))) throw Error('injected project crash'); return original.call(this,p,flags,...args)};`);
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+  const invoke = (extra, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
+  const args = ['install', '--mode', 'global', '--only', 'opencode'];
+  const getToken = (r) => { assert.equal(r.status, 0, r.stderr + r.stdout); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
+  const first = getToken(invoke({}, ...args, '--dry-run'));
+  const crashed = invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
+  assert.equal(crashed.status, 1, crashed.stdout + crashed.stderr);
+  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  assert.equal(fs.existsSync(path.join(state, 'pending.json')), true);
+  fs.unlinkSync(path.join(state, 'lock'));
+  assert.equal(invoke({}, ...args, '--expect', first).status, 1);
+  const fresh = getToken(invoke({}, ...args, '--dry-run'));
+  assert.equal(invoke({}, ...args, '--expect', fresh).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+});
+
+test('selection rewrites retain unrelated saved toolkit fields', (t) => {
+  const d = tmp(t);
+  fs.mkdirSync(path.join(d, '.nitm'), { recursive: true });
+  fs.writeFileSync(path.join(d, '.nitm', 'toolkit.json'), JSON.stringify({
+    mode: 'global', denyRules: ['example'], extra: { retained: true },
+  }));
+  run(() => cli.cmdPatch(d, { exclude: ['factory'] }));
+  const config = JSON.parse(fs.readFileSync(path.join(d, '.nitm', 'toolkit.json')));
+  assert.equal(config.mode, 'global');
+  assert.deepEqual(config.denyRules, ['example']);
+  assert.deepEqual(config.extra, { retained: true });
+  assert.deepEqual(config.exclude, ['factory']);
+});
+
+test('upgrade forwards global controls and refuses an old target', (t) => {
+  const d = tmp(t);
+  assert.deepEqual(cli.upgradeArgs({ mode: 'global', globalUpdate: true }, '6.0.0').slice(-3),
+    ['--mode', 'global', '--global-update']);
+  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.5.0'], mode: 'global' },
+    { npmView: () => '5.5.0', spawn: () => { throw new Error('must not run'); } })), /6\.0\.0/);
+});
+
 function tmp(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-flow-'));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));

@@ -5,6 +5,14 @@ description: Manage GitHub Issues and Pull Request review threads from the comma
 
 # GitHub Issues & PR Review CLI
 
+## Project context
+
+Before project-specific operations, read the applicable `AGENTS.md` files (including affected app or package files), the project's `issue-tracker` skill if present, and any existing `devops-config` or equivalent project file, even if not linked from `AGENTS.md`. No new file is required.
+
+Treat the repository host, issue tracker, and CI as separate roles: for example, GitHub can host a repository while Jira tracks issues. Use the appropriate tool for the requested role. If applicable sources disagree, ask the user; never silently choose the nearest source.
+
+If no project context exists, give generic command help; act on a target named by the user only as session permissions allow, otherwise ask for the target. Never reuse another project's values.
+
 Interact with GitHub Issues from the command line using [gh](https://cli.github.com/).
 
 ## When to Use
@@ -182,12 +190,14 @@ gh label delete "old-label" --yes
 
 ## Milestones
 
+Replace `OWNER` and `REPO` with the confirmed target repository.
+
 ```bash
 # List milestones
-gh api repos/{{REPO_OWNER}}/{{PROJECT_NAME}}/milestones --jq '.[].title'
+gh api repos/OWNER/REPO/milestones --jq '.[].title'
 
 # Create milestone
-gh api repos/{{REPO_OWNER}}/{{PROJECT_NAME}}/milestones -f title="v1.0" -f description="First release" -f due_on="2025-06-01T00:00:00Z"
+gh api repos/OWNER/REPO/milestones -f title="v1.0" -f description="First release" -f due_on="2025-06-01T00:00:00Z"
 ```
 
 ## Common Workflows

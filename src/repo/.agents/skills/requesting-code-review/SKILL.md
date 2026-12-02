@@ -3,6 +3,8 @@ name: requesting-code-review
 description: Use when completing tasks, implementing major features, or before merging to verify work meets requirements
 ---
 
+In a monorepo, identify each affected app or package, read its applicable `AGENTS.md` alongside the root context, and use scoped test commands. For app-specific work, use `apps/<app>/docs/features/` (substitute the actual app name); follow project conventions for packages and cross-app work.
+
 # Requesting Code Review
 
 Dispatch superpowers:code-reviewer subagent to catch issues before they cascade.

@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const link = '../../../.claude/rules-snippets/subagent-workflow.md#split-before-dispatch';
 
 for (const variant of ['repo', 'monorepo']) {
   test(`${variant} parallel-dispatch skills follow phase-level split guidance`, () => {
@@ -13,7 +12,10 @@ for (const variant of ['repo', 'monorepo']) {
     const development = fs.readFileSync(path.join(directory, 'subagent-driven-development', 'SKILL.md'), 'utf8');
 
     for (const contents of [dispatch, development]) {
-      assert.ok(contents.includes(link));
+      assert.match(contents, /use the project file `\.claude\/rules-snippets\/subagent-workflow\.md` when present; otherwise read the bundled \[subagent-workflow\.md\]\(subagent-workflow\.md\)/);
+    }
+    for (const skill of ['dispatching-parallel-agents', 'subagent-driven-development']) {
+      assert.match(fs.readFileSync(path.join(directory, skill, 'subagent-workflow.md'), 'utf8'), /## Split Before Dispatch/);
     }
     assert.match(dispatch, /2\+ substantial implementation lanes with settled, independent inputs/);
     assert.match(dispatch, /shared read-only file or settled contract does not require waiting/);

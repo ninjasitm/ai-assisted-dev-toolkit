@@ -24,6 +24,12 @@ This is the single completion checklist for bootstrap, patch, and upgrade. Guide
 - **Retirement is not removal.** Retiring a skill in `.nitm/retired.json` stops the toolkit re-adding it; it does not unload a skill already on disk. Do not install external skills or change permissions automatically.
 - `npx nitm-ai-dev-toolkit doctor` is advisory. Its output does not decide completion.
 
+## Global-mode exception
+
+Only in confirmed OpenCode global mode, the CLI may perform the previewed global actions below; the Completion Contract's prohibition remains in force for project mode and all other actions. Portable items live in `~/.config/opencode` only; a differing `XDG_CONFIG_HOME` is refused. Bootstrap `issue-tracker`, `logging`, `project-documentation`, and project inputs locally; recommended extra skills remain local. OpenCode's native resolution decides which copy loads; do not change placement or configuration to override it. Leave the `.agents/skills` config entry and folder untouched for resolution.
+
+Read and follow the Global-mode review and migration section of `bootstrap-patch.md` before applying global changes or migrating 5.x values. The CLI never edits OpenCode config; the agent proposes only the individually approved changes described there. Project agent permission calibration and the pinned Slim and plugin steps remain project-only, never global.
+
 ## Usage
 
 ```
@@ -61,7 +67,7 @@ The template ships files for every stack, tracker and test tool. Decide what app
   ```
 
   A directory path retires every file under it. Patch and upgrade never re-add retired paths, and doctor reports them as retired, not missing. Never delete files to retire them; that removes nothing from the template.
-- **`design-system` (UI projects):** a standard initial install may copy the skill before bootstrap runs; keep it as the operator's file. `patch` and `upgrade` add it only when a UI is detected. Setup is UI-only: for a project with a UI, find its existing design docs, tokens, shared components and design references, then add one short pointer in the existing `AGENTS.md` that links `.agents/skills/design-system/SKILL.md` and those docs (skip it if a pointer exists). Ask the operator about anything missing; never invent a visual style or copy existing docs. With no UI, add no pointer or activation, and offer to retire the skill in `.nitm/retired.json`. If the detector misses a known UI (for example a non-JavaScript stack) or reports "needs review", ask the operator and follow the normal approved path (`patch --dry-run`, then approval); do not change detection.
+- **`design-system` (UI projects):** a standard initial install may copy the skill before bootstrap runs; keep it as the operator's file. `patch` and `upgrade` add it only when a UI is detected. Setup is UI-only: for a project with a UI, find its existing design docs, tokens, shared components and design references, then add one short pointer in the existing `AGENTS.md` that names the `design-system` skill ID and links those docs (skip it if a pointer exists). Ask the operator about anything missing; never invent a visual style or copy existing docs. With no UI, add no pointer or activation, and offer to retire the skill in `.nitm/retired.json`. If the detector misses a known UI (for example a non-JavaScript stack) or reports "needs review", ask the operator and follow the normal approved path (`patch --dry-run`, then approval); do not change detection.
 - **Override tracker detection** with `"trackers": ["github"]` (or `[]` for none) when the git origin does not name the tracker, for example a Linear project hosted on GitHub.
 
 ## Process

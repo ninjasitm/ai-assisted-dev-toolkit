@@ -1,0 +1,33 @@
+{
+  "id": "001-global-project-install",
+  "feature": "v6 global and project OpenCode installation",
+  "feature_dir": "docs/features/global-project-install",
+  "issue_key": null,
+  "spec_route": "spec",
+  "size": "large",
+  "tracking": "none",
+  "tracker_states": null,
+  "tracker_errors": [],
+  "branch": "factory/001-global-project-install",
+  "worktree": true,
+  "worktree_path": "/mnt/projects/nitm/ai-assisted-dev-toolkit-worktrees/001-global-project-install",
+  "mr": null,
+  "failed_stage": null,
+  "stage": "accept",
+  "round": 3,
+  "lenses": [
+    "code",
+    "security",
+    "ux"
+  ],
+  "reviews": {
+    "code": "pass",
+    "security": "pass",
+    "ux": "pass",
+    "requirements": "pass",
+    "approver": "approve"
+  },
+  "approvalMode": "human",
+  "createdAt": "2026-12-01T19:44:00Z",
+  "updatedAt": "2026-12-01T23:59:00Z"
+}

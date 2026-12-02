@@ -320,7 +320,8 @@ test('lens gate: a missing independent review is BLOCKED on its lens with failed
 test('mode selector: push-mr and the local merge are exclusive', () => {
   for (const layout of LAYOUTS) {
     const text = skill(layout);
-    assert.match(text, /Mode selector \(exclusive\): `\{\{MERGE_MODE\}\}` exactly `push-mr` runs the push-mr procedure below, and never the local merge\./, layout + ': exclusive selector');
+    assert.match(text, /Mode selector \(exclusive\): `<MERGE_MODE>` exactly `push-mr` runs the push-mr procedure below, and never the local merge\./, layout + ': exclusive selector');
+    assert.match(text, /read the seven settings from the current project's `factory\/README\.md`/, layout + ': project setting source');
     assert.ok(!/after the local merge below/.test(text), layout + ': no "after the local merge" wording');
   }
 });
@@ -337,7 +338,7 @@ test('push-mr cleanup (X11): the local branch is deleted only when the forge sou
 test('auto: the wording names the publish procedure, keeps the forge merge and the QA pass human, and matches the README', () => {
   for (const layout of LAYOUTS) {
     const text = skill(layout);
-    assert.match(rowOf(text, 'APPROVAL_MODE'), /`auto` runs the publish procedure on an agent `APPROVE`/, layout + ': placeholder wording');
+    assert.match(rowOf(read(`${layout}/factory/README.md`), 'APPROVAL_MODE'), /`auto`: run the publish procedure on an agent `APPROVE`/, layout + ': settings wording');
     assert.ok(!/merges on `APPROVE`/.test(text), layout + ': no "merges on APPROVE"');
     assert.match(text, /the forge merge stays the human gate/, layout + ': forge merge stays human');
     const readme = read(`${layout}/factory/README.md`);
@@ -459,13 +460,18 @@ test('UI work (X13): visual fixes are direct, the mockup rule is referenced, the
   for (const layout of LAYOUTS) {
     const text = routing(skill(layout));
     assert.match(text, /\*\*UI work\.\*\* Simple visual fixes are implemented directly by the UI builder with no question\./, layout + ': simple direct');
-    assert.match(text, /The mockup question follows the canonical rule in \[subagent-workflow\]\(\.\.\/\.\.\/\.\.\/\.claude\/rules-snippets\/subagent-workflow\.md#ui-work-routing\) \(UI Work Routing\)/, layout + ': canonical link');
+    assert.match(text, /The mockup question follows the canonical rule in \[subagent-workflow\]\(bundled\/rules-snippets\/subagent-workflow\.md#ui-work-routing\) \(UI Work Routing\)/, layout + ': canonical link');
+    assert.match(skill(layout), /For each input below use the project file if present; otherwise use the linked copy bundled in this skill\./, layout + ': project-first fallback');
+    assert.match(skill(layout), /`\.claude\/rules-snippets\/subagent-workflow\.md` → \[subagent-workflow\]\(bundled\/rules-snippets\/subagent-workflow\.md\)/, layout + ': selected input');
     assert.match(text, /this skill stores only the answer, in `job\.json` `mockups` \(`true` or `false`\)/, layout + ': storage only');
     assert.match(text, /The mockup answer never selects the builder, and the initial build is always `implementer`\./, layout + ': answer never selects builder');
     assert.match(text, /If no answer is recorded when the affected dispatch is due, obtain it before that dispatch, and the UI repair waits\./, layout + ': waits');
   }
-  const canonical = read('src/repo/.claude/rules-snippets/subagent-workflow.md');
-  assert.match(canonical, /### UI Work Routing/, 'canonical UI Work Routing heading exists');
+  for (const layout of LAYOUTS) {
+    for (const file of ['.claude/rules-snippets/subagent-workflow.md', '.agents/skills/factory/bundled/rules-snippets/subagent-workflow.md']) {
+      assert.match(read(`${layout}/${file}`), /### UI Work Routing/, layout + ': UI Work Routing heading exists in ' + file);
+    }
+  }
 });
 
 test('entry points (X12): the builder row names two destinations, and routing is not restated, in all four harnesses', () => {
@@ -485,8 +491,9 @@ test('entry points (X12): the builder row names two destinations, and routing is
 test('README: one PREVIEW_MERGE row, the preview handoff paragraph before the approval-mode bullets, and the in-place rule (P9, P10)', () => {
   for (const layout of LAYOUTS) {
     const readme = read(`${layout}/factory/README.md`);
-    const rows = readme.split('\n').filter((l) => l.startsWith('| PREVIEW_MERGE |'));
+    const rows = section(readme, '## Placeholders', '## Invocations').split('\n').filter((l) => l.startsWith('| PREVIEW_MERGE |'));
     assert.equal(rows.length, 1, layout + ': one PREVIEW_MERGE row');
+    assert.match(readme.slice(readme.indexOf('## Project settings')), /\| PREVIEW_MERGE \| \{\{PREVIEW_MERGE\}\} \|/, layout + ': project setting');
     const approval = readme.indexOf('## Approval modes');
     const handoff = readme.indexOf('When local preview is active and eligible, both modes merge and deploy locally first');
     const human = readme.indexOf('- **`human`** (default).');
@@ -499,9 +506,11 @@ test('README: one PREVIEW_MERGE row, the preview handoff paragraph before the ap
 
 test('placeholders: PREVIEW_MERGE is in the skill, the factory README, the root README, and both bootstrap placeholder tables', () => {
   for (const layout of LAYOUTS) {
-    assert.match(skill(layout), /\| PREVIEW_MERGE \| Local preview settings, a JSON object/, layout + ': skill placeholder row');
-    assert.match(skill(layout), /`\{"enabled": true, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": \[\]\}`/, layout + ': default value');
-    assert.match(read(`${layout}/factory/README.md`), /\| PREVIEW_MERGE \|/, layout + ': factory README placeholder row');
+    assert.match(skill(layout), /read the seven settings from the current project's `factory\/README\.md`:.*PREVIEW_MERGE/, layout + ': skill reads project setting');
+    const readme = read(`${layout}/factory/README.md`);
+    assert.match(readme, /\| PREVIEW_MERGE \| Local preview settings, a JSON object/, layout + ': factory README placeholder row');
+    assert.match(readme, /`\{"enabled": true, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": \[\]\}`/, layout + ': default value');
+    assert.match(readme, /\| PREVIEW_MERGE \| \{\{PREVIEW_MERGE\}\} \|/, layout + ': project setting placeholder');
     assert.match(read(`${layout}/.claude/prompt-snippets/bootstrap.md`), /\{\{PREVIEW_MERGE\}\}/, layout + ': bootstrap placeholder');
   }
   assert.match(read('README.md'), /\{\{PREVIEW_MERGE\}\}/, 'root README placeholder');
@@ -548,7 +557,8 @@ test('round 4 (NEW2): a reused worktree reruns the bootstrap only when the appro
 test('round 4 (NEW3): push-mr finish sets files aside only after the main checkout is on the default branch with no operation in progress and a clean tracked tree', () => {
   for (const layout of LAYOUTS) {
     const text = skill(layout);
-    assert.match(text, /Then, only if the main checkout is on `\{\{DEFAULT_BRANCH\}\}`, no merge, rebase, cherry-pick, or other operation is in progress, and its tracked tree is clean, set the main checkout's feature copies aside with local merge step 3 \(otherwise leave every file untouched and report it\)/, layout + ': finish precondition');
+    assert.match(text, /Then, only if the main checkout is on `<DEFAULT_BRANCH>`, no merge, rebase, cherry-pick, or other operation is in progress, and its tracked tree is clean, set the main checkout's feature copies aside with local merge step 3 \(otherwise leave every file untouched and report it\)/, layout + ': finish precondition');
+    assert.match(text, /read the seven settings from the current project's `factory\/README\.md`: DEFAULT_BRANCH/, layout + ': project default branch');
   }
 });
 

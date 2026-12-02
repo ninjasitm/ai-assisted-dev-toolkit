@@ -61,7 +61,7 @@ Missing inputs: <none, or the list>
 
 ## Where the report goes
 
-Under Factory, the orchestrator saves the report once per acceptance decision, as `round-<R>/retro-<D>.md` in the job folder. The first two lines are the basis header copied from the current `decision.md`: `Decision` and `Tested commit`. Before saving, build those two lines from `decision.md`. If the file exists and its first two lines match, skip: it was saved for this decision and tested commit. If it exists and they differ, do not overwrite it. The rules are in `.agents/skills/factory/SKILL.md`, section Retro. A manual run on a job saves the same file only when the operator asks. A manual run with no job prints the report in chat and writes nothing.
+Under Factory, the orchestrator saves the report once per acceptance decision, as `round-<R>/retro-<D>.md` in the job folder. The first two lines are the basis header copied from the current `decision.md`: `Decision` and `Tested commit`. Before saving, build those two lines from `decision.md`. If the file exists and its first two lines match, skip: it was saved for this decision and tested commit. If it exists and they differ, do not overwrite it. For Factory runs, follow the `factory` skill, section Retro; if unavailable, ask the operator before proceeding with a Factory run. A manual run on a job saves the same file only when the operator asks. A manual run with no job prints the report in chat and writes nothing.
 
 ## Guardrails for this skill
 

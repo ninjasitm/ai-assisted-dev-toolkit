@@ -22,7 +22,7 @@ Plan how to implement the supplied feature or requirement; a prior specification
 > **📋 Standards**: Reference [Patterns](../rules-snippets/patterns.md) for architecture patterns.
 
 1. **Load Feature Context**:
-   - Use the supplied requirement as sufficient input. Ask targeted questions only when the request is unclear; do not require creating a specification first. When it is unclear, run a grill-me round: read and follow [grill-me](../../.agents/skills/grill-me/SKILL.md).
+   - Use the supplied requirement as sufficient input. Ask targeted questions only when the request is unclear; do not require creating a specification first. When it is unclear, run a grill-me round: load and follow the `grill-me` skill.
    - Conditional: offer a disposable prototype only when discussion and examples cannot settle one blocking behavior, UI, or state question and a runnable demo can. Get the user's permission; keep it isolated and synthetic, with no commits or external operations, and carry forward only the answer.
    - For UI work in the plan, follow the UI Work Routing section of [subagent-workflow](../rules-snippets/subagent-workflow.md).
    - Conditional: for a domain term that blocks requirements, resolve it from examples and the existing glossary or ADRs first; ask only about unresolved intent, with no automatic glossary or ADR edits.

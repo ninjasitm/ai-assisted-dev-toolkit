@@ -68,7 +68,7 @@ Runtime discovery/authentication must use the active instance and location; neve
 
 ## Domain Specialist Selection
 
-When dispatching implementation tasks, match the specialist to the domain. Autonomous runs use this same routing and never default to one agent (see [autonomous-mode](../../.agents/skills/autonomous-mode/SKILL.md)):
+When dispatching implementation tasks, match the specialist to the domain. Autonomous runs use this same routing and never default to one agent (see the `autonomous-mode` skill):
 
 | Domain                             | Specialist             |
 | ---------------------------------- | ---------------------- |

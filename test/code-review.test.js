@@ -21,7 +21,7 @@ const SKILL = '.agents/skills/code-review/SKILL.md';
 const REVIEW = '.claude/prompt-snippets/review.md';
 const REVIEW_PR = '.claude/prompt-snippets/review-pr.md';
 const REVIEW_STAGED = '.claude/prompt-snippets/review-staged.md';
-const READ_SKILL = 'Read and follow `.agents/skills/code-review/SKILL.md`';
+const READ_SKILL = 'Load and follow the `code-review` skill';
 
 const read = (layout, file) => fs.readFileSync(path.join(ROOT, layout, file), 'utf8');
 
@@ -143,7 +143,7 @@ test('lens field lines appear only in review.md, never in the skill or the scope
 for (const layout of LAYOUTS) {
   test(`${layout}: /review activates the skill, reports the lenses, and keeps git commands out`, () => {
     const review = read(layout, REVIEW);
-    assert.match(review, /If no argument, resolve local scope per `\.agents\/skills\/code-review\/SKILL\.md`/);
+    assert.match(review, /If no argument, resolve local scope per the `code-review` skill/);
     assert.ok(review.includes(READ_SKILL), 'read-and-follow link for the skill');
     assert.match(review, /or report it as not assessed\. Never write a pass for an unassessed lens\./);
     assert.equal(review.split('### Lenses').length - 1, 1, 'one canonical Lenses block');
@@ -170,7 +170,7 @@ for (const layout of LAYOUTS) {
     assert.match(pr, /Evidence boundary: the PR host's base-to-head diff plus the PR's own comments and threads\./);
     assert.match(pr, /Staged, unstaged, untracked, and local-branch files are not review input\./);
     assert.match(pr, /If the PR diff cannot be fetched, stop and report it/);
-    assert.match(pr, /Read and follow `\.agents\/skills\/code-review\/SKILL\.md` for the requirements source\. If none applies, mark the requirements-fit lens not assessed/);
+    assert.match(pr, /Load and follow the `code-review` skill for the requirements source\. If none applies, mark the requirements-fit lens not assessed/);
     assert.match(pr, /including its Lenses block \(scope is the PR diff\)/);
     // No local git command may widen PR evidence.
     assert.doesNotMatch(pr, /git (diff|ls-files|status|add|stash)/);

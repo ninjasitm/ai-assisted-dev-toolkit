@@ -78,7 +78,7 @@ for (const layout of LAYOUTS) {
 
   test(`orchestration: ${layout} dispatch skill defers to the shared workflow and requires exclusive writable paths`, () => {
     const s = read(`${layout}/${SKILL}`);
-    assert.match(s, /subagent-workflow\.md#split-before-dispatch/);
+    assert.match(s, /selected subagent workflow, Split Before Dispatch/);
     assert.match(s, /exclusive writable paths/);
     assert.match(s, /Writers have disjoint writable scopes/);
   });

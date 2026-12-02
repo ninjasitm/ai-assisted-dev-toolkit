@@ -30,7 +30,7 @@ A UI builder (`designer`, `frontend-developer`, or `implementer` as the role tab
 - Commit on the job branch (`factory/<id>`). The orchestrator has already committed the feature docs there. Commit your code, your `tasks.md` ticks, and `qa.md` with your work. A lane worker never commits (see Lanes). Never push. Never switch branches in the main checkout, and never switch away from `factory/<id>`.
 - Do not touch `job.json` or any ticket. The orchestrator owns ticket status.
 - Your only write outside the build location is `build.md` in the job folder.
-- If you need a dev server, start the affected app on the builder port from the paths block using the project's documented port flag or env var, and stop it before you finish.
+- If you need a dev server, start it on the builder port from the paths block using the project's documented port flag or env var, and stop it before you finish.
 
 ## Method
 
@@ -161,7 +161,7 @@ The orchestrator runs the Build lanes procedure (factory skill), and each of its
 - Tag `human-only` for a product decision, an open `requires user decision` finding, external credentials or accounts, a push or external publication, a human QA check, an unresolved requirement meaning, an undefined approval or check command, or any other human decision. Never tag those `technical`. Tag a blocker `technical` only when you can cite the input that settles it.
 - Never expand scope. Work the approved plan does not cover is parked as `human-only`, with the reason.
 - Report an acceptance criterion as pass only with evidence. A criterion you did not check is `not verified`, and say so.
-- Run test, lint, and build for the affected apps and packages, using the filtered form from `AGENTS.md`. If a shared package changed, also run its downstream consumers.
 - If `tasks.md` exists (task-list route; plan-only has none, so create none), tick it as you finish each task: change `- [ ]` to `- [x]` on that line once its acceptance criteria pass and the work is committed. Leave the rest of the line, including any ticket key, unchanged. Do not tick a task you did not finish.
+- In a monorepo, run filtered test, lint and build commands for affected apps and packages and downstream consumers of changed shared packages.
 - Do not add dependencies, abstractions, or files the spec does not need.
 - Do not merge, approve, or edit reviewer files. Never write a QA result you did not observe. The QA record gates through the code reviewer and the approver, so a result written to pass a check is a fault.

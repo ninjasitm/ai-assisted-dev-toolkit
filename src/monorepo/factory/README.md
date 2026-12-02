@@ -4,14 +4,14 @@ A file-driven pipeline for feature-sized work. One orchestrator session runs a f
 
 The factory is **opt-in**. It sits alongside Feature Builder and TDD and changes nothing they do. Nothing runs until you invoke `/factory`. Quick fixes stay direct.
 
-Orchestrator: [.agents/skills/factory/SKILL.md](../.agents/skills/factory/SKILL.md). It runs on the native `planner`, `implementer`, and `reviewer` agents, and its role briefs live in `.agents/skills/factory/roles/`. See [Harnesses](#harnesses).
+Orchestrator: the `factory` skill. It runs on the native `planner`, `implementer`, and `reviewer` agents, using the role briefs bundled with that skill. See [Harnesses](#harnesses).
 
 ## Install
 
 1. **Install it.** The toolkit installer copies this folder into your project root as `factory/`.
 2. **Document your commands in `AGENTS.md`.** Agents read setup, dev, test, lint, and build commands from there, and the dev command must document how to pass a port (a flag or an env var). In a monorepo, document the root commands and the filtered form for each app and package, for example `--filter=<app>`. Without them the factory stops and asks you. Edit `factory/worktree-bootstrap.md` for the setup each new worktree needs (see Build location).
-3. **Replace the placeholders** below in `.agents/skills/factory/SKILL.md` and `.agents/skills/factory/roles/*.md`. Bootstrap does this when it runs.
-4. **Commit** `factory/README.md`, `factory/.gitignore`, and the factory skill with its role briefs. Runtime state is ignored (see Layout). Feature docs in the feature folders are committed with the code.
+3. **Fill the Factory settings** in this project's `factory/README.md`. Bootstrap does this when it runs.
+4. **Commit** `factory/README.md` and `factory/.gitignore`, along with any project-local factory skill copy. Runtime state is ignored (see Layout). Feature docs in the feature folders are committed with the code.
 5. **Run it** from your harness: `/factory <feature request>` to start from a request, or `/factory start <KEY | slug | job-id>` to pick up an existing feature. See [Harnesses](#harnesses) for each entry point.
 
 ## Placeholders
@@ -48,7 +48,7 @@ There is no queue. Start each feature with a request, a ticket key, or a slug.
 
 ## Harnesses
 
-The orchestrator and agents are the same in every harness. Each harness has its own entry point. Every role runs on a native agent: `planner` for the spec writer, the builder agent named by the routing rule (`implementer`, `designer`, or `frontend-developer`), and `reviewer` for each review lens and the approver, with the lens or approval mode named in the dispatch. The role briefs in `.agents/skills/factory/roles/` hold the Factory rules.
+The orchestrator and agents are the same in every harness. Each harness has its own entry point. Every role runs on a native agent: `planner` for the spec writer, the builder agent named by the routing rule (`implementer`, `designer`, or `frontend-developer`), and `reviewer` for each review lens and the approver, with the lens or approval mode named in the dispatch. The role briefs bundled with the `factory` skill hold the Factory rules.
 
 | Harness | Entry point | Native agents |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ The orchestrator and agents are the same in every harness. Each harness has its 
 | GitHub Copilot | `/factory` prompt (`.github/prompts/factory.prompt.md`) | `.github/agents/` |
 | Cursor | `/factory` (`.cursor/commands/factory.md`) | `.cursor/agents/` |
 | OpenCode | `/factory` (`.opencode/commands/factory.md`) | `.opencode/agents/` |
-| Codex | The factory skill (`.agents/skills/factory/SKILL.md`) | No native agent definitions. Role briefs run directly; spec and plan acceptance requires an independent review session. Single-session role switching cannot satisfy that gate (see Harness notes in SKILL.md). |
+| Codex | The `factory` skill | No native agent definitions. Role briefs run directly; spec and plan acceptance requires an independent review session. Single-session role switching cannot satisfy that gate (see Harness notes in the skill). |
 
 In OpenCode with the Slim plugin, `oracle` runs only the read-only goal-fit checks (spec A, plan B) and never reviews or approves. Read-only blocker consultation in the autonomous pass stays allowed and never authorizes anything. `designer` can be a UI builder for UI-only fixes, or an optional ux/ui reviewer when configured edit-denied. Every other role uses the native agents; see Subagent dispatch in SKILL.md.
 
@@ -86,7 +86,7 @@ When the configured Factory workflow supports the plan-only route, intake may pr
 
 ## Autonomous build
 
-After plan confirmation, a build follows the [autonomous-mode](../.agents/skills/autonomous-mode/SKILL.md) skill. It finishes every unblocked approved item first. Technical blockers go to a read-only Oracle, once for each unchanged input, and its advice is guidance, not approval. Work that still needs a person is parked and listed as exact next steps, in `build.md` under `## Needs you`. The job stops at `needs-human` only after that. A parked item keeps the job from READY, so it is never reviewed as finished or approved. Plan-only jobs have no `tasks.md`: their units are the approved plan steps. No new stage or setting is involved. An interrupted build reruns the builder. A finished BLOCKED build with valid parked records re-enters the pass on `/factory start`, without a builder rerun. Oracle's answers are saved in `build.md` under `## Oracle advice`, one line per key, so a re-dispatch never asks again.
+After plan confirmation, a build follows the `autonomous-mode` skill. It finishes every unblocked approved item first. Technical blockers go to a read-only Oracle, once for each unchanged input, and its advice is guidance, not approval. Work that still needs a person is parked and listed as exact next steps, in `build.md` under `## Needs you`. The job stops at `needs-human` only after that. A parked item keeps the job from READY, so it is never reviewed as finished or approved. Plan-only jobs have no `tasks.md`: their units are the approved plan steps. No new stage or setting is involved. An interrupted build reruns the builder. A finished BLOCKED build with valid parked records re-enters the pass on `/factory start`, without a builder rerun. Oracle's answers are saved in `build.md` under `## Oracle advice`, one line per key, so a re-dispatch never asks again.
 
 ## Retro
 
@@ -241,9 +241,22 @@ Stages, in order: `spec`, `awaiting-spec`, `plan`, `awaiting-plan`, `build`, `re
 ## Limitations
 
 - **Write boundaries are conventions.** Each agent is told which files it writes, but nothing enforces that. The real gates are the spec and plan gates, the reviewer verdicts, the approver's checks, and the merge preconditions and test run.
-- **Harness behavior varies.** Parallel review and builder resume depend on the harness. If dispatch is background-only, the orchestrator polls for each file until a 15-minute default timeout (the request can set another). A timed-out agent is never re-dispatched: the job stops at `needs-human`. See Harness notes in [SKILL.md](../.agents/skills/factory/SKILL.md).
+- **Harness behavior varies.** Parallel review and builder resume depend on the harness. If dispatch is background-only, the orchestrator polls for each file until a 15-minute default timeout (the request can set another). A timed-out agent is never re-dispatched: the job stops at `needs-human`. See Harness notes in the `factory` skill.
 - **Local merge by default.** `local` never pushes. `push-mr` pushes only on approve, and only the `factory/<id>` branch. Force-push is never used.
 - **One job at a time per checkout** is the tested path. An in-place job also holds the main checkout until it merges or is abandoned.
 - **UI lenses need a browser.** Without one they cannot verify anything and the job escalates.
 - **Tickets are best-effort.** Creation failures stop at the plan gate. Transition failures are recorded and reported.
 - **Live status:** run `npx nitm-ai-dev-toolkit factory watch` (live) or `factory status` (one-shot). Both read `jobs/*/job.json` from disk and hide closed jobs unless `--all` is passed. `factory archive` moves closed jobs, and `factory prune` deletes them. Nothing else changes files.
+## Project settings
+
+Bootstrap fills these project-local settings. Factory stops and asks when any value is missing or unfilled; `null` within PREVIEW_MERGE is an intentional value.
+
+| Setting | Value |
+| --- | --- |
+| DEFAULT_BRANCH | {{DEFAULT_BRANCH}} |
+| FACTORY_PORT_BASE | {{FACTORY_PORT_BASE}} |
+| APPROVAL_MODE | {{APPROVAL_MODE}} |
+| FACTORY_REVIEW_LENSES | {{FACTORY_REVIEW_LENSES}} |
+| FACTORY_FEATURE_PATHS | {{FACTORY_FEATURE_PATHS}} |
+| MERGE_MODE | {{MERGE_MODE}} |
+| PREVIEW_MERGE | {{PREVIEW_MERGE}} |

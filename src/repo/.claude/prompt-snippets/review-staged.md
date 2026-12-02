@@ -15,7 +15,7 @@ Review the current staged files before committing.
 1. **Load Staged Context**:
    - Run `git diff --cached` to get all staged changes
    - Run `git diff --cached --stat` for a summary of affected files
-   - Read and follow `.agents/skills/code-review/SKILL.md` for the requirements source and lens rules
+   - Load and follow the `code-review` skill for the requirements source and lens rules
    - Evidence boundary: the staged index only, via `git diff --cached`. Do not read unstaged changes or untracked files as review input, even when dirty. If nothing is staged, stop and report that. Do not fall through to unstaged or untracked changes
    - Load `AGENTS.md` for project patterns
    - Identify the scope of changes (feature, fix, refactor, etc.)

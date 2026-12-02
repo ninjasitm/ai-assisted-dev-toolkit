@@ -24,7 +24,7 @@ const read = (layout, file) => fs.readFileSync(path.join(ROOT, layout, file), 'u
 // Relative markdown links in a file, resolved against that file's directory.
 function localLinks(layout, file) {
   const dir = path.dirname(path.join(ROOT, layout, file));
-  return [...read(layout, file).matchAll(/\]\((\.\.?\/[^)#\s]+)(#[^)]*)?\)/g)]
+  return [...read(layout, file).matchAll(/\]\(((?:\.\.?\/)?[a-zA-Z0-9_.\/-]+\.md)(#[^)]*)?\)/g)]
     .map((m) => ({ target: m[1], anchor: m[2] || '', resolved: path.resolve(dir, m[1]) }));
 }
 
@@ -228,14 +228,14 @@ for (const layout of LAYOUTS) {
     const subagent = read(layout, SUBAGENT);
     assert.match(subagent, /^## Autonomous Execution and Blockers$/m);
     assert.match(subagent, /^## Turn Completion and Waiting$/m);
-    assert.match(text, /subagent-workflow\]\(\.\.\/\.\.\/\.\.\/\.claude\/rules-snippets\/subagent-workflow\.md\)/);
+    assert.match(text, /use the project file `\.claude\/rules-snippets\/subagent-workflow\.md` when present; otherwise read the bundled \[subagent-workflow\.md\]\(subagent-workflow\.md\)/);
     assert.match(text, /Dependency Graph and Parallel Batches/);
     assert.match(text, /Turn Completion and Waiting/);
   });
 
   test(`autonomous-mode: ${layout} every relative link in the skill resolves`, () => {
     const links = localLinks(layout, SKILL);
-    assert.ok(links.length >= 4, 'expected the fit-review, grill-me, and subagent-workflow links');
+    assert.ok(links.length >= 2, 'expected bundled fit-review and subagent-workflow links');
     for (const link of links) {
       assert.ok(fs.existsSync(link.resolved), `broken link: ${link.target}`);
     }
@@ -246,7 +246,7 @@ for (const layout of LAYOUTS) {
 for (const layout of LAYOUTS) {
   test(`autonomous-mode: ${layout} implement.md wires the skill into the task loop with activation and authority`, () => {
     const content = read(layout, IMPLEMENT);
-    assert.match(content, /\[autonomous-mode\]\(\.\.\/\.\.\/\.agents\/skills\/autonomous-mode\/SKILL\.md\)/);
+    assert.match(content, /`autonomous-mode` skill/);
     assert.match(content, /run every dependency-ready authorized task/);
     assert.match(content, /get read-only Oracle guidance once per technical-unknown blocker/);
     assert.match(content, /park only a blocked task and its dependents/);
@@ -258,7 +258,7 @@ for (const layout of LAYOUTS) {
 
   test(`autonomous-mode: ${layout} implement-feature schedules after approval, keeps C and D, and gates aggregate review`, () => {
     const content = read(layout, FEATURE);
-    assert.match(content, /\[autonomous-mode\]\(\.\.\/\.\.\/\.agents\/skills\/autonomous-mode\/SKILL\.md\)/);
+    assert.match(content, /`autonomous-mode` skill/);
     // Approval, when one already applies, must gate dispatch: it has to appear before the batch-dispatch rule.
     const approval = content.indexOf('If an approval gate already applies to this feature (for example a Factory spec or plan gate), it must be confirmed before any task is dispatched; honor it.');
     const dispatch = content.indexOf('Batch all ready lanes per [Split Before Dispatch]');
@@ -267,19 +267,16 @@ for (const layout of LAYOUTS) {
     assert.ok(approval < dispatch, 'an existing approval gate must come before any dispatch');
     assert.match(content, /This flow adds no new spec or plan approval requirement/);
     assert.doesNotMatch(content, /Once the task list and plan are approved/, 'no universal plan-approval prerequisite');
-    assert.match(content, /Schedule with \[autonomous-mode\]/);
+    assert.match(content, /Schedule with the `autonomous-mode` skill/);
     assert.match(content, /Approach goal-fit check C still gates each task's first build where C applies, and implementation review D still runs before aggregate review where D applies/);
     assert.match(content, /a parked mandatory task is never ticked or reported complete/);
     assert.match(content, /start aggregate review only once every mandatory task is accepted/);
   });
 
-  test(`autonomous-mode: ${layout} both wiring links resolve to the skill`, () => {
+  test(`autonomous-mode: ${layout} both consumers name the skill by ID`, () => {
     for (const file of [IMPLEMENT, FEATURE]) {
-      const links = localLinks(layout, file).filter((l) => l.target.includes('autonomous-mode'));
-      assert.equal(links.length >= 1, true, `${file} must link the skill`);
-      for (const link of links) {
-        assert.ok(fs.existsSync(link.resolved), `${file}: broken link ${link.target}`);
-      }
+      assert.match(read(layout, file), /`autonomous-mode` skill/);
+      assert.doesNotMatch(read(layout, file), /\.agents\/skills\/autonomous-mode/);
     }
   });
 
@@ -290,7 +287,7 @@ for (const layout of LAYOUTS) {
 
 test('autonomous-mode: the wiring lines are identical across layouts for implement and implement-feature', () => {
   const lines = (layout, file, token) => read(layout, file).split('\n').filter((l) => l.includes(token));
-  for (const token of ['[autonomous-mode]', 'Autonomous mode: start aggregate review']) {
+  for (const token of ['`autonomous-mode` skill', 'Autonomous mode: start aggregate review']) {
     for (const file of [IMPLEMENT, FEATURE]) {
       assert.deepEqual(lines('src/monorepo', file, token), lines('src/repo', file, token),
         `${file} differs for "${token}"`);

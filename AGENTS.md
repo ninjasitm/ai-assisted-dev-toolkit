@@ -259,7 +259,26 @@ The toolkit includes 40 pre-installed universal skills in `src/repo/.agents/skil
 | `writing-plans`                  | Creating implementation plans            |
 | `writing-skills`                 | Creating effective SKILL.md files        |
 
+## Commands
+
+Run from the repository root. This repo has no app, so there is no dev server, dev port, lint, or build step.
+
+| Task                 | Command                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Setup (for `npm test`) | `npm install --no-save --no-package-lock --no-audit --no-fund`. Node >=18. No lockfile is committed: do not use `npm ci` |
+| Dev server / port    | Not applicable                                                                                                |
+| Test                 | `npm test` (`node --test`; needs the setup step, since `test/skill-yaml.test.js` requires `yaml`)             |
+| Parity               | `bash scripts/check-parity.sh`                                                                                |
+| Skill integrity      | `npm run skills:check` (when shipped skill files change)                                                      |
+| Lint / Build         | Not applicable: no `lint` or `build` script in `package.json`                                                 |
+
+## Factory (maintainer)
+
+Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, no preview deployment. Commit, push, PR, merge, release, and deploy each need explicit approval from the user, and approval for one does not cover another.
+
 ## Maintainer Branch and Deployment Policy
+
+Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.
 
 For toolkit-maintainer work, branch from the current `dev` branch, including release preparation; `main` is the production branch and is a work base only when the user explicitly asks to patch a production issue. Keep `dev` synchronized with `main`: promptly backport or otherwise safely sync every change made on `main`—including production patches and release bookkeeping—back to `dev` after deployment. Preserve the repository’s normal review/approval gates and use a non-destructive sync; do not overwrite divergent work. If synchronization cannot be completed safely, stop and report the divergence for resolution.
 

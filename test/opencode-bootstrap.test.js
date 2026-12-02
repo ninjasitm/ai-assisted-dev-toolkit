@@ -7,6 +7,26 @@ const root = path.join(__dirname, '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
 const assertToolkitV4 = (version) => assert.ok(Number(version.split('.')[0]) >= 4, 'supported toolkit major is 4.x or later');
 
+test('both bootstrap briefs retain the prohibition and share the exact global exception', () => {
+  const sections = ['repo', 'monorepo'].map((variant) => {
+    const source = read(`src/${variant}/.claude/prompt-snippets/bootstrap.md`);
+    assert.ok(source.includes('Never remove custom, modified, global, or unknown files.'));
+    const section = source.split('## Global-mode exception\n')[1]?.split('\n## ')[0];
+    assert.ok(section);
+    for (const text of [
+      'only in confirmed OpenCode global mode',
+      '`~/.config/opencode` only',
+      'a differing `XDG_CONFIG_HOME` is refused',
+      '`issue-tracker`, `logging`, `project-documentation`, and project inputs locally',
+      "OpenCode's native resolution decides which copy loads",
+      'Leave the `.agents/skills` config entry and folder untouched',
+      'read and follow the Global-mode review and migration section',
+    ]) assert.ok(section.toLowerCase().includes(text.toLowerCase()), `missing contract: ${text}`);
+    return section;
+  });
+  assert.equal(sections[0], sections[1]);
+});
+
 // Check agent instructions and their ordering, not installed OpenCode runtime behavior.
 for (const [variant, flow, mutation] of [
   ['repo', 'bootstrap', /^### Step 4: Template Customization/m],

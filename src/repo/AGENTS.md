@@ -11,7 +11,7 @@
 
 ## Orientation to recent work
 
-The [orient-to-recent-work](.agents/skills/orient-to-recent-work/SKILL.md) skill (auto-loaded) orients you to recent project activity before any non-trivial task: CHANGELOG Unreleased, recent commits, recent decisions. Skip for trivial fixes: typos, version bumps, isolated docs updates, mechanical refactors with a known target.
+Before any non-trivial task, load and follow the `orient-to-recent-work` skill to orient to recent project activity. Skip for trivial fixes: typos, version bumps, isolated docs updates, mechanical refactors with a known target.
 
 ## Structure
 
@@ -50,7 +50,7 @@ Run from the project root. Default dev port: `{{DEV_PORT}}`.
 ### Tool Access
 
 See the `issue-tracker` skill (`.agents/skills/issue-tracker/SKILL.md`) for MCP tool prefixes, CLI fallback strategy, tracker configuration, and epic discovery workflow.
-For CLI command reference, see the matching skill: `.agents/skills/{acli,gh-cli,glab-cli,bkt-cli,linear-cli}/SKILL.md`.
+For CLI command reference, load the matching skill: `acli`, `gh-cli`, `glab-cli`, `bkt-cli`, or `linear-cli`.
 
 ## Agent Conduct & Interaction Rules
 
@@ -124,50 +124,50 @@ Detailed standards are split into focused instruction files in `.github/instruct
 
 ## Skills
 
-For detailed standards on specific topics, refer to these skills in `.agents/skills/`:
+For detailed standards on specific topics, load the named skill by ID:
 
-| Skill                     | File                                      | Purpose                                                               |
+| Skill                     | Skill ID                                      | Purpose                                                               |
 | ------------------------- | ----------------------------------------- | --------------------------------------------------------------------- |
-| **Atlassian CLI**         | `acli/SKILL.md`                           | Atlassian CLI (ACLI) command reference                                |
-| **Bitbucket CLI**         | `bkt-cli/SKILL.md`                        | Bitbucket PRs, issues, repos CLI reference                            |
-| **Brainstorming** | `brainstorming/SKILL.md` | Open ideation toward options. For blocking questions about a plan, use Grill Me instead |
-| **Branch Finish**         | `finishing-a-development-branch/SKILL.md` | Completing and merging branches                                       |
-| **Code Review** | `code-review/SKILL.md` | Read-only review of one change set against standards and requirements |
-| **Code Simplifier**       | `code-simplifier/SKILL.md`                | Analyze recently modified code for simplification opportunities       |
-| **Debugging**             | `systematic-debugging/SKILL.md`           | Structured debugging methodology                                      |
-| **Debugger**              | `debugger/SKILL.md`                       | Systematic debugging dispatch with mandatory root cause investigation |
-| **Documentation**         | `project-documentation/SKILL.md`          | README, comments, ADRs, changelogs                                    |
-| **Executing Plans**       | `executing-plans/SKILL.md`                | Following through on implementation plans                             |
-| **Factory**               | `factory/SKILL.md`                        | Opt-in spec-to-merge feature pipeline                                 |
-| **Autonomous Mode** | `autonomous-mode/SKILL.md` | Run an accepted plan's unblocked work; Oracle only for technical blockers; human-only items last |
-| **Design System** | `design-system/SKILL.md` | Reuse the project's design system when building UI (UI projects only) |
-| **Grill Me** | `grill-me/SKILL.md` | Blocking clarification of your own plan or request, before approval |
-| **Learn** | `learn/SKILL.md` | Advisory proposal after a verified Factory merge; applies nothing |
-| **Requesting Code Review** | `requesting-code-review/SKILL.md` | Best practices for asking for a review |
-| **Retro** | `retro/SKILL.md` | Advisory retrospective on a Factory acceptance decision |
-| **Git Worktrees**         | `using-git-worktrees/SKILL.md`            | Parallel development branches                                         |
-| **GitHub CLI**            | `gh-cli/SKILL.md`                         | GitHub Issues CLI command reference                                   |
-| **GitLab CLI**            | `glab-cli/SKILL.md`                       | GitLab MRs, issues, pipelines CLI reference                           |
-| **Issue Tracker**         | `issue-tracker/SKILL.md`                  | MCP tools reference, CLI fallback strategy, epic discovery            |
-| **Improve Codebase Architecture** | `improve-codebase-architecture/SKILL.md` | Opt-in architecture scan; report in chat only |
-| **Linear CLI**            | `linear-cli/SKILL.md`                     | Linear CLI command reference                                          |
-| **Logging**               | `logging/SKILL.md`                        | Structured logging standards, log levels, observability               |
-| **Orient to Recent Work** | `orient-to-recent-work/SKILL.md`          | Build context from recent project activity                            |
-| **Parallel Agents**       | `dispatching-parallel-agents/SKILL.md`    | Coordinating multiple AI agents                                       |
-| **Ponytail**              | `ponytail/SKILL.md`                       | YAGNI/stdlib/native/minimum-discipline coding mode                    |
-| **Ponytail Audit**        | `ponytail-audit/SKILL.md`                 | Whole-repo audit for over-engineering                                 |
-| **Ponytail Debt**         | `ponytail-debt/SKILL.md`                  | Track ponytail shortcuts and deferrals                                |
-| **Ponytail Gain**         | `ponytail-gain/SKILL.md`                  | Show ponytail's measured impact                                       |
-| **Ponytail Help**         | `ponytail-help/SKILL.md`                  | Quick-reference for ponytail modes and commands                       |
-| **Ponytail Review**       | `ponytail-review/SKILL.md`                | Code review focused on over-engineering                               |
-| **Review Feedback**       | `receiving-code-review/SKILL.md`          | Responding constructively to review feedback                          |
-| **Security Reviewer**     | `security-reviewer/SKILL.md`              | Security-focused code review                                          |
-| **Subagent Dev**          | `subagent-driven-development/SKILL.md`    | Breaking tasks into subagent chunks                                   |
-| **Superpowers**           | `using-superpowers/SKILL.md`              | Leveraging the full skill system                                      |
-| **TDD**                   | `test-driven-development/SKILL.md`        | Test-driven development with red-green-refactor                       |
-| **Verification**          | `verification-before-completion/SKILL.md` | Quality checks before claiming work done                              |
-| **Writing Plans**         | `writing-plans/SKILL.md`                  | Feature planning and specifications                                   |
-| **Writing Skills**        | `writing-skills/SKILL.md`                 | Creating effective SKILL.md files                                     |
+| **Atlassian CLI**         | `acli`                           | Atlassian CLI (ACLI) command reference                                |
+| **Bitbucket CLI**         | `bkt-cli`                        | Bitbucket PRs, issues, repos CLI reference                            |
+| **Brainstorming** | `brainstorming` | Open ideation toward options. For blocking questions about a plan, use Grill Me instead |
+| **Branch Finish**         | `finishing-a-development-branch` | Completing and merging branches                                       |
+| **Code Review** | `code-review` | Read-only review of one change set against standards and requirements |
+| **Code Simplifier**       | `code-simplifier`                | Analyze recently modified code for simplification opportunities       |
+| **Debugging**             | `systematic-debugging`           | Structured debugging methodology                                      |
+| **Debugger**              | `debugger`                       | Systematic debugging dispatch with mandatory root cause investigation |
+| **Documentation**         | `project-documentation`          | README, comments, ADRs, changelogs                                    |
+| **Executing Plans**       | `executing-plans`                | Following through on implementation plans                             |
+| **Factory**               | `factory`                        | Opt-in spec-to-merge feature pipeline                                 |
+| **Autonomous Mode** | `autonomous-mode` | Run an accepted plan's unblocked work; Oracle only for technical blockers; human-only items last |
+| **Design System** | `design-system` | Reuse the project's design system when building UI (UI projects only) |
+| **Grill Me** | `grill-me` | Blocking clarification of your own plan or request, before approval |
+| **Learn** | `learn` | Advisory proposal after a verified Factory merge; applies nothing |
+| **Requesting Code Review** | `requesting-code-review` | Best practices for asking for a review |
+| **Retro** | `retro` | Advisory retrospective on a Factory acceptance decision |
+| **Git Worktrees**         | `using-git-worktrees`            | Parallel development branches                                         |
+| **GitHub CLI**            | `gh-cli`                         | GitHub Issues CLI command reference                                   |
+| **GitLab CLI**            | `glab-cli`                       | GitLab MRs, issues, pipelines CLI reference                           |
+| **Issue Tracker**         | `issue-tracker`                  | MCP tools reference, CLI fallback strategy, epic discovery            |
+| **Improve Codebase Architecture** | `improve-codebase-architecture` | Opt-in architecture scan; report in chat only |
+| **Linear CLI**            | `linear-cli`                     | Linear CLI command reference                                          |
+| **Logging**               | `logging`                        | Structured logging standards, log levels, observability               |
+| **Orient to Recent Work** | `orient-to-recent-work`          | Build context from recent project activity                            |
+| **Parallel Agents**       | `dispatching-parallel-agents`    | Coordinating multiple AI agents                                       |
+| **Ponytail**              | `ponytail`                       | YAGNI/stdlib/native/minimum-discipline coding mode                    |
+| **Ponytail Audit**        | `ponytail-audit`                 | Whole-repo audit for over-engineering                                 |
+| **Ponytail Debt**         | `ponytail-debt`                  | Track ponytail shortcuts and deferrals                                |
+| **Ponytail Gain**         | `ponytail-gain`                  | Show ponytail's measured impact                                       |
+| **Ponytail Help**         | `ponytail-help`                  | Quick-reference for ponytail modes and commands                       |
+| **Ponytail Review**       | `ponytail-review`                | Code review focused on over-engineering                               |
+| **Review Feedback**       | `receiving-code-review`          | Responding constructively to review feedback                          |
+| **Security Reviewer**     | `security-reviewer`              | Security-focused code review                                          |
+| **Subagent Dev**          | `subagent-driven-development`    | Breaking tasks into subagent chunks                                   |
+| **Superpowers**           | `using-superpowers`              | Leveraging the full skill system                                      |
+| **TDD**                   | `test-driven-development`        | Test-driven development with red-green-refactor                       |
+| **Verification**          | `verification-before-completion` | Quality checks before claiming work done                              |
+| **Writing Plans**         | `writing-plans`                  | Feature planning and specifications                                   |
+| **Writing Skills**        | `writing-skills`                 | Creating effective SKILL.md files                                     |
 
 ## ⚠️ CRITICAL: Orchestration Checkpoint (READ FIRST)
 
@@ -398,7 +398,7 @@ Subagents are typically **agent-initiated** — the coordinator decides when to 
 
 ### Factory (opt-in)
 
-An optional file-driven pipeline for feature-sized work, alongside Feature Builder and TDD. Start it with `/factory <request>` in Claude Code, Copilot, Cursor, or OpenCode. The orchestrator reads the project and asks only the glaring questions before it creates anything, then asks you to continue or change the answers. Resume a feature with `/factory start <KEY | slug | job-id>`. Codex runs the orchestrator skill directly. Each job belongs to a feature folder in `docs/features/`, stops at a plan gate for your confirmation before any ticket or build (after a spec gate, unless the configured Factory workflow supports plan-only and intake proposes that route for a qualifying small new feature, which you confirm), builds in its own git worktree unless you ask for `--in-place`, and moves its tickets when the project tracks them. The orchestrator is [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md). Factory uses `planner` for spec and plan, selects each builder by the Factory skill's Subagent dispatch table, and uses fresh independent sessions for review and approval. Each role's Factory rules are in its brief in `.agents/skills/factory/roles/`. Spec and plan goal-fit checks (A and B) are run by an independent Oracle or read-only reviewer, not the spec or plan author. Single-session role switching, including the Codex fallback, does not satisfy that and blocks these gates. Spec and plan confirmations stay mandatory human steps in every approval mode. When the configured workflow supports and selects the plan-only route, there is no spec to confirm, and the plan confirmation still applies. With `--retro`, each acceptance decision also saves an advisory retro report, which never changes a gate. After plan confirmation, the build works through every unblocked item and asks you only for what needs you (see the [autonomous-mode](.agents/skills/autonomous-mode/SKILL.md) skill). Setup, placeholders, and approval modes are in [factory/README.md](factory/README.md).
+An optional file-driven pipeline for feature-sized work, alongside Feature Builder and TDD. Start it with `/factory <request>` in Claude Code, Copilot, Cursor, or OpenCode. The orchestrator reads the project and asks only the glaring questions before it creates anything, then asks you to continue or change the answers. Resume a feature with `/factory start <KEY | slug | job-id>`. Codex runs the orchestrator skill directly. Each job belongs to a feature folder in `docs/features/`, stops at a plan gate for your confirmation before any ticket or build (after a spec gate, unless the configured Factory workflow supports plan-only and intake proposes that route for a qualifying small new feature, which you confirm), builds in its own git worktree unless you ask for `--in-place`, and moves its tickets when the project tracks them. Load the `factory` skill for the orchestrator and its bundled role briefs. Factory uses `planner` for spec and plan, selects each builder by the Factory skill's Subagent dispatch table, and uses fresh independent sessions for review and approval. Spec and plan goal-fit checks (A and B) are run by an independent Oracle or read-only reviewer, not the spec or plan author. Single-session role switching, including the Codex fallback, does not satisfy that and blocks these gates. Spec and plan confirmations stay mandatory human steps in every approval mode. When the configured workflow supports and selects the plan-only route, there is no spec to confirm, and the plan confirmation still applies. With `--retro`, each acceptance decision also saves an advisory retro report, which never changes a gate. After plan confirmation, the build works through every unblocked item and asks you only for what needs you (see the `autonomous-mode` skill). Setup, settings, and approval modes are in `factory/README.md` when Factory is installed.
 
 ## Documentation Requirements
 

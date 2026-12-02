@@ -5,6 +5,14 @@ description: Manage Linear issues from the command line using the linear CLI. Th
 
 # Linear CLI
 
+## Project context
+
+Before project-specific operations, read the applicable `AGENTS.md` files (including affected app or package files), the project's `issue-tracker` skill if present, and any existing `devops-config` or equivalent project file, even if not linked from `AGENTS.md`. No new file is required.
+
+Treat the repository host, issue tracker, and CI as separate roles: for example, Linear can track issues while GitLab hosts the repository. Use the appropriate tool for the requested role. If applicable sources disagree, ask the user; never silently choose the nearest source.
+
+If no project context exists, give generic command help; act on a target named by the user only as session permissions allow, otherwise ask for the target. Never reuse another project's values.
+
 A CLI to manage Linear issues from the command line, with git and jj integration.
 
 ## When to Use

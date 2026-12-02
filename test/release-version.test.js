@@ -7,6 +7,11 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+test('package announces the 6.0.0 major release', () => {
+  assert.equal(require('../package.json').version, '6.0.0');
+  assert.match(fs.readFileSync(path.join(__dirname, '../CHANGELOG.md'), 'utf8'), /^## \[6\.0\.0\]/m);
+});
+
 // Exercise the actual calculation block only, with git stubbed: no tags, pushes,
 // GitHub API calls, or publishing. Collision tags can simulate a concurrent run.
 const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/publish.yml'), 'utf8');

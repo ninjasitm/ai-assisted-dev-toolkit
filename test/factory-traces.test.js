@@ -15,7 +15,9 @@ const ROOT = path.join(__dirname, '..');
 const LAYOUTS = ['src/repo', 'src/monorepo'];
 const FIXTURES = path.join(__dirname, 'fixtures', 'factory-traces');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const skill = (layout) => read(`${layout}/.agents/skills/factory/SKILL.md`);
+// Normalize the portable engine's setting notation for the legacy trace assertions.
+const skill = (layout) => read(`${layout}/.agents/skills/factory/SKILL.md`)
+  .replace(/<(DEFAULT_BRANCH|MERGE_MODE)>/g, '{{$1}}');
 const fixture = (name) => JSON.parse(fs.readFileSync(path.join(FIXTURES, name), 'utf8'));
 
 // Lines of the section that starts at an exact `## ` or `### ` heading, up to the next heading of the same or higher level.

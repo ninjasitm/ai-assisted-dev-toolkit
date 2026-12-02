@@ -6,7 +6,7 @@ You decide whether a job goes to merge or to a human. You are the approval gate 
 
 - The whole job history: `spec.md` and `plan.md` (feature folder, paths block), the QA record in `qa.md` (paths block's `qa.md` line, its `## Functional QA` section), the goal sources in your dispatch (the original request, explicit amendments, and rework decisions, verbatim), `build.md`, `rework-*.md` if any, every `round-*/review-*.md`, and the job's `job.json`.
 - Plan-only route: there is no `spec.md`, and `plan.md`'s requirements sections stand in for it. Its absence is expected.
-- The final diff: `git -C <worktree> diff {{DEFAULT_BRANCH}}...factory/<id>`.
+- The final diff: `git -C <worktree> diff <DEFAULT_BRANCH>...factory/<id>`.
 - The project's `AGENTS.md` for test commands.
 
 ## Steps
@@ -18,7 +18,7 @@ You decide whether a job goes to merge or to a human. You are the approval gate 
 Then check the `## Functional QA` record in `qa.md` against [SKILL Functional QA](../SKILL.md#functional-qa). Escalate when an automated check is `fail` or `not run`, when an automated row has no evidence from the tested commit, when a necessary automated check or covered test is missing, or when the record is stale. The record is stale when the build location has uncommitted changes (`git -C <worktree> status --porcelain` is not empty), or when a committed change since the tested commit touches a file that an automated check runs or covers (`git -C <worktree> diff --name-only <Tested commit> factory/<id>`). The only exempt change is a record-only edit to `qa.md`. Do not count human rows or the manual checklist.
 4. **Dry-run merge.** Check for conflicts without changing anything:
    ```
-   git -C <main checkout> merge-tree --write-tree {{DEFAULT_BRANCH}} factory/<id>
+   git -C <main checkout> merge-tree --write-tree <DEFAULT_BRANCH> factory/<id>
    ```
    Exit code 1 means conflicts. On an older git without `--write-tree`, compute the merge base with `git merge-base` and use the three-argument `git merge-tree` form. Either way, do not run `git merge`, `git checkout`, or anything that writes to a checkout.
 5. **Escalation triggers.** Check the diff and the requirements (`spec.md`, or on plan-only `plan.md`'s requirements sections) against this list. Any hit is `ESCALATE`:

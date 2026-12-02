@@ -3,11 +3,15 @@ name: subagent-driven-development
 description: Use when executing implementation plans with independent tasks in the current session
 ---
 
+In a monorepo, identify each affected app or package, read its applicable `AGENTS.md` alongside the root context, and use scoped test commands. For app-specific work, use `apps/<app>/docs/features/` (substitute the actual app name); follow project conventions for packages and cross-app work.
+
+For the subagent workflow, use the project file `.claude/rules-snippets/subagent-workflow.md` when present; otherwise read the bundled [subagent-workflow.md](subagent-workflow.md). References below mean that selected input.
+
 # Subagent-Driven Development
 
 Execute plan by dispatching fresh subagent per task, with two-stage review after each: spec compliance review first, then code quality review.
 
-Read and follow [the shared subagent workflow](../../../.claude/rules-snippets/subagent-workflow.md#split-before-dispatch) to identify every ready independent lane in each authorized phase and after each reconciled batch. This skill retains per-task review requirements; it does not require implementation to be globally serial.
+Read and follow the selected subagent workflow, Split Before Dispatch to identify every ready independent lane in each authorized phase and after each reconciled batch. This skill retains per-task review requirements; it does not require implementation to be globally serial.
 
 **Core principle:** Fresh subagents for independently scoped planned work + two-stage review (spec then quality) = high quality, fast iteration
 
@@ -111,7 +115,7 @@ digraph process {
 ```
 You: I'm using Subagent-Driven Development to execute this plan.
 
-[Read plan file once: apps/{{APP_NAME}}/docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md]
+[Read plan file once: docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md]
 [Check the explicit plan goal-fit check (B) PASS and any applicable confirmation first: stop if either is missing]
 [Extract all 5 tasks with full text and context]
 [Create TodoWrite with all tasks]
@@ -260,14 +264,14 @@ Independent tasks may be implemented or reviewed in parallel when their writable
 
 When dispatching an implementer subagent, choose the agent whose expertise matches the task domain:
 
-| Task Domain                                   | Agent                  | When to Use                                               |
-| --------------------------------------------- | ---------------------- | --------------------------------------------------------- |
-| API design, databases, system architecture    | **Backend Architect**  | Schema changes, service layer, auth, performance          |
-| UI components, state management, styling      | **Frontend Developer** | Components, layouts, responsive design, accessibility     |
-| API contracts, docs, versioning               | **API Specialist**     | OpenAPI specs, client SDKs, API versioning, integration   |
-| Admin dashboards, RBAC, reporting, monitoring | **Admin Portal**       | Admin panels, roles/permissions, analytics, system health |
-| Documentation                                 | **Documenter**         | README updates, ADRs, API docs, AGENTS.md                 |
-| General implementation                        | **Implementer**        | Tasks that don't fit a specialist domain                  |
+| Task Domain                                | Agent                  | When to Use                                             |
+| ------------------------------------------ | ---------------------- | ------------------------------------------------------- |
+| API design, databases, system architecture | **Backend Architect**  | Schema changes, service layer, auth, performance        |
+| UI components, state management, styling   | **Frontend Developer** | Components, layouts, responsive design, accessibility   |
+| API contracts, docs, versioning            | **API Specialist**     | OpenAPI specs, client SDKs, API versioning, integration |
+| Admin dashboards, RBAC, reporting, monitoring | **Admin Portal**     | Admin panels, roles/permissions, analytics, system health |
+| Documentation                              | **Documenter**         | README updates, ADRs, API docs, AGENTS.md               |
+| General implementation                     | **Implementer**        | Tasks that don't fit a specialist domain                |
 
 **Multi-domain tasks:** If a task spans domains (e.g., "add endpoint with UI"), dispatch the primary domain specialist and note the secondary concern. For example, dispatch **Backend Architect** for the endpoint, then **Frontend Developer** for the UI — as separate tasks.
 

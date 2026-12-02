@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-01
+
+### Added
+
+- Opt-in `--mode global` installs 37 portable skills and reusable OpenCode agents, commands and rules globally; three skills remain project-local. Project mode remains the default. Global updates and resolutions require a reviewed preview and token.
+
+### Changed
+
+- **Breaking:** portable skill content also changes in project mode. When migrating from 5.x, review customized skills and move project-specific values into project context; edited files are treated as custom, not silently replaced. Switching back to project mode leaves global content in place.
+- Global-rule delivery to the model, denied-skill hiding, LSP function (`lsp: true` is preserved), and live tracker, Factory and merge-review agent behavior were not tested. Instruction walkthroughs are not live proof.
+
 ## [5.5.0] - 2026-11-25
 
 ### Added

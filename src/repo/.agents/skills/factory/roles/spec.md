@@ -8,10 +8,11 @@ Read these, in this order:
 
 1. The feature request in your prompt, and the goal sources the orchestrator passes in your dispatch: the original request, verbatim, and any explicit user amendments. The original request is the primary goal source. If a copy in the prompt differs from it, report the difference and follow the verbatim text.
 2. The project's `AGENTS.md` (conventions and commands).
-3. The existing code the feature touches. Inspect it. Do not write a spec or plan from the request alone.
-4. [Feature spec template](../../../../templates/feature-spec.template.md) for the section structure.
-5. The existing `plan.md` and `tasks.md` in the feature folder, plus `spec.md` on the spec route only (on plan-only, an existing `spec.md` is ignored and never read), and the change note the orchestrator gave you (`spec-<k>.md` in spec mode, `plan-<k>.md` in plan mode). Update them, do not start over blind.
-6. `intake.md` in the job folder, if the paths block lists it: the operator's answers to the intake questions. They clarify the request and win over the request text where they conflict. They also state the spec route and any `Derived:` criteria the operator confirmed.
+3. In a monorepo, read each affected app or package `AGENTS.md`; name affected `apps/` and `packages/` and downstream consumers of shared packages in the spec and plan.
+4. The existing code the feature touches. Inspect it. Do not write a spec or plan from the request alone.
+5. [Feature spec template](../bundled/templates/feature-spec.template.md) for the section structure.
+6. The existing `plan.md` and `tasks.md` in the feature folder, plus `spec.md` on the spec route only (on plan-only, an existing `spec.md` is ignored and never read), and the change note the orchestrator gave you (`spec-<k>.md` in spec mode, `plan-<k>.md` in plan mode). Update them, do not start over blind.
+7. `intake.md` in the job folder, if the paths block lists it: the operator's answers to the intake questions. They clarify the request and win over the request text where they conflict. They also state the spec route and any `Derived:` criteria the operator confirmed.
 
 ## Spec mode
 

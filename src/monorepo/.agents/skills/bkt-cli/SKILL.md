@@ -5,6 +5,14 @@ description: Manage Bitbucket pull requests, issues, and repositories from the c
 
 # Bitbucket CLI (bkt)
 
+## Project context
+
+Before project-specific operations, read the applicable `AGENTS.md` files (including affected app or package files), the project's `issue-tracker` skill if present, and any existing `devops-config` or equivalent project file, even if not linked from `AGENTS.md`. No new file is required.
+
+Treat the repository host, issue tracker, and CI as separate roles: for example, Bitbucket can host a repository while Jira tracks issues. Use the appropriate tool for the requested role. If applicable sources disagree, ask the user; never silently choose the nearest source.
+
+If no project context exists, give generic command help; act on a target named by the user only as session permissions allow, otherwise ask for the target. Never reuse another project's values.
+
 Interact with Bitbucket Cloud & Data Center from the command line using [bkt](https://github.com/avivsinai/bitbucket-cli).
 
 ## When to Use

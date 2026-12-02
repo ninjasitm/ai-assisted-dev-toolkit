@@ -3,9 +3,13 @@ name: autonomous-mode
 description: Use after an accepted task list or plan (or a supplied authorized task) to run every dependency-ready unit, get Oracle guidance once per technical-unknown blocker, park only blocked closures, and queue human-only items for the developer last. Never skips a goal-fit check, review, approval, or human gate.
 ---
 
+For fit review, use the project file `.claude/rules-snippets/fit-review.md` when present; otherwise read the bundled [fit-review.md](fit-review.md). References below mean that selected input.
+
+For the subagent workflow, use the project file `.claude/rules-snippets/subagent-workflow.md` when present; otherwise read the bundled [subagent-workflow.md](subagent-workflow.md). References below mean that selected input.
+
 # Autonomous Mode
 
-Run an accepted plan forward: every unit whose dependencies are satisfied and whose authority is in place runs now. A technical-unknown blocker gets one read-only Oracle consult. Human-only needs are never delegated or skipped; they are queued for the developer at the end. Autonomous mode never picks an agent: each task routes to its specialist by its content, exactly as it does outside autonomous mode (see [subagent-workflow](../../../.claude/rules-snippets/subagent-workflow.md), Domain Specialist Selection and UI Work Routing).
+Run an accepted plan forward: every unit whose dependencies are satisfied and whose authority is in place runs now. A technical-unknown blocker gets one read-only Oracle consult. Human-only needs are never delegated or skipped; they are queued for the developer at the end. Autonomous mode never picks an agent: each task routes to its specialist by its content, exactly as it does outside autonomous mode (see the selected subagent workflow, Domain Specialist Selection and UI Work Routing).
 
 **Announce at start:** "I'm using the autonomous-mode skill to run the accepted tasks."
 
@@ -29,7 +33,7 @@ Goal-fit checks and reviews do not gate loading. Each controls only the work at 
 - **Implementation review D** gates aggregate verification and review where D applies (`/implement-feature`). Aggregate review does not start until D has passed.
 - **Post-build fit check** gates the Factory review round it precedes, where the Factory flow requires it.
 
-Activation never weakens C, D, or the `/implement` supplied-task exception. See [fit-review](../../../.claude/rules-snippets/fit-review.md) for each letter's rules and its Applicability section.
+Activation never weakens C, D, or the `/implement` supplied-task exception. See the selected fit-review input for each letter's rules and its Applicability section.
 
 ## Calling Flow Authority
 
@@ -45,12 +49,12 @@ Activation never weakens C, D, or the `/implement` supplied-task exception. See 
 
 ## Grill-me and Fit Review Are Different Steps
 
-- **[grill-me](../grill-me/SKILL.md)** is pre-approval clarification of the user's own questions. It runs before a plan or task list is accepted. Do not run it during autonomous execution.
+- **`grill-me`** (if available; otherwise skip it) is pre-approval clarification of the user's own questions. It runs before a plan or task list is accepted. Do not run it during autonomous execution.
 - **Goal-fit checks and reviews** are independent and read-only. Goal-fit checks A, B, and C go to Oracle when it is available read-only, otherwise a fresh reviewer. D and code review go to a fresh reviewer, never Oracle. They check the work against the goals. They are not a question to the user, and they never replace a human gate.
 
 ## Scheduling
 
-Follow [subagent-workflow](../../../.claude/rules-snippets/subagent-workflow.md), Dependency Graph and Parallel Batches, to build the graph. Then:
+Follow the selected subagent workflow, Dependency Graph and Parallel Batches, to build the graph. Then:
 
 1. **Eligible unit.** A unit is eligible when its dependencies are accepted, its authority above is in place, it is not parked, and its writable scope is disjoint from the other units in the same batch. A unit with an undeclared write set runs serially until its scope is known.
 2. **Run every eligible unit.** Dispatch all dependency-ready, authorized units as batches, one batch at a time. Reconcile each result before dispatching its dependents.
@@ -105,7 +109,7 @@ A run is finished only when no eligible unit remains. Then:
 
 1. **Queue human-only items as one batch.** Give the developer one numbered list of exact actions. Each item states the action, its class, the affected tasks and dependents, and the resume trigger. Use the targeted-input format from AGENTS.md when the answer is data. Reply and resume through the existing record or conversation. Do not invent a command.
 2. **Completed or ready means accepted.** A task that still has a parked mandatory item is not completed, not ready, and not merged. Report it as BLOCKED or NEEDS-DECISION. The run is not DONE while any mandatory task is parked.
-3. **Turn state.** End the turn with exactly one state from [subagent-workflow](../../../.claude/rules-snippets/subagent-workflow.md), Turn Completion and Waiting: DONE only when nothing mandatory is parked; WAITING when work is still pending on an agent or resume trigger; BLOCKED or NEEDS-DECISION otherwise, with the queued list.
+3. **Turn state.** End the turn with exactly one state from the selected subagent workflow, Turn Completion and Waiting: DONE only when nothing mandatory is parked; WAITING when work is still pending on an agent or resume trigger; BLOCKED or NEEDS-DECISION otherwise, with the queued list.
 
 **Global gate exception.** A global gate (a spec or plan confirmation, final approval, or a security or permission gate for the whole run) stops dependent work immediately. Stop those dependents at once and report the gate. Keep running units that do not depend on it, and when none remain, end with the queued list.
 

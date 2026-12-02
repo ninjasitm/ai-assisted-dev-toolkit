@@ -3,6 +3,8 @@ name: writing-plans
 description: Use when you have a spec or requirements for a multi-step task, before touching code
 ---
 
+In a monorepo, identify each affected app or package, read its applicable `AGENTS.md` alongside the root context, and use scoped test commands. For app-specific work, use `apps/<app>/docs/features/` (substitute the actual app name); follow project conventions for packages and cross-app work.
+
 # Writing Plans
 
 ## Overview
@@ -15,7 +17,7 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 
 **Context:** This should be run in a dedicated worktree (created by brainstorming skill).
 
-**Save plans to:** `apps/{{APP_NAME}}/docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`
+**Save plans to:** `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`
 
 ## Bite-Sized Task Granularity
 
@@ -102,7 +104,7 @@ Before the execution handoff, run the plan goal-fit check (B) (fit-review) on th
 
 After saving the plan, offer execution choice:
 
-**"Plan complete and saved to `apps/{{APP_NAME}}/docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`. Two execution options:**
+**"Plan complete and saved to `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`. Two execution options:**
 
 **1. Subagent-Driven (this session)** - I dispatch fresh subagent per task, review between tasks, fast iteration
 

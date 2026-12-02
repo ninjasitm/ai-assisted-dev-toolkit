@@ -16,6 +16,41 @@ const wrappers = [
 ];
 
 for (const layout of ['repo', 'monorepo']) {
+  test(`${layout}: global review and 5.x migration contract`, () => {
+    const base = `src/${layout}/.claude/prompt-snippets/`;
+    const patch = read(`${base}bootstrap-patch.md`);
+    const upgrade = read(`${base}bootstrap-upgrade.md`);
+    for (const text of [
+      'use `--global-update` to include global content',
+      'apply the same invocation with `--expect <token>`',
+      'editors and other tools do not honor its lock',
+      'compare each held customized global unit with the incoming version, read the full incoming plan including related skills',
+      'Ask the user about every unresolved contradiction',
+      'cannot guarantee finding them all',
+      'Apply nothing for that unit before its explicit approval',
+      'global resolve <item> --merge <dir|file> --dry-run',
+      'global resolve <item> --keep-mine --dry-run',
+      'The incoming version becomes the baseline, never the merge',
+      'The CLI never edits global or project OpenCode config',
+      'one key at a time',
+      'obtain separate approval, back up the config, and recheck its hash immediately before writing',
+      'without claiming LSP works',
+      'delivery to the model is unverified and retained project rules may duplicate',
+      'Never change the `.agents/skills` config entry or folder',
+      'only with separate opt-in approval, backup, and hash recheck',
+      'A later rule can override it',
+      'hiding the skill from the model was not verified',
+      'Record only toolkit-added project deny rules',
+      'recorded unchanged rule when the skill is no longer excluded or its global copy no longer exists',
+      'treat every edited 5.x skill file as customized and preserve its bytes',
+      'do not download an original 5.x source',
+      'Before any folder removal, check references and propose fixes',
+    ]) assert.ok(patch.includes(text), `missing contract: ${text}`);
+    assert.ok(upgrade.includes('read and follow the Global-mode review and migration section in `bootstrap-patch.md`'));
+  });
+}
+
+for (const layout of ['repo', 'monorepo']) {
   const root = `src/${layout}`;
   const prompt = read(`${root}/.claude/prompt-snippets/bootstrap-patch.md`);
   const between = (from, to) => prompt.slice(prompt.indexOf(from), prompt.indexOf(to));

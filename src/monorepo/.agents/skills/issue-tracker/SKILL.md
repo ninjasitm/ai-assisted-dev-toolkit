@@ -58,15 +58,17 @@ When MCP tools are unavailable, use the CLI skill matching your tracker:
 | **GitHub Issues** | `gh-cli`     | [`gh`](https://cli.github.com/)                    |
 | **Linear**        | `linear-cli` | [`linear`](https://github.com/schpet/linear-cli)   |
 
-> See `.agents/skills/{acli,gh-cli,linear-cli}/SKILL.md` for detailed CLI commands and workflows.
+Use the corresponding skill ID for detailed CLI commands and workflows.
 
 ## Tracker Configuration
 
-These values come from `AGENTS.md`:
+Configure these project-specific roles independently; the repository host need not be the issue tracker or CI provider. Consult applicable `AGENTS.md` files and existing `devops-config` or equivalent project files as well. If applicable sources disagree, ask the user rather than choosing one silently.
 
 | Variable            | Purpose          | Example                           |
 | ------------------- | ---------------- | --------------------------------- |
+| Repository host     | Repository host  | `GitHub`, `GitLab`, `Bitbucket`   |
 | `{{ISSUE_TRACKER}}` | Tracker name     | `Jira`, `GitHub Issues`, `Linear` |
+| CI provider         | CI provider      | `GitHub Actions`, `GitLab CI`     |
 | `{{PM_URL}}`        | Tracker base URL | `https://yourorg.atlassian.net`   |
 | `{{PROJECT_KEY}}`   | Project/team key | `PROJ`, `ENG`                     |
 | `{{PM_ISSUE_KEY}}`  | Issue key format | `PROJ-###`, `#42`, `ENG-###`      |

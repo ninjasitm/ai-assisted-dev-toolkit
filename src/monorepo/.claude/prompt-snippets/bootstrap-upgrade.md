@@ -12,6 +12,8 @@ Upgrade this monorepo to toolkit <version> (the installed package version), incl
 
 ## Toolkit version routing (before parallel dispatch)
 
+For 5.x to 6.x upgrades in either mode, read and follow the Global-mode review and migration section in `bootstrap-patch.md`, including value migration and reference checks before folder removal; the route below still delegates to patch.
+
 Read `.toolkit-version` and select the route before dispatching agents or changing files; apply only confirmed harness scopes:
 
 - **>=4.0.0**: Use bootstrap-patch and **STOP** this upgrade without rewrites or version marking.

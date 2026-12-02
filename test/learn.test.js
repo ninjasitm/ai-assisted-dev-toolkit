@@ -190,7 +190,8 @@ for (const layout of LAYOUTS) {
 
   test(`${layout}/learn: relative links resolve`, () => {
     const links = localLinks(layout, SKILL);
-    assert.ok(links.length >= 1, 'expected the retro link');
+    assert.match(text, /optional `retro` skill writes that report when available/);
+    assert.ok(fs.existsSync(path.join(ROOT, layout, '.agents', 'skills', 'retro', 'SKILL.md')), 'retro skill exists');
     for (const link of links) {
       assert.ok(fs.existsSync(link.resolved), `broken link: ${link.target}`);
     }

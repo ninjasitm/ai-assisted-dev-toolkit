@@ -363,5 +363,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Related Skills
 
-- See `.agents/skills/writing-skills/` for prompt writing guidelines
-- See `.agents/skills/writing-plans/` for feature planning documentation
+- See the `writing-skills` skill for prompt writing guidelines
+- See the `writing-plans` skill for feature planning documentation

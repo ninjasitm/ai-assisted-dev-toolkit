@@ -389,5 +389,5 @@ Is it very detailed/verbose? → TRACE
 
 ## Related Skills
 
-- See `.agents/skills/systematic-debugging/` for debugging workflows
-- See `.agents/skills/verification-before-completion/` for testing logs
+- See the `systematic-debugging` skill for debugging workflows
+- See the `verification-before-completion` skill for testing logs

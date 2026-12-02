@@ -421,5 +421,5 @@ packages/{{PACKAGE_NAME}}/
 
 ## Related Skills
 
-- See `.agents/skills/writing-skills/` for prompt writing
-- See `.agents/skills/writing-plans/` for feature planning
+- See the `writing-skills` skill for prompt writing
+- See the `writing-plans` skill for feature planning

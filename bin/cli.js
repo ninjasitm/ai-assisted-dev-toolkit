@@ -325,8 +325,8 @@ function resolveSelection(cwd, flags, configState) {
   return { selection: normalizeSelection(saved), explicit: false };
 }
 
-function configText(sel) {
-  return JSON.stringify({ exclude: sel.exclude, only: sel.only }, null, 2) + '\n';
+function configText(sel, saved = null) {
+  return JSON.stringify({ ...saved, exclude: sel.exclude, only: sel.only }, null, 2) + '\n';
 }
 
 // ---- Planning ----
@@ -456,12 +456,12 @@ function guardLinks(e) {
 //               a hard-linked file that a write would change, or install without --force on an existing file
 // Each entry also carries `snap` (the typed state it was decided from), `buf` (the template bytes) and `mode`.
 // `retired`, `facts` and `manifest` may be passed in; `snap` is a shared snapshot (see makeSnapshot).
-function planFiles(type, cwd, { mode, force, env, selection, retired, facts, manifest, snap }) {
+function planFiles(type, cwd, { mode, force, env, selection, retired, facts, manifest, snap, projectFilter }) {
   const retiredConfig = retired || relevance.readRetired(cwd);
   const projectFacts = mode === 'patch' ? (facts || relevance.detectProject(cwd, retiredConfig)) : null;
   const known = mode === 'patch' ? (manifest || readManifest(cwd).files) : {};
   const view = snap || makeSnapshot(cwd);
-  const rels = scopeFiles(templateFiles(type), env).filter((rel) => selectionKeeps(rel, selection));
+  const rels = scopeFiles(templateFiles(type), env).filter((rel) => selectionKeeps(rel, selection) && (!projectFilter || projectFilter(rel)));
   return rels.map((rel) => {
     const dest = installName(rel);
     const from = path.join(SRC_DIR, type, rel);
@@ -711,10 +711,11 @@ function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun 
   files[HANDOFF_KEY] = sha256(Buffer.from(content));
   const manifest = manifestText(files);
   const manifestState = writeState(path.join(cwd, MANIFEST_FILE), manifest);
-  const config = explicit ? writeState(path.join(cwd, CONFIG_FILE), configText(selection)) : null;
+  const configContent = explicit ? configText(selection, readConfigOrThrow(cwd)) : null;
+  const config = explicit ? writeState(path.join(cwd, CONFIG_FILE), configContent) : null;
   const state = { handoff, version, manifest: manifestState, config, backup: null };
   if (dryRun) return state;
-  if (config === 'write') writeText(cwd, CONFIG_FILE, configText(selection));
+  if (config === 'write') writeText(cwd, CONFIG_FILE, configContent);
   if (handoff === 'replace') state.backup = backupHandoff(cwd);
   if (handoff !== 'unchanged') writeText(cwd, HANDOFF_FILE, content);
   if (manifestState === 'write') writeText(cwd, MANIFEST_FILE, manifest);
@@ -832,7 +833,7 @@ const HANDOFF_TEXT = {
   conflict: 'conflict',
 };
 
-const REVIEW_LOGIC_FILES = ['cli.js', 'relevance.js', 'skill-integrity.js'];
+const REVIEW_LOGIC_FILES = ['cli.js', 'relevance.js', 'skill-integrity.js', 'global.js'];
 
 function toKey(rel) { return String(rel).split(path.sep).join('/'); }
 function sha256Text(text) { return sha256(Buffer.from(text)); }
@@ -1016,7 +1017,7 @@ function buildPatchReview(cwd, flags, type) {
   }
   const retired = relevance.parseRetired(retiredState.kind === 'missing' ? null : retiredState.buf.toString('utf8'));
   const facts = relevance.detectProject(cwd, retired);
-  const plan = planFiles(type, cwd, { mode: 'patch', env, selection, retired, facts, manifest, snap });
+  const plan = planFiles(type, cwd, { mode: 'patch', env, selection, retired, facts, manifest, snap, projectFilter: flags.projectFilter });
   const conflicts = [];
 
   const entries = plan.map((e) => {
@@ -1053,7 +1054,7 @@ function buildPatchReview(cwd, flags, type) {
     writes.push({ path: HANDOFF_KEY, kind: 'handoff', content: Buffer.from(handoff.content), sha256: handoff.release, mode: null, reviewed: handoff.before });
   }
   if (explicit) {
-    const w = metaWrite(snap.get(CONFIG_KEY), CONFIG_KEY, 'config', Buffer.from(configText(selection)), conflicts);
+    const w = metaWrite(snap.get(CONFIG_KEY), CONFIG_KEY, 'config', Buffer.from(configText(selection, configFrom(snap.get(CONFIG_KEY)))), conflicts);
     if (w) writes.push(w);
   }
   // Only files that now hold release bytes are recorded. Skipped, kept and conflicting entries keep their record.
@@ -1283,7 +1284,7 @@ function cmdPatch(cwd, flags) {
 }
 
 // Placeholders the agent fills per task or feature at runtime, so they are not bootstrap leftovers.
-const RUNTIME_PLACEHOLDERS = new Set(['ISSUE_ID', 'ISSUE_KEY', 'FEATURE_NAME', 'NAME']);
+const RUNTIME_PLACEHOLDERS = new Set(require('./global-inventory.json').runtimePlaceholders);
 // Placeholders are intentional in these: `templates/` and `docs/` ship blank forms and reference
 // docs; bootstrap*.md, constitution.md and create-skill.md document placeholder syntax.
 const PLACEHOLDER_EXEMPT_DIRS = ['templates', 'docs'];
@@ -1316,12 +1317,56 @@ function scanPlaceholders(cwd, relFiles) {
 
 // Read-only. Missing means a file that applies to the project and is absent. Retired paths, files that do
 // not apply, and files whose relevance is still undecided are reported in their own sections.
+function reportGlobalExclusions(cwd, selection, units, installing = false) {
+  const retired = relevance.readRetired(cwd);
+  const facts = relevance.detectProject(cwd, retired);
+  for (const [key, unit] of Object.entries(units)) {
+    if (!key.startsWith('skills/')) continue;
+    const name = key.slice(7), rel = `.agents/skills/${name}/SKILL.md`;
+    const present = Object.keys(unit.before || {}).length > 0 ||
+      (installing && ['new', 'missing'].includes(unit.classification));
+    const excluded = !selectionKeeps(rel, selection) || relevance.retiredFor(rel, retired.entries) ||
+      relevance.relevanceOf(rel, facts).status === 'irrelevant';
+    if (present && excluded) {
+      info(`Excluded or retired skill still available globally: ${name}.`);
+      if (name === 'factory') info('Global Factory command and settings remain available; a skill deny rule does not hide them.');
+    }
+  }
+}
+
 function cmdDoctor(cwd, flags) {
   const type = detectType(cwd, flags);
   const { selection, explicit } = resolveSelection(cwd, flags);
+  const saved = readConfigOrThrow(cwd) || {};
+  let projectFilter;
+  info(`Mode: ${saved.mode || 'project'}; harness scope: ${['claude', 'codex', 'copilot', 'cursor', 'opencode'].filter((h) => !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h))).join(', ')}.`);
+  info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}.`);
+  if (saved.mode === 'global') {
+    const global = require('./global');
+    const locations = global.locations();
+    info(`Global root: ${locations.root}; global content stays after switch-back.`);
+    const state = pathState(locations.state, 'state.json');
+    let installed = null;
+    if (state.kind === 'file') installed = JSON.parse(state.buf.toString('utf8')).version;
+    info(`Global version: ${installed || 'missing'}; project version: ${toolkitVersionStatus(cwd).installed || 'missing'}.`);
+    if (pathState(locations.state, 'pending.json').kind === 'file') warn('Unfinished global write: pending.json; run a fresh preview for recovery.');
+    {
+      const version = installed && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
+      const snapshot = global.preview({ version, inspect: true });
+      projectFilter = globalProjectFilter(selection, snapshot.units);
+      for (const [key, unit] of Object.entries(snapshot.units)) {
+        const state = unit.review ? 'held for review' :
+          ['new', 'missing', 'removed+missing'].includes(unit.classification) ? 'missing' :
+          unit.classification === 'unowned' ? 'unowned' :
+          unit.classification === 'unedited' ? 'intact' : 'customized';
+        info(`Global ${key}: ${state}.`);
+      }
+      reportGlobalExclusions(cwd, selection, snapshot.units);
+    }
+  }
   const retired = relevance.readRetired(cwd);
   const facts = relevance.detectProject(cwd, retired);
-  const plan = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection, retired, facts });
+  const plan = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection, retired, facts, projectFilter });
   const retiredFiles = [];
   const notRelevant = [];
   const undecided = [];
@@ -1497,6 +1542,8 @@ function upgradeArgs(flags, version) {
   if (flags && flags.dryRun) args.push('--dry-run');
   for (const p of (flags && flags.skipPath) || []) args.push('--skip-path', p);
   if (flags && flags.expect !== undefined) args.push('--expect', flags.expect);
+  if (flags && flags.mode !== undefined) args.push('--mode', flags.mode);
+  if (flags && flags.globalUpdate) args.push('--global-update');
   return args;
 }
 
@@ -1514,9 +1561,13 @@ function cmdUpgrade(cwd, flags, deps = {}) {
   }
   // Reads the effective selection first: a corrupt saved config or a combined --exclude/--only stops here.
   const { selection, explicit } = resolveSelection(cwd, flags);
+  const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
   // A malformed retirement list stops here too, before the npm lookup and before any write.
   const retired = relevance.readRetired(cwd);
   const target = resolveUpgradeVersion(requested, deps.npmView || npmQuery);
+  if ((flags.mode === 'global' || savedMode === 'global') && compareVersions(target, '6.0.0') < 0) {
+    throw new Error('Global mode requires toolkit 6.0.0 or newer.');
+  }
   info(`Resolved ${PKG_NAME}@${target} (installed toolkit: ${currentVersion()}).`);
   if (reviewActive && compareVersions(target, SKIP_PATH_MIN) < 0) {
     throw new Error(`${PKG_NAME}@${target} predates --skip-path/--expect and would ignore them, so it could write files you meant to leave out. `
@@ -1538,7 +1589,7 @@ function cmdUpgrade(cwd, flags, deps = {}) {
   }
   // An explicit empty selection clears the saved one. The pinned run cannot do this, so clear it here.
   if (compareVersions(target, DRY_RUN_UPGRADE_MIN) < 0 && explicit && !flags.dryRun) {
-    const text = configText(selection);
+    const text = configText(selection, readConfigOrThrow(cwd));
     if (writeState(path.join(cwd, CONFIG_FILE), text) === 'write') writeText(cwd, CONFIG_FILE, text);
   }
   if (flags.force) warn('--force: existing files will be overwritten with the latest templates. Back up your customisations first.');
@@ -1616,6 +1667,280 @@ function cmdFactory(cwd, flags) {
   process.exitCode = 1;
 }
 
+function globalPreflight() {
+  skillIntegrity.assertIntact(PKG_ROOT);
+  const global = require('./global.js');
+  global.locations();
+  let output;
+  try { output = execFileSync('opencode', ['--version'], { encoding: 'utf8', timeout: 10000 }).trim(); }
+  catch (_) { throw new Error('OpenCode V2 or later is required; opencode --version failed.'); }
+  const version = /^(?:opencode\s+)?v?(\d+)\.(\d+)\.(\d+)(?:[-+][\w.-]+)?$/.exec(output);
+  if (!version || Number(version[1]) < 2) throw new Error('OpenCode V2 or later is required.');
+  return global;
+}
+
+function cmdGlobalResolve(cwd, flags) {
+  if (flags._.length !== 3 || flags._[1] !== 'resolve' ||
+      Boolean(flags.merge) === Boolean(flags.keepMine) ||
+      flags.mode !== undefined || flags.globalUpdate || flags.skipPath || flags.force ||
+      flags.env !== undefined || flags.exclude !== undefined || flags.only !== undefined ||
+      flags.repo || flags.monorepo || flags.all || flags.yes || flags.dir || flags.interval ||
+      flags.version || flags.abandoned) {
+    throw new Error('Use global resolve <item> with exactly one of --merge <path> or --keep-mine.');
+  }
+  const global = globalPreflight();
+  const contextCheck = () => ({
+    operation: 'resolve', checkout: fs.realpathSync(cwd), logic: logicIdentity(),
+    config: digestOf(pathState(cwd, CONFIG_KEY)),
+  });
+  const options = {
+    version: packageVersion(), item: flags._[2], merge: flags.merge,
+    keepMine: flags.keepMine, context: contextCheck(), contextCheck, expect: flags.expect,
+  };
+  if (flags.dryRun) {
+    if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
+    const plan = global.resolvePreview(options);
+    info('This change affects every OpenCode project of this user.');
+    info(`Review token: ${plan.token}`);
+    return plan;
+  }
+  return global.apply(options);
+}
+
+function applyGlobalProject(project, { state }) {
+  const removalSkills = new Map();
+  for (const w of project.writes) {
+    const match = /^\.agents\/skills\/([^/]+)\//.exec(w.path);
+    if (match && w.after === null) {
+      if (!removalSkills.has(match[1])) removalSkills.set(match[1], new Set());
+      removalSkills.get(match[1]).add(w.path);
+    }
+  }
+  for (const [name, paths] of removalSkills) {
+    const walk = (dir, key) => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const child = `${key}/${entry.name}`;
+        if (entry.isDirectory()) walk(path.join(dir, entry.name), child);
+        else if (!entry.isFile() || !paths.has(child))
+          throw new Error(`${child} was added to a skill planned for removal; inspect backups in ${state}.`);
+      }
+    };
+    const key = `.agents/skills/${name}`;
+    const root = path.join(project.root, key);
+    if (fs.existsSync(root)) {
+      if (!fs.lstatSync(root).isDirectory()) throw new Error(`${key} changed; inspect backups in ${state}.`);
+      walk(root, key);
+    }
+  }
+  for (const w of project.writes) {
+    const before = pathState(project.root, w.path);
+    const hash = before.kind === 'missing' ? null : before.sha256;
+    if (hash === w.after) continue;
+    if (before.kind === 'unsafe' || hash !== w.before) throw new Error(`${w.path} changed; inspect backups in ${state}.`);
+    if (w.before !== null) {
+      const backup = fs.readFileSync(path.join(state, w.backup));
+      if (sha256(backup) !== w.before) throw new Error(`Backup mismatch for ${w.path}.`);
+    }
+    const target = path.join(project.root, ...w.path.split('/'));
+    if (w.after === null) {
+      if (!sameState(before, pathState(project.root, w.path))) throw new Error(`${w.path} changed.`);
+      fs.unlinkSync(target);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
+    let created = false;
+    try {
+      const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
+      created = true;
+      try {
+        writeAllSync(fd, Buffer.from(w.bytes, 'base64'));
+        fs.fchmodSync(fd, w.mode != null ? w.mode : before.kind === 'file' ? before.mode : 0o666 & ~process.umask());
+      } finally { fs.closeSync(fd); }
+      if (!sameState(before, pathState(project.root, w.path))) throw new Error(`${w.path} changed; inspect backups in ${state}.`);
+      fs.renameSync(tmp, target);
+    } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+  }
+}
+
+function globalProjectFilter(selection, units) {
+  const inventory = require('./global-inventory.json');
+  const keeps = (h) => !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h));
+  const otherHarness = ['claude', 'codex', 'copilot', 'cursor'].some(keeps);
+  const available = (unit) => unit && !unit.review &&
+    !['unowned', 'missing', 'removed+missing', 'removed+edited', 'removed+unedited'].includes(unit.classification) &&
+    (unit.classification === 'unedited' || Object.keys(unit.incoming || {}).every((name) => Object.hasOwn(unit.before || {}, name)));
+  return (rel) => {
+    const key = toKey(rel);
+    if (key === '.opencode/opencode.jsonc') return false;
+    const skill = /^\.agents\/skills\/([^/]+)\//.exec(key);
+    if (skill && !otherHarness && inventory.skills.global.includes(skill[1]))
+      return !available(units[`skills/${skill[1]}`]);
+    const setting = /^\.opencode\/(agents|commands)\/([^/]+)\.md$/.exec(key);
+    if (setting && inventory.settings.global[setting[1]].includes(setting[2]))
+      return !available(units[`${setting[1]}/${setting[2]}.md`]);
+    return true;
+  };
+}
+
+function cmdGlobalProject(cwd, flags, command) {
+  const global = globalPreflight();
+  const saved = readConfigOrThrow(cwd) || {};
+  const targetMode = flags.mode || saved.mode || 'project';
+  const switchingBack = targetMode === 'project';
+  const { selection } = resolveSelection(cwd, flags);
+  const keeps = (h) => !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h));
+  if (!switchingBack && !keeps('opencode')) throw new Error('Global mode requires OpenCode in the saved harness scope.');
+  if (command === 'patch') {
+    assertCommandFlags('patch', flags);
+    assertReviewOptions(flags);
+  } else if (flags.skipPath) {
+    throw new Error('--skip-path is only available for patch.');
+  }
+  const type = detectType(cwd, flags);
+  const pending = global.pendingProject();
+  const configState = pathState(cwd, CONFIG_KEY);
+  const pendingConfig = pending && pending.project && pending.project.writes.find((w) => w.path === CONFIG_KEY);
+  const priorMode = pendingConfig && configState.kind === 'file' && configState.sha256 === pendingConfig.after &&
+    pending.context && pending.context.targetMode === targetMode ? pending.context.fromMode : (saved.mode || 'project');
+  const context = {
+    checkout: fs.realpathSync(cwd), command, type, env: flags.env || null,
+    selection, fromMode: priorMode, targetMode, force: Boolean(flags.force), skipPaths: flags.skipPath || [], logic: logicIdentity(), version: packageVersion(),
+  };
+  const options = { version: packageVersion(), ...(switchingBack ? { globalPlan: 'none' } : {}), context, contextCheck: () => ({
+    ...context, logic: logicIdentity(), selection: resolveSelection(cwd, flags).selection,
+  }) };
+  const preliminary = global.preview(options);
+  if (preliminary.operation === 'recovery') {
+    info('This change affects every OpenCode project of this user.');
+    if (flags.dryRun) {
+      if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
+      info(`Review token: ${preliminary.token}`);
+      return preliminary;
+    }
+    return global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
+  }
+  const reportedUnits = switchingBack ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+  const availableAfterUpdate = Object.fromEntries(Object.entries(reportedUnits).map(([key, unit]) =>
+    [key, unit.classification === 'missing' || unit.classification === 'new'
+      ? { ...unit, classification: 'unedited' } : unit]));
+  for (const [key, unit] of Object.entries(reportedUnits)) {
+    if (unit.review) info(`Global ${key}: held for review; use global resolve after approval.`);
+    else if (unit.classification === 'edited-no-incoming') info(`Global ${key}: customized; kept.`);
+  }
+  reportGlobalExclusions(cwd, selection, reportedUnits, !switchingBack);
+  info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}; config is not edited.`);
+  const projectFilter = switchingBack ? undefined : globalProjectFilter(selection, availableAfterUpdate);
+  let writes;
+  if (command === 'patch' || switchingBack || fs.existsSync(path.join(cwd, CONFIG_KEY))) {
+    const review = buildPatchReview(cwd, { ...flags, projectFilter }, type);
+    if (review.conflicts.length) throw new Error('Project conflicts block the global transaction.');
+    writes = review.writes.filter((w) => w.path !== CONFIG_KEY);
+    for (const entry of review.plan) {
+      if (entry.action === 'review') info(`Project ${entry.rel}: review required (${entry.reason}).`);
+      if (entry.action === 'skip' && !entry.same) info(`Project ${entry.rel}: customized or unowned; kept.`);
+    }
+  } else {
+    const files = { ...manifestOf(pathState(cwd, MANIFEST_KEY)) };
+    const facts = relevance.detectProject(cwd, relevance.readRetired(cwd));
+    const plan = planFiles(type, cwd, { mode: 'install', force: true, env: flags.env, selection, projectFilter })
+      .map((e) => e.snap.kind === 'file' ? guardLinks(patchEntry({ ...e, facts, manifest: files })) : e);
+    if (plan.some((e) => e.action === 'conflict')) throw new Error('Project conflicts block the global transaction.');
+    for (const e of plan) if (e.action === 'review') info(`Project ${e.key}: review required (${e.reason}).`);
+    writes = plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action)).map((e) => ({
+      path: e.key, content: e.buf, sha256: e.hash, mode: e.mode, reviewed: e.snap,
+    }));
+    for (const e of plan) if (['add', 'overwrite', 'update'].includes(e.action) || (e.action === 'skip' && e.same)) files[e.key] = e.hash;
+    const handoff = handoffPlan(type, flags.env, { snap: makeSnapshot(cwd), manifest: files, skipped: false });
+    if (handoff.decision === 'conflict') throw new Error('Unsafe project handoff.');
+    if (handoff.decision === 'keep') info(`Project ${HANDOFF_KEY}: review required (customized or unowned; kept).`);
+    if (handoff.record) files[HANDOFF_KEY] = handoff.release;
+    const metadata = [[MANIFEST_KEY, Buffer.from(manifestText(files))], [VERSION_KEY, Buffer.from(packageVersion() + '\n')]];
+    if (handoff.write) metadata.unshift([HANDOFF_KEY, Buffer.from(handoff.content)]);
+    for (const [key, bytes] of metadata) {
+      const st = pathState(cwd, key);
+      if (st.kind === 'unsafe' || (st.kind === 'file' && st.nlink > 1)) throw new Error(`Unsafe project metadata: ${key}`);
+      if (st.kind !== 'file' || !st.buf.equals(bytes)) writes.push({ path: key, content: bytes, sha256: sha256(bytes), mode: null, reviewed: st });
+    }
+  }
+  if (!switchingBack && (saved.mode || 'project') === 'project') {
+    const manifest = manifestOf(pathState(cwd, MANIFEST_KEY));
+    const candidates = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection });
+    const unsafeSkills = new Set();
+    const skips = flags.skipPath || [];
+    for (const e of candidates) {
+      const match = /^\.agents\/skills\/([^/]+)\//.exec(e.key);
+      if (match && (e.snap.kind !== 'file' || manifest[e.key] !== e.snap.sha256 || e.snap.nlink !== 1 ||
+          skips.some((s) => matchesSkip(e.key, s)) || ['retired', 'irrelevant', 'review', 'conflict'].includes(e.action)))
+        unsafeSkills.add(match[1]);
+    }
+    const known = new Set(candidates.map((e) => e.key));
+    for (const name of require('./global-inventory.json').skills.global) {
+      const base = `.agents/skills/${name}`;
+      const walk = (dir, key) => {
+        if (!fs.existsSync(dir)) return;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const child = `${key}/${entry.name}`;
+          if (entry.isDirectory()) walk(path.join(dir, entry.name), child);
+          else if (!entry.isFile() || !known.has(child)) unsafeSkills.add(name);
+        }
+      };
+      const root = path.join(cwd, base);
+      if (fs.existsSync(root) && fs.lstatSync(root).isDirectory()) walk(root, base);
+    }
+    for (const e of candidates) {
+      const skill = /^\.agents\/skills\/([^/]+)\//.exec(e.key);
+      const setting = /^\.opencode\/(agents|commands)\/([^/]+)\.md$/.exec(e.key);
+      const inventory = require('./global-inventory.json');
+      if (!(skill && inventory.skills.global.includes(skill[1])) &&
+          !(setting && inventory.settings.global[setting[1]].includes(setting[2]))) continue;
+      if (skips.some((s) => matchesSkip(e.key, s))) {
+        info(`Keep skipped project copy: ${e.key}`);
+        continue;
+      }
+      if (projectFilter(e.rel)) {
+        if (/^\.agents\/skills\/|^\.opencode\/(agents|commands)\//.test(e.key) && e.snap.kind === 'file')
+          info(`Keep project copy ${e.key}: another harness needs it or the global counterpart is unavailable or held.`);
+        continue;
+      }
+      if (e.snap.kind === 'file' && manifest[e.key] === e.snap.sha256 && e.snap.nlink === 1 && (!skill || !unsafeSkills.has(skill[1]))) {
+        writes.push({ path: e.key, content: null, sha256: null, mode: null, reviewed: e.snap });
+        info(`Remove clean project copy after backup: ${e.key}`);
+      } else if (e.snap.kind === 'file') info(`Keep customized or unowned project copy: ${e.key}`);
+    }
+  }
+  const written = new Set(writes.filter((w) => w.sha256 !== null).map((w) => w.path));
+  const required = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection });
+  const globalFilter = globalProjectFilter(selection, availableAfterUpdate);
+  for (const entry of required) {
+    if (entry.action === 'add' && entry.snap.kind === 'missing' && !written.has(entry.key) &&
+        (switchingBack || globalFilter(entry.rel))) {
+      throw new Error(`Needed content ${entry.key} would be absent; nothing was written.`);
+    }
+  }
+  if (switchingBack) info('Global content stays in place; no global content is copied or removed.');
+  const config = Buffer.from(configText(selection, { ...saved, mode: targetMode }));
+  const configBefore = pathState(cwd, CONFIG_KEY);
+  if (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)) throw new Error('Unsafe project config.');
+  if (configBefore.kind !== 'file' || !configBefore.buf.equals(config)) writes.push({ path: CONFIG_KEY, content: config, sha256: sha256(config), mode: null, reviewed: configBefore });
+  const project = { root: fs.realpathSync(cwd), writes: writes.map((w) => ({
+    path: w.path, before: w.reviewed.kind === 'missing' ? null : w.reviewed.sha256,
+    after: w.sha256, bytes: w.content === null ? null : w.content.toString('base64'), mode: w.mode,
+    backup: w.reviewed.kind === 'file' ? `blobs/${w.reviewed.sha256}` : null,
+  })) };
+  options.project = project;
+  const plan = global.preview(options);
+  info('This change affects every OpenCode project of this user.');
+  if (flags.dryRun) {
+    if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
+    info(`Project writes: ${plan.project ? plan.project.writes.length : 0}; global writes: ${plan.writes.length}.`);
+    info(`Review token: ${plan.token}`);
+    return plan;
+  }
+  return global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
+}
+
 function parseFlags(argv) {
   const flags = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -1627,12 +1952,14 @@ function parseFlags(argv) {
     else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--yes') flags.yes = true;
     else if (a === '--abandoned') flags.abandoned = true;
+    else if (a === '--global-update') flags.globalUpdate = true;
+    else if (a === '--keep-mine') flags.keepMine = true;
     else if (a === '--help' || a === '-h') flags.help = true;
-    else if (a === '--dir' || a === '--interval' || a === '--version') {
+    else if (a === '--dir' || a === '--interval' || a === '--version' || a === '--mode' || a === '--merge') {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) throw new Error(`${a} requires a value`);
       flags[a.slice(2)] = v;
-    } else if (a.startsWith('--dir=') || a.startsWith('--interval=') || a.startsWith('--version=')) {
+    } else if (a.startsWith('--dir=') || a.startsWith('--interval=') || a.startsWith('--version=') || a.startsWith('--mode=') || a.startsWith('--merge=')) {
       const eq = a.indexOf('=');
       const v = a.slice(eq + 1);
       if (!v) throw new Error(`${a.slice(0, eq)}= requires a value`);
@@ -1713,6 +2040,9 @@ Usage:
        undecided, harness wrappers that inline policy, unresolved {{PLACEHOLDER}} values,
        .toolkit-version against the toolkit version, and stale toolkit files (reported, never deleted).
 
+  npx nitm-ai-dev-toolkit global resolve <item> (--merge <path>|--keep-mine) [--dry-run|--expect <token>]
+      Preview and resolve a global item held for review; apply requires its Review token.
+
   npx nitm-ai-dev-toolkit omo-slim-starter install
       Run \`npx nitm-opencode-starter install\` to scaffold the oh-my-opencode-slim
       starter (published to npm). Falls back to printing the command if unavailable.
@@ -1761,7 +2091,13 @@ Options:
                patch/upgrade: leave out one literal repo-relative file or directory (whole segments, e.g.
                factory or AGENTS.md; no globs). Repeatable. Not written and not saved. Needs --expect for a real run.
   --expect <token>
-               patch/upgrade: apply only the plan that this Review token (from --dry-run) covers.
+               install/patch/upgrade/global resolve: apply only the plan covered by this Review token.
+  --mode <project|global>
+               Select project or global installation mode (install, patch, upgrade).
+               Global writes and mode switches use --dry-run and --expect for reviewed writes.
+               Global content stays when switching back to project mode.
+  --global-update
+               Include global content in a global-mode patch or upgrade.
   --only <groups>
                Keep only the listed groups. Untagged shared files are still kept, as with --exclude.
                Same group names as --exclude. Cannot be combined with --exclude.
@@ -1794,17 +2130,61 @@ function main() {
       return;
     }
     const cmd = flags._[0];
-    // Only patch and upgrade take the review flags. Elsewhere they would be silently ignored, so refuse them.
-    if ((flags.skipPath || flags.expect !== undefined) && cmd !== 'patch' && cmd !== 'upgrade') {
-      throw new Error(`--skip-path and --expect are only for patch and upgrade, not ${cmd || 'this command'}`);
+    if (flags.skipPath && cmd !== 'patch' && cmd !== 'upgrade') {
+      throw new Error(`--skip-path is only for patch and upgrade, not ${cmd || 'this command'}`);
     }
+    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install'].includes(cmd)) {
+      throw new Error(`--expect is not an option of ${cmd || 'this command'}`);
+    }
+    if (flags.mode !== undefined && !['project', 'global'].includes(flags.mode)) throw new Error('--mode must be project or global.');
+    if (cmd !== 'global' && (flags.merge !== undefined || flags.keepMine)) throw new Error('--merge and --keep-mine are only for global resolve.');
+    if (!['install', 'patch', 'upgrade'].includes(cmd) && (flags.mode !== undefined || flags.globalUpdate)) throw new Error('--mode and --global-update are not options of this command.');
     switch (cmd) {
-      case 'install': return cmdInstall(cwd, flags);
-      case 'patch': return cmdPatch(cwd, flags);
+      case 'install': {
+        const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
+        const mode = flags.mode || savedMode;
+        const pending = (flags.mode || savedMode === 'global') && require('./global').pendingProject();
+        if (pending && pending.project && pending.context && pending.context.checkout === fs.realpathSync(cwd) && pending.context.command === cmd)
+          return cmdGlobalProject(cwd, flags, cmd);
+        if (mode === 'project' && savedMode === 'global') return cmdGlobalProject(cwd, flags, cmd);
+        if (mode === 'global') return cmdGlobalProject(cwd, flags, cmd);
+        if (flags.expect !== undefined || flags.globalUpdate) throw new Error('--expect and --global-update require global mode for install.');
+        return cmdInstall(cwd, flags);
+      }
+      case 'patch': {
+        const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
+        const mode = flags.mode || savedMode;
+        const pending = (flags.mode || savedMode === 'global') && require('./global').pendingProject();
+        if (pending && pending.project && pending.context && pending.context.checkout === fs.realpathSync(cwd) && pending.context.command === cmd)
+          return cmdGlobalProject(cwd, flags, cmd);
+        if (mode === 'project' && savedMode === 'global') return cmdGlobalProject(cwd, flags, cmd);
+        if (mode === 'global' && savedMode !== 'global') return cmdGlobalProject(cwd, flags, cmd);
+        if (mode === 'global' && flags.globalUpdate) return cmdGlobalProject(cwd, flags, cmd);
+        if (flags.globalUpdate) throw new Error('--global-update requires global mode.');
+        if (mode === 'global') {
+          const global = globalPreflight();
+          const statePath = global.locations().state;
+          const st = pathState(statePath, 'state.json');
+          let installed = null;
+          if (st.kind === 'file') {
+            try { installed = JSON.parse(st.buf.toString('utf8')).version; } catch (_) { /* preview reports invalid state */ }
+          }
+          const comparisonVersion = typeof installed === 'string' && VERSION_RE.test(installed) && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
+          const preview = global.preview({ version: comparisonVersion });
+          const selection = resolveSelection(cwd, flags).selection;
+          reportGlobalExclusions(cwd, selection, preview.units);
+          info(`Toolkit-added deny rules: ${JSON.stringify((readConfigOrThrow(cwd) || {}).denyRules || [])}; config is not edited.`);
+          if (selection.exclude.includes('opencode') || (selection.only.length && !selection.only.includes('opencode'))) throw new Error('Global mode requires OpenCode in the saved harness scope.');
+          flags.projectFilter = globalProjectFilter(selection, preview.units);
+          info(`Global content: ${!installed ? 'missing' : compareVersions(installed, packageVersion()) < 0 ? 'older' : compareVersions(installed, packageVersion()) > 0 ? 'newer' : 'same'}; not updated (use --global-update).`);
+        }
+        return cmdPatch(cwd, flags);
+      }
       case 'upgrade': return cmdUpgrade(cwd, flags);
       case 'doctor': return cmdDoctor(cwd, flags);
       case 'omo-slim-starter': return cmdOmoStarter(cwd, flags);
       case 'factory': return cmdFactory(cwd, flags);
+      case 'global': return cmdGlobalResolve(cwd, flags);
       default:
         // No command prints help and exits 0. An unknown command is an error: help, then exit 1.
         if (cmd) {
@@ -1821,9 +2201,10 @@ function main() {
   }
 }
 
-if (require.main === module) main();
-
 module.exports = {
+  pathState,
+  sameState,
+  guardLinks,
   detectType,
   scopeFiles,
   templateFiles,
@@ -1868,3 +2249,5 @@ module.exports = {
   assertReviewOptions,
   STOCK_HANDOFF_5_3_1,
 };
+
+if (require.main === module) main();

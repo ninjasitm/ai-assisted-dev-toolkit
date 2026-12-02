@@ -197,9 +197,13 @@ for (const layout of LAYOUTS) {
     const target = path.join(ROOT, layout, BRIEF);
     assert.ok(fs.existsSync(target));
     for (const file of ['.claude/prompt-snippets/plan.md', '.claude/prompt-snippets/specify.md', FACTORY]) {
-      const match = read(layout, file).match(/\]\(([^)]*fit-review\.md)\)/);
-      assert.ok(match, `${file} links the brief`);
-      assert.equal(path.resolve(path.join(ROOT, layout, path.dirname(file)), match[1]), target, `${file} resolves the brief`);
+      const matches = [...read(layout, file).matchAll(/\]\(([^)]*fit-review\.md)\)/g)];
+      assert.ok(matches.length, `${file} links the brief`);
+      for (const match of matches) {
+        const resolved = path.resolve(path.join(ROOT, layout, path.dirname(file)), match[1]);
+        assert.ok(fs.existsSync(resolved), `${file} resolves ${match[1]}`);
+        assert.equal(fs.readFileSync(resolved, 'utf8'), fs.readFileSync(target, 'utf8'), `${file} links the brief content`);
+      }
     }
   });
 }
@@ -219,7 +223,19 @@ test('lane keeps the PASS/CHANGES protocol only: no third reviewer verdict', () 
 });
 
 test('root has no counterpart for these flows, so nothing extra is required there', () => {
-  assert.equal(fs.existsSync(path.join(ROOT, '.agents/skills/factory')), false);
   assert.equal(fs.existsSync(path.join(ROOT, '.claude/prompt-snippets/plan.md')), false);
   assert.equal(fs.existsSync(path.join(ROOT, '.claude/prompt-snippets/specify.md')), false);
+});
+
+test('root factory skill is only a maintainer wrapper: thin, points at the shipped skill, and is not published', () => {
+  const wrapperPath = path.join(ROOT, FACTORY);
+  const wrapper = fs.readFileSync(wrapperPath, 'utf8');
+  const link = wrapper.match(/\]\((\.\.\/[^)]*src\/repo\/\.agents\/skills\/factory\/SKILL\.md)\)/);
+  assert.ok(link, 'root wrapper links the shipped factory skill');
+  assert.ok(fs.existsSync(path.resolve(path.dirname(wrapperPath), link[1])), 'shipped skill link resolves');
+  assert.doesNotMatch(wrapper, /^## Invocations$/m, 'root wrapper does not copy the shipped skill');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  for (const entry of pkg.files) {
+    assert.doesNotMatch(entry, /^\.?(agents|factory)(\/|$)/, `package.files does not publish ${entry}`);
+  }
 });

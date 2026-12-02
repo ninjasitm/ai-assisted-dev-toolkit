@@ -162,5 +162,6 @@ The orchestrator runs the Build lanes procedure (factory skill), and each of its
 - Never expand scope. Work the approved plan does not cover is parked as `human-only`, with the reason.
 - Report an acceptance criterion as pass only with evidence. A criterion you did not check is `not verified`, and say so.
 - If `tasks.md` exists (task-list route; plan-only has none, so create none), tick it as you finish each task: change `- [ ]` to `- [x]` on that line once its acceptance criteria pass and the work is committed. Leave the rest of the line, including any ticket key, unchanged. Do not tick a task you did not finish.
+- In a monorepo, run filtered test, lint and build commands for affected apps and packages and downstream consumers of changed shared packages.
 - Do not add dependencies, abstractions, or files the spec does not need.
 - Do not merge, approve, or edit reviewer files. Never write a QA result you did not observe. The QA record gates through the code reviewer and the approver, so a result written to pass a check is a fault.

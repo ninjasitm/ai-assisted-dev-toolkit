@@ -174,11 +174,8 @@ test('design-system skill: both templates ship it, and it applies only to UI pro
     assert.match(bootstrap, /never invent a visual style/, tpl);
     assert.match(bootstrap, /initial install may copy the skill/, tpl);
     assert.match(bootstrap, /do not change detection/, tpl);
-    // The pointer link resolves from where it is written (root AGENTS.md, or apps/<app>/AGENTS.md).
-    const linked = tpl === 'repo' ? '.agents/skills/design-system/SKILL.md' : '../../.agents/skills/design-system/SKILL.md';
-    assert.ok(bootstrap.includes('`' + linked + '`'), tpl + ': pointer link in bootstrap');
-    const from = path.join(SRC, tpl, tpl === 'repo' ? 'AGENTS.md' : 'apps/app-template/AGENTS.md');
-    assert.ok(fs.existsSync(path.resolve(path.dirname(from), linked)), tpl + ': link resolves');
+    assert.match(bootstrap, /names the `design-system` skill ID and links those docs/, tpl + ': pointer uses the skill ID');
+    assert.doesNotMatch(bootstrap, /\.agents\/skills\/design-system\/SKILL\.md/);
 
     assert.equal(relevance.topicOf(rel), 'ui');
     const base = { trackers: [], playwright: false, prisma: false, ui: false, stackKnown: true };
@@ -284,6 +281,12 @@ test('wrapperSources: a rule snippet, prompt snippet or agent snippet, with the 
     '.agents/skills/orient-to-recent-work/SKILL.md');
   assert.equal(relevance.wrapperSources('AGENTS.md'), null);
   assert.equal(relevance.wrapperSources('.claude/rules/nested/x.md'), null);
+});
+
+test('wrapper audit accepts a global skill ID without accepting unrelated IDs', () => {
+  const targets = relevance.wrapperSources('.claude/rules/orient-to-recent-work.md');
+  assert.equal(relevance.auditWrapper('Load the `orient-to-recent-work` skill.', targets).status, 'thin');
+  assert.equal(relevance.auditWrapper('Load the `other` skill.', targets).status, 'diverged');
 });
 
 for (const layout of ['repo', 'monorepo']) {

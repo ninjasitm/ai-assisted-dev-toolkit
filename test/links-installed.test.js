@@ -150,11 +150,50 @@ function describe(broken) {
   return broken.map(({ file, target, reason }) => `  ${file} -> ${target} (${reason})`).join('\n');
 }
 
-function installInto(dir, layout, env) {
+function installInto(dir, layout, env, selection = []) {
   const args = [CLI, 'install', `--${layout}`];
   if (env) args.push('--env', env);
+  args.push(...selection);
   const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
   return { status: run.status, output: run.stderr || run.stdout };
+}
+
+for (const layout of LAYOUTS) {
+  test(`global-mode installed links: ${layout} --only opencode`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-global-links-'));
+    try {
+      const project = path.join(dir, 'project'), home = path.join(dir, 'home'), bin = path.join(dir, 'bin');
+      for (const folder of [project, home, bin]) fs.mkdirSync(folder);
+      fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+      const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+      const args = ['install', `--${layout}`, '--mode', 'global', '--only', 'opencode'];
+      const invoke = (...extra) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd: project, env, encoding: 'utf8' });
+      const preview = invoke('--dry-run');
+      assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+      const install = invoke('--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+      assert.equal(install.status, 0, install.stdout + install.stderr);
+      for (const root of [project, path.join(home, '.config', 'opencode')]) {
+        const { broken, checked } = scanLinks(root);
+        assert.ok(checked > 0);
+        assert.deepEqual(broken, [], describe(broken));
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test(`project-mode installed links: ${layout} --only opencode`, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-project-links-'));
+    try {
+      const install = installInto(dir, layout, undefined, ['--only', 'opencode']);
+      assert.equal(install.status, 0, install.output);
+      const { broken, checked } = scanLinks(dir);
+      assert.ok(checked > 0);
+      assert.deepEqual(broken, [], describe(broken));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 }
 
 test('installed links: slug rules and anchor detection behave as GitHub does', () => {
@@ -196,4 +235,3 @@ for (const layout of LAYOUTS) {
     });
   }
 }
-

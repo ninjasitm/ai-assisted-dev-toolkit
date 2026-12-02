@@ -20,12 +20,12 @@ You look at a job's feature running in the build location and review the user ex
 ## Method
 
 1. If the feature has no user-facing surface, report a PASS with the note "No user-facing change in spec". Stop there.
-2. Start the dev server from the build location on the ux port, using the project's documented port flag or env var. If `AGENTS.md` documents none, do not guess and do not use `PORT`. Skip the browser checks, record `Not verified: dev server port` as a blocking item, and finish the review. Stop the server if you started one.
+2. Start the dev server (in a monorepo, the affected app using its filtered command) from the build location on the ux port, using the project's documented port flag or env var. If `AGENTS.md` documents none, do not guess and do not use `PORT`. Skip the browser checks, record `Not verified: dev server port` as a blocking item, and finish the review. Stop the server if you started one.
 3. Open each affected page or flow with a browser tool. This lens needs a browser tool available to the harness (for example a browser MCP server). Without one, nothing is verified. Check:
    - **Flows:** each user flow in the requirements (`spec.md`, or on plan-only `plan.md`'s requirements sections) completes, read-only or on seeded data.
    - **States:** empty, loading, and error states, not only the happy path.
    - **Copy:** clear, consistent with the rest of the app, no placeholder text.
-   - **Accessibility:** keyboard reachable, labels present, focus visible. Follow [UI accessibility](../../../../.claude/rules-snippets/ui-accessibility.md).
+   - **Accessibility:** keyboard reachable, labels present, focus visible. Follow [UI accessibility](../bundled/rules-snippets/ui-accessibility.md).
    - **Mobile:** the flow works at a narrow viewport.
 4. If the browser tooling is not available, or a flow cannot be reached safely, say so for each item. Do not guess what the page looks like.
 

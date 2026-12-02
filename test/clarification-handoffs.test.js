@@ -58,7 +58,7 @@ for (const layout of LAYOUTS) {
     assert.notEqual(clarify, -1, 'missing clarify step');
     assert.ok(clarify < spec, 'clarify step must come before spec generation');
     assert.match(text, /Skip this step when the request is clear/);
-    assert.match(text, /\(\.\.\/\.\.\/\.agents\/skills\/grill-me\/SKILL\.md\)/);
+    assert.match(text, /load and follow the `grill-me` skill/);
     assert.match(text, /\[NEEDS CLARIFICATION: question\]/);
   });
 
@@ -67,7 +67,7 @@ for (const layout of LAYOUTS) {
     assert.match(text, /Ask targeted questions only when the request is unclear; do not require creating a specification first\./);
     assert.match(text, /When it is unclear, run a grill-me round/);
     assert.match(text, /On re-entry from plan-only, remove copied \*\*Requirements Source\*\* and \*\*Acceptance Criteria\*\* text that the approved specification supersedes; keep the original source link and the goal-fit check and plan confirmation records\./);
-    assert.match(text, /\(\.\.\/\.\.\/\.agents\/skills\/grill-me\/SKILL\.md\)/);
+    assert.match(text, /load and follow the `grill-me` skill/);
   });
 
   test(`${layout}: /specify borrows only the interface-decision rule from to-spec, with no publication`, () => {
@@ -99,11 +99,7 @@ for (const layout of LAYOUTS) {
     assert.doesNotMatch(read(layout, TASKS), /grill-me|Preview and Approve|to-tickets|to-spec/);
   });
 
-  test(`${layout}: grill-me links resolve from the prompt snippets`, () => {
-    for (const file of [SPECIFY, PLAN]) {
-      const target = path.resolve(ROOT, layout, path.dirname(file), '../../.agents/skills/grill-me/SKILL.md');
-      assert.ok(fs.existsSync(target), `${layout}/${file}: unresolved grill-me link ${target}`);
-    }
+  test(`${layout}: referenced grill-me skill is shipped`, () => {
     assert.ok(exists(layout, GRILL));
   });
 }

@@ -3,11 +3,15 @@ name: subagent-driven-development
 description: Use when executing implementation plans with independent tasks in the current session
 ---
 
+In a monorepo, identify each affected app or package, read its applicable `AGENTS.md` alongside the root context, and use scoped test commands. For app-specific work, use `apps/<app>/docs/features/` (substitute the actual app name); follow project conventions for packages and cross-app work.
+
+For the subagent workflow, use the project file `.claude/rules-snippets/subagent-workflow.md` when present; otherwise read the bundled [subagent-workflow.md](subagent-workflow.md). References below mean that selected input.
+
 # Subagent-Driven Development
 
 Execute plan by dispatching fresh subagent per task, with two-stage review after each: spec compliance review first, then code quality review.
 
-Read and follow [the shared subagent workflow](../../../.claude/rules-snippets/subagent-workflow.md#split-before-dispatch) to identify every ready independent lane in each authorized phase and after each reconciled batch. This skill retains per-task review requirements; it does not require implementation to be globally serial.
+Read and follow the selected subagent workflow, Split Before Dispatch to identify every ready independent lane in each authorized phase and after each reconciled batch. This skill retains per-task review requirements; it does not require implementation to be globally serial.
 
 **Core principle:** Fresh subagents for independently scoped planned work + two-stage review (spec then quality) = high quality, fast iteration
 

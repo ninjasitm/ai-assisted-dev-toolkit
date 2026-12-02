@@ -9,7 +9,7 @@
 
 ## Orientation to recent work
 
-The [orient-to-recent-work](../.agents/skills/orient-to-recent-work/SKILL.md) skill (auto-loaded) orients you to recent project activity before any non-trivial task: CHANGELOG Unreleased, recent commits, recent decisions. Skip for trivial fixes: typos, version bumps, isolated docs updates, mechanical refactors with a known target.
+Before any non-trivial task, load and follow the `orient-to-recent-work` skill to orient to recent project activity. Skip for trivial fixes: typos, version bumps, isolated docs updates, mechanical refactors with a known target.
 
 ## Instruction Sources
 
@@ -81,9 +81,9 @@ For detailed standards on specific topics, refer to these skills:
 
 | Topic             | Skill Location                                    | Description                                                  |
 | ----------------- | ------------------------------------------------- | ------------------------------------------------------------ |
-| **Logging**       | `.agents/skills/logging/SKILL.md`                 | Structured logging standards, log levels, message formatting |
-| **Documentation** | `.agents/skills/project-documentation/SKILL.md`   | README standards, code comments, ADRs, changelogs            |
-| **Writing Plans** | `.agents/skills/writing-plans/SKILL.md`           | Feature planning and specification                           |
-| **Code Review**   | `.agents/skills/requesting-code-review/SKILL.md`  | Code review process and checklists                           |
-| **Debugging**     | `.agents/skills/systematic-debugging/SKILL.md`    | Systematic debugging workflows                               |
-| **TDD**           | `.agents/skills/test-driven-development/SKILL.md` | Test-driven development practices                            |
+| **Logging**       | `logging` skill                 | Structured logging standards, log levels, message formatting |
+| **Documentation** | `project-documentation` skill   | README standards, code comments, ADRs, changelogs            |
+| **Writing Plans** | `writing-plans` skill           | Feature planning and specification                           |
+| **Code Review**   | `requesting-code-review` skill  | Code review process and checklists                           |
+| **Debugging**     | `systematic-debugging` skill    | Systematic debugging workflows                               |
+| **TDD**           | `test-driven-development` skill | Test-driven development practices                            |

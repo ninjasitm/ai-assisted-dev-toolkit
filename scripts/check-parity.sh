@@ -139,10 +139,22 @@ echo ""
 echo "=== Skills Parity ==="
 echo ""
 
-for skill in issue-tracker acli gh-cli linear-cli; do
+for skill in issue-tracker $(node -p "require('./bin/global-inventory.json').skills.global.join(' ')"); do
   check_identical "skill: $skill repo ↔ monorepo" \
     "src/repo/.agents/skills/$skill/SKILL.md" \
     "src/monorepo/.agents/skills/$skill/SKILL.md"
+done
+
+while IFS=/ read -r kind name; do
+  check_identical "global setting: $kind/$name repo ↔ monorepo" \
+    "src/repo/.opencode/$kind/$name.md" "src/monorepo/.opencode/$kind/$name.md"
+done < <(node -e "for (const [k, v] of Object.entries(require('./bin/global-inventory.json').settings.global)) for (const n of v) console.log(k + '/' + n)")
+
+for skill in $(node -p "require('./bin/global-inventory.json').skills.global.join(' ')"); do
+  if ! diff -qr "src/repo/.agents/skills/$skill" "src/monorepo/.agents/skills/$skill" >/dev/null; then
+    printf "${RED}DRIFT${NC} skill folder: %s\n" "$skill"
+    ((errors += 1))
+  fi
 done
 
 echo ""

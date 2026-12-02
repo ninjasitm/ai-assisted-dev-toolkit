@@ -1084,7 +1084,7 @@ test('retro: never at /factory approve, inside a merge, or after a push; no dupl
     assert.match(approve, /Refuse unless the first line of `build\.md` is exactly `STATUS: READY`/, tpl + ': approve readiness unchanged');
     assert.match(approve, /Required QA evidence\.\*\* Refuse, in every mode and from `needs-human` too/, tpl + ': QA unchanged');
     const step9 = section(skill, '9. **Approve.**', '### Repair');
-    assert.match(step9, /`APPROVE` and `\{\{APPROVAL_MODE\}\}` is exactly `auto`/, tpl + ': auto branch unchanged');
+    assert.match(step9, /`APPROVE` and `<APPROVAL_MODE>` is exactly `auto`/, tpl + ': auto branch unchanged');
     assert.match(step9, /`APPROVE` otherwise: stage `awaiting-human`/, tpl + ': human branch unchanged');
   }
 });
@@ -1381,17 +1381,17 @@ test('tracking: the ticket preview comes before any write, the parent included, 
   }
 });
 
-test('template AGENTS: six skill rows resolve to real skill files in both layouts, Code Review and Requesting are split, and Brainstorming names Grill Me', () => {
+test('template AGENTS: skill rows name shipped IDs, Code Review and Requesting are split, and Brainstorming names Grill Me', () => {
   for (const tpl of SPEC_ROUTE_LAYOUTS) {
     const agents = srcText(tpl, 'AGENTS.md');
     for (const s of ['autonomous-mode', 'design-system', 'grill-me', 'learn', 'requesting-code-review', 'retro', 'code-review']) {
-      assert.ok(agents.includes('`' + s + '/SKILL.md`'), tpl + ' row for ' + s);
+      assert.ok(agents.includes('`' + s + '`'), tpl + ' row for ' + s);
       assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', tpl, '.agents', 'skills', s, 'SKILL.md')), tpl + ' skill file ' + s);
     }
-    assert.match(agents, /\| \*\*Code Review\*\* \| `code-review\/SKILL\.md`/, tpl + ': Code Review row points to code-review');
-    assert.match(agents, /\| \*\*Requesting Code Review\*\* \| `requesting-code-review\/SKILL\.md`/, tpl + ': requesting row kept');
+    assert.match(agents, /\| \*\*Code Review\*\* \| `code-review`/, tpl + ': Code Review row points to code-review');
+    assert.match(agents, /\| \*\*Requesting Code Review\*\* \| `requesting-code-review`/, tpl + ': requesting row kept');
     assert.match(agents, /\| \*\*Brainstorming\*\*[^\n]*For blocking questions about a plan, use Grill Me instead/, tpl + ': brainstorming separation');
-    assert.match(agents, /\| \*\*Grill Me\*\* \| `grill-me\/SKILL\.md`/, tpl + ': grill-me row');
+    assert.match(agents, /\| \*\*Grill Me\*\* \| `grill-me`/, tpl + ': grill-me row');
   }
 });
 
@@ -1509,7 +1509,7 @@ test('build lanes: one procedure section, linked to the split rules, adds no app
     const skill = factorySkill(tpl);
     assert.equal(skill.match(/^## Build lanes$/gm)?.length, 1, tpl + ': one Build lanes section');
     const lanes = laneSection(tpl);
-    assert.match(lanes, /\[subagent-workflow\]\(\.\.\/\.\.\/\.\.\/\.claude\/rules-snippets\/subagent-workflow\.md#split-before-dispatch\)/, tpl + ': links canonical split rule');
+    assert.match(lanes, /\[subagent-workflow\]\(bundled\/rules-snippets\/subagent-workflow\.md#split-before-dispatch\)/, tpl + ': links bundled split rule');
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', tpl, '.claude', 'rules-snippets', 'subagent-workflow.md')), tpl + ': link target exists');
     assert.match(lanes, /The procedure is the dispatch, and its phases are dispatches\./, tpl + ': the procedure is the dispatch');
     assert.match(lanes, /It runs on both routes, adds no approval, confirmation, or stop, and never asks the operator\./, tpl + ': no new approval');

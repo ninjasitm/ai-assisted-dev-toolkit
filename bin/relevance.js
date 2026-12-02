@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const inventory = require('./global-inventory.json');
 
 const RETIRED_FILE = path.join('.nitm', 'retired.json');
 const TRACKERS = ['github', 'gitlab', 'bitbucket', 'jira', 'linear'];
@@ -244,7 +245,7 @@ function wrapperSources(rel) {
   const name = base.replace(/\.(agent|instructions|prompt)\.md$/, '').replace(/\.mdc$/, '').replace(/\.md$/, '');
   const snippet = `.claude/${kind.snippets}/${name}.md`;
   const skill = `.agents/skills/${name}/SKILL.md`;
-  return [{ rel: snippet, needle: `${kind.snippets}/${name}.md` }, { rel: skill, needle: skill }];
+  return [{ rel: snippet, needle: `${kind.snippets}/${name}.md` }, { rel: skill, needle: skill, skillId: inventory.skills.global.includes(name) ? name : null }];
 }
 
 function bodyOf(content) {
@@ -257,7 +258,8 @@ function bodyOf(content) {
 // thin: links a source, with at most one short summary line, a few key points and no table or other policy
 // text; inlined: more prose, a table or too many key points outside the link; diverged: links no existing source.
 function auditWrapper(content, targets) {
-  const linked = targets.find((t) => bodyOf(content).includes(t.needle));
+  const linked = targets.find((t) => bodyOf(content).includes(t.needle)
+    || (t.skillId && bodyOf(content).includes('`' + t.skillId + '` skill')));
   if (!linked) return { status: 'diverged', reason: `does not link ${targets.map((t) => t.rel).join(' or ')}` };
   const prose = [];
   let bullets = 0;
@@ -267,7 +269,8 @@ function auditWrapper(content, targets) {
     const line = raw.trim();
     if (/^#+\s/.test(line)) { metadata = /^#+\s+(agent dispatch|arguments)\b/i.test(line); continue; }
     if (metadata || line === '$ARGUMENTS') continue;
-    if (!line || line.startsWith('>') || line.includes(linked.needle)) continue;
+    if (!line || line.startsWith('>') || line.includes(linked.needle)
+      || (linked.skillId && line.includes('`' + linked.skillId + '` skill'))) continue;
     if (/^([-*]|\d+\.)\s/.test(line)) { bullets++; continue; }
     if (/:$/.test(line) && line.split(/\s+/).length <= 3) continue; // a label such as "Key points:"
     prose.push(line);
@@ -288,6 +291,8 @@ function auditWrappers(cwd, plan) {
   const out = [];
   for (const e of plan) {
     if (e.action === 'retired') continue;
+    const setting = /^\.opencode\/(agents|commands|rules)\/([^/]+)\.md$/.exec(e.rel.split(path.sep).join('/'));
+    if (setting && inventory.settings.global[setting[1]].includes(setting[2])) continue;
     const sources = wrapperSources(e.rel);
     const file = path.join(cwd, e.rel);
     if (!sources || !fs.existsSync(file)) continue;

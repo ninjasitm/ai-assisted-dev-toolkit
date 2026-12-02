@@ -4,7 +4,10 @@ const path = require('node:path');
 const test = require('node:test');
 
 // Explicit pre-migration fixtures, shared by the identical repo/monorepo agents.
-// Body expectations include every newline and the existing snippet reference.
+const portableAgents = new Set([
+  'api-specialist', 'documenter', 'feature-builder', 'green', 'implementer',
+  'planner', 'red', 'refactor', 'researcher', 'reviewer', 'tdd',
+]);
 const fixtures = {
   'admin-portal': [
     'Admin Portal Specialist',
@@ -106,8 +109,25 @@ for (const layout of ['repo', 'monorepo']) {
         ]),
       ].join('\n');
       assert.equal(match[1], frontmatter);
-      const body = `\n# ${title}\n\n${summary}\n\nRead and follow \`.claude/agents-snippets/${name}.md\` before performing this role.\n`;
-      assert.deepEqual(Buffer.from(match[2]), Buffer.from(body), 'Markdown body must remain byte-for-byte unchanged');
+      const prefix = `\n# ${title}\n\n${summary}\n\n`;
+      const projectInput = `.claude/agents-snippets/${name}.md`;
+      if (!portableAgents.has(name)) {
+        assert.equal(match[2], `${prefix}Read and follow \`${projectInput}\` before performing this role.\n`);
+        return;
+      }
+
+      const choice = `## Project input or bundled fallback\n\nIf \`${projectInput}\` exists in the current project, read and follow it instead of the primary bundled fallback below. Otherwise follow the primary bundled fallback.`;
+      assert.ok(match[2].startsWith(prefix + choice), 'project snippet must take precedence over bundled fallback');
+      const primary = match[2].split('## Primary bundled fallback\n\n')[1];
+      assert.ok(primary, 'primary fallback must be present');
+      const snippet = readFileSync(path.join(directory, '..', '..', '.claude', 'agents-snippets', `${name}.md`), 'utf8')
+        .replaceAll('[split-before-dispatch workflow](../rules-snippets/subagent-workflow.md#split-before-dispatch)', '`.claude/rules-snippets/subagent-workflow.md#split-before-dispatch`');
+      const supporting = '\n## Supporting bundled fallback: .claude/rules-snippets/subagent-workflow.md\n';
+      assert.equal(primary.split(supporting)[0].trimEnd(), snippet.trimEnd(), 'fallback must preserve the agent instructions');
+      if (name === 'feature-builder' || name === 'implementer') {
+        assert.ok(primary.includes(supporting), 'workflow fallback must be bundled');
+        assert.ok(primary.includes('Use `.claude/rules-snippets/subagent-workflow.md` when present in the project; otherwise follow this copy.'));
+      }
     });
   }
 }

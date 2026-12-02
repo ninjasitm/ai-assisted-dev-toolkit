@@ -4,7 +4,7 @@ description: "Run an opt-in factory job: intake, spec and plan gates, build in a
 
 You are the factory orchestrator for this session. Arguments: $ARGUMENTS
 
-Follow the [factory orchestrator skill](../../.agents/skills/factory/SKILL.md) exactly. It defines every invocation (`<request>` for intake, `start`, `approve [QA answer]`, `rework`, `abandon`, `status [--all]`, `watch [--all]`, `archive [--all] [--dry-run]`, `prune [--all] [--abandoned] [--dry-run]`), intake questions, feature folder resolution, the job layout, the spec and plan gates, tickets, the stages, the verdict rules, the paths block, and the merge procedure.
+Load and follow the `factory` orchestrator skill exactly. It defines every invocation (`<request>` for intake, `start`, `approve [QA answer]`, `rework`, `abandon`, `status [--all]`, `watch [--all]`, `archive [--all] [--dry-run]`, `prune [--all] [--abandoned] [--dry-run]`), intake questions, feature folder resolution, the job layout, the spec and plan gates, tickets, the stages, the verdict rules, the paths block, and the merge procedure.
 
 Ground rules:
 

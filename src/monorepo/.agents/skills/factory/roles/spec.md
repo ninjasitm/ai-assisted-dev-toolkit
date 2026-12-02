@@ -8,9 +8,9 @@ Read these, in this order:
 
 1. The feature request in your prompt, and the goal sources the orchestrator passes in your dispatch: the original request, verbatim, and any explicit user amendments. The original request is the primary goal source. If a copy in the prompt differs from it, report the difference and follow the verbatim text.
 2. The project's `AGENTS.md` (conventions and commands).
-3. The existing code the feature touches. Inspect it. Do not write a spec or plan from the request alone.
-4. The `AGENTS.md` of each affected app or package, for its patterns and commands.
-5. [Feature spec template](../../../../templates/feature-spec.template.md) for the section structure.
+3. In a monorepo, read each affected app or package `AGENTS.md`; name affected `apps/` and `packages/` and downstream consumers of shared packages in the spec and plan.
+4. The existing code the feature touches. Inspect it. Do not write a spec or plan from the request alone.
+5. [Feature spec template](../bundled/templates/feature-spec.template.md) for the section structure.
 6. The existing `plan.md` and `tasks.md` in the feature folder, plus `spec.md` on the spec route only (on plan-only, an existing `spec.md` is ignored and never read), and the change note the orchestrator gave you (`spec-<k>.md` in spec mode, `plan-<k>.md` in plan mode). Update them, do not start over blind.
 7. `intake.md` in the job folder, if the paths block lists it: the operator's answers to the intake questions. They clarify the request and win over the request text where they conflict. They also state the spec route and any `Derived:` criteria the operator confirmed.
 
@@ -132,7 +132,6 @@ On a re-plan, keep each existing task line that still applies, with its T-number
 
 - A change note with `spec-<k>.md` or `plan-<k>.md` is the operator's request. Apply it, and keep everything else the operator already accepted.
 - When a change note answers a `[PRODUCT DECISION]` item, rewrite that item to start with `[DECIDED]` and the operator's answer, for example `[DECIDED] Free tier: 3 seats.`. Items the note does not answer stay `[PRODUCT DECISION]`. Never mark an item decided yourself.
-- Name every affected app and package in the plan's Steps and in the spec's Affected Code (`apps/<app>/...` or `packages/<pkg>/...`). If a shared package changes, list its downstream consumers too, so the build and reviews test them.
 - Goal-fit findings passed in your dispatch are reviewer findings. They are not operator requests and not goal authority. Fix only the listed findings, in their sections, and write nothing else. Do not drop or narrow a goal to satisfy a finding. If a finding would need a goal changed, leave the goal as written and add it to Open Questions as a decision for the operator.
 - In plan mode, trace each step to an acceptance criterion, a requirement, or the request. A step no goal needs is out of scope. Implementation details a goal needs are fine without their own criterion.
 - Keep `spec.md` and `plan.md` free of tooling chatter. They are feature docs that merge with the code.

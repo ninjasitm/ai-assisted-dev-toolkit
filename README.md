@@ -226,6 +226,30 @@ npx nitm-ai-dev-toolkit omo-slim-starter install
 
 After `install`, ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`. Harnesses that supply a toolkit `/bootstrap` wrapper can also use it; **Codex has no native toolkit `/bootstrap` command**. Use `doctor` to verify the result.
 
+### Project and global install modes
+
+Project mode is the default; the selected `--mode project|global` is saved for later runs. Global mode requires OpenCode 2+ and OpenCode in the saved harness selection. Its only global root is `~/.config/opencode`: a different `XDG_CONFIG_HOME` is refused. It installs 37 portable skills plus reusable OpenCode agents, commands and rules globally. `issue-tracker`, `logging`, and `project-documentation` stay project-local, as do project-specific settings, project rule copies and the bootstrap handoff. If the saved scope includes another harness, shared skill copies remain in the project for that harness. The default all-harness selection therefore yields little de-duplication. `--env` does not change the saved scope.
+
+For a new global install, or to switch an existing project in either direction, preview and review first, then apply the same command and flags with its token (pin the toolkit release):
+
+```bash
+npx nitm-ai-dev-toolkit@6.0.0 install --mode global --dry-run
+npx nitm-ai-dev-toolkit@6.0.0 install --mode global --expect '<review-token>'
+# Existing project: use patch (or upgrade) for both preview and apply.
+npx nitm-ai-dev-toolkit@6.0.0 patch --mode project --dry-run
+npx nitm-ai-dev-toolkit@6.0.0 patch --mode project --expect '<review-token>'
+```
+
+Switching back leaves global content in place; there is no global remove command. Remove unwanted global content manually after review. Global-mode `patch` or `upgrade` updates global content only with `--global-update`; preview it and apply the same flags with `--expect`. Edited 5.x skills are treated as customized: review them and move project values into project context rather than replacing them silently.
+
+When a global skill uses a project snippet or template, that project copy takes priority over its bundled input even if the project copy is older; update the project copy to use the newer guidance.
+
+When an item is held for review, compare your edits with the incoming version and related incoming plan. Resolve contradictions with the user before applying. Use `global resolve <item> --merge <path>` with a complete approved skill directory or a settings file, or `global resolve <item> --keep-mine`. First add `--dry-run`, review the plan and token, then repeat the same choice with `--expect <token>`. Never copy customized global content into a project or hosted service.
+
+Global writes use an exclusive lock. The toolkit rechecks against the preview before each write and keeps backups, but updates are not atomic against concurrent editors or other tools, which do not honor the lock. If interrupted, check for a running toolkit process and inspect the recovery state and backups under `~/.local/state/nitm-ai-dev-toolkit`; only when no process is running remove a stale lock manually. Run a fresh preview and review its recovery plan and new token before resuming; do not reuse the old token.
+
+OpenCode controls resolution: see its [skills documentation](https://opencode.ai/docs/skills/) and [configuration documentation](https://opencode.ai/docs/config/). Nested sessions may use the global copy. The optional global rules loader must be approved and added by the agent; it can duplicate guidance from retained project rule copies. Delivery of global rules to the model was not live-tested; accepting the config entry does **not** prove delivery. Denied-skill hiding from the model, LSP function (the existing `lsp: true` is preserved), and live tracker, Factory and merge-review agent behavior have not been tested. Scenario walkthroughs are instruction review, not live behavior proof.
+
 ### Relevance, retirement and thin wrappers
 
 `patch` and `upgrade` do not copy the whole template. They classify each template file against the project, print the plan with a reason for every entry, then write only what applies:
