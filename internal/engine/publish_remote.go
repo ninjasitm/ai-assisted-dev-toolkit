@@ -198,35 +198,38 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// tool runs a program without a shell. Its error output is dropped: it can hold
+// tool runs a forge command without a shell. Its error output is dropped: it can hold
 // an address with a login, or a token in a debug mode.
 func tool(ctx context.Context, dir string, env []string, input, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	var out limited
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.WaitDelay = dir, env, &out, gitPipeDelay
-	cmd.Stdin = strings.NewReader(input)
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stdin, cmd.WaitDelay = dir, env, &out, strings.NewReader(input), gitPipeDelay
 	err := cmd.Run()
-	if name == "git" {
-		if fault := gitInterruption(ctx, err); fault != nil {
-			return "", fault
-		}
-	}
 	return string(out.data), err
 }
 
 // network runs git with the project's transport and login settings, and without
 // its hooks. It never asks: there may be nobody to answer.
 func (f *factoryRun) network(ctx context.Context, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
 	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1", "LC_ALL=C"}
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(v, "GIT_") && !strings.HasPrefix(v, "LC_ALL=") {
 			env = append(env, v)
 		}
 	}
-	return tool(ctx, f.repo.Common, env, "", "git", append([]string{"--git-dir=" + f.repo.GitDir, "-c", "core.fsmonitor=false",
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + f.repo.GitDir, "-c", "core.fsmonitor=false",
 		"-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	cmd.Dir, cmd.Env = f.repo.Common, env
+	var out limited
+	err := runGitOutput(ctx, cmd, &out)
+	if fault := gitInterruption(ctx, err); fault != nil {
+		return "", fault
+	}
+	return string(out.data), err
 }
 
 // remoteHeads is where base and branch are on the remote; "" for one that is not
