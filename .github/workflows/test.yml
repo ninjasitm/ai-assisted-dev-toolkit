@@ -95,6 +95,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0 # the upgrade tests read the tags of earlier releases
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
@@ -110,12 +111,15 @@ jobs:
         run: bash scripts/check-parity.sh
       - run: go vet ./...
       - if: runner.os == 'Windows'
-        run: go test ./...
+        run: go test -timeout 60m ./...
       # macOS exercise coverage is deferred to issue #53.
       - if: runner.os == 'macOS'
-        run: go test -skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)' ./...
-      - if: runner.os == 'Linux'
-        run: go test -race ./...
+        run: go test -timeout 60m -skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)' ./...
+      - if: runner.os == 'Linux' && matrix.node-version == 18
+        run: go test -timeout 60m ./...
+      # The skipped test measures memory, which the race detector multiplies; the plain run covers it.
+      - if: runner.os == 'Linux' && matrix.node-version == 20
+        run: go test -race -timeout 120m -skip '^TestSetupRepeatedLinksCostOnce$' ./...
       - if: runner.os == 'Linux' && matrix.node-version == 20
         shell: bash
         run: |

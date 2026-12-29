@@ -318,7 +318,10 @@ describe('archive and delete', () => {
 
 describe('the panel in OpenChamber', () => {
   it('takes the host\'s colours under the app\'s own names, with a visible control outline', async () => {
-    const { hostColors } = await import('../extensions/factory/src/theme.js');
+    // A copy named .mjs: Node 18 reads a .js file without a package type as CommonJS.
+    const theme = path.join(dir, 'theme.mjs');
+    fs.copyFileSync(path.join(__dirname, '../extensions/factory/src/theme.js'), theme);
+    const { hostColors } = await import(pathToFileURL(theme).href);
     const host = Object.fromEntries(['background', 'elevated', 'mutedSurface', 'hover', 'foreground', 'muted', 'border', 'focus', 'primary', 'primaryForeground', 'primaryText', 'selection', 'warning', 'warningText', 'info', 'infoText', 'success', 'successText', 'error', 'errorText'].map((k) => [k, `var(${k})`]));
     const vars = hostColors(host);
     assert.equal(vars['--bg'], 'var(background)');

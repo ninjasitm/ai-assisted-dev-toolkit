@@ -1058,7 +1058,7 @@ test('the report is withdrawn once after an interruption or on dispose; a releas
 // ---- TUI -----------------------------------------------------------------
 
 async function tui(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try { t.mock.timers.enable({ apis: ['setTimeout'] }); } catch { t.mock.timers.enable(['setTimeout']); } // Node 18
   const toasts = [];
   const handlers = new Map();
   const pending = { permission: [], form: [] };
