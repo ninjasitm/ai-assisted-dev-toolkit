@@ -651,3 +651,38 @@ func TestDeliveryOneLeasePerSession(t *testing.T) {
 		}
 	}
 }
+
+// A harness that cannot send into a chat itself (Claude Code) only learns that an
+// answer is there; the chat takes it with `factory wait`.
+func TestDeliveryLookOnlyReads(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-spec")
+	d := r.publish("spec_confirmation")
+	r.own(d, "ses_a")
+	look := func(session string) map[string]any {
+		return r.delivery(request(map[string]any{"op": "look", "session": session, "job": fjob, "incarnation": r.job().Incarnation}))
+	}
+	if got := look("ses_a"); got["status"] != "pending" {
+		t.Fatalf("open question: %v", got)
+	}
+	r.answerFromBrowser("r1", d, "approve", "")
+	for range 2 {
+		if got := look("ses_a"); got["status"] != "ready" || got["decisionID"] != d.DecisionID || got["job"] != fjob || got["answer"] != nil {
+			t.Fatalf("answered: %v", got)
+		}
+	}
+	if got := look("ses_b"); got["status"] == "ready" {
+		t.Fatalf("another chat: %v", got)
+	}
+	if got := r.delivery(request(map[string]any{"op": "peek", "session": "ses_a"})); got["status"] != "no_run" {
+		t.Fatalf("peek outside a run: %v", got)
+	}
+	// Looking took nothing: the chat still gets it, once.
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "ses_a")
+	if got := r.process("", "factory", "wait", fjob, "--decision", d.DecisionID, "--timeout", "5s")(); got["outcome"] != "ok" {
+		t.Fatalf("wait: %v", got)
+	}
+	if got := look("ses_a"); got["status"] == "ready" {
+		t.Fatalf("taken: %v", got)
+	}
+}
