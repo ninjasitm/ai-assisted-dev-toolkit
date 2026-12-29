@@ -560,6 +560,8 @@ An opt-in pipeline for feature-sized work: intake → spec → plan → build �
 
 The installer copies `factory/` into your project. The **[Factory README](src/repo/factory/README.md)** (monorepo copy in `src/monorepo/factory/`) is the reference for setup, commands, routing, settings, merge modes, local preview, QA and publication.
 
+Job details show the due date, type, priority, parent and follow-up when present, ticket, estimate, dates, and time in each stage. The estimate includes waits; time taken runs from job start to finish.
+
 | Command | What it does |
 | --- | --- |
 | `/nitm:factory <feature request>` | Assess the outcome, resolve blocking uncertainty and confirm the route |

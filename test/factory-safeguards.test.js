@@ -15,6 +15,21 @@ const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true })
 // Whitespace-insensitive, so wrapping never breaks a check.
 const text = (name) => read(`${SKILL}/${name}.md`).replace(/\s+/g, ' ');
 
+test('Factory intake includes job metadata without a separate stop', () => {
+  for (const layout of ['src/repo', 'src/monorepo']) {
+    const base = `${layout}/.agents/skills/factory/references`;
+    const intake = read(`${base}/intake.md`);
+    const plan = read(`${base}/spec-plan.md`);
+    assert.match(intake, /due date.*type.*priority.*parent.*follow-up/i);
+    assert.match(intake, /ticket.*key.*URL.*never guess/i);
+    assert.match(intake, /outcome summary.*no extra stop/i);
+    assert.match(intake, /autonomous.*values stand/i);
+    assert.match(intake, /abandonReason/);
+    assert.match(plan, /estimateMinutes.*before.*plan confirmation/i);
+    assert.match(plan, /user.*estimate.*wins/i);
+  }
+});
+
 const ENGINE = {
   G01: 'TestFactoryMirrorNeverAdvancesWork TestGateWrites', G06: 'TestDecisionPlanNeedsCurrentSpec TestReviewPlanApprovalBoundToItsSpec',
   G07: 'TestStageGates TestFindingApproachReviewIsBound', G11: 'TestDecisionNewCommitInvalidates',

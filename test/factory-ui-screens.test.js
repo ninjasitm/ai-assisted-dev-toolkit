@@ -206,6 +206,45 @@ describe('answered and accepted pages', () => {
 
   const raw = 'Which one?\n\nChoose one:\n- [csv] Spreadsheet (answer)';
 
+  it('shows escaped job metadata, dates and stage time with existing navigation', () => {
+    const the = job('a', 'merged', {
+      dueDate: '2026-02-28', type: 'fix', priority: 'high',
+      parent: { kind: 'epic', ref: 'A-1', title: '<Orders>', url: 'https://tracker.example/1' },
+      followsUp: 'b', estimateMinutes: 120, originalEstimateMinutes: 60,
+      startedAt: '2026-02-27T10:00:00Z', finishedAt: '2026-02-28T10:00:00Z',
+      howItRan: { tool: 'opencode', mode: 'autonomous' }, abandonReason: '<No longer needed>',
+      stageSeconds: { build: 7200, 'awaiting-human': 3600 }, stageSince: '2026-02-28T10:00:00Z',
+      issueURL: 'https://tracker.example/ticket',
+    });
+    const html = page(the, { view: viewOf(the, job('b', 'build')) });
+    for (const value of ['Due', '28 Feb 2026', 'Type', 'fix', 'Priority', 'high', 'Part of', 'epic', '&lt;Orders&gt;', 'Follows up on',
+      'Estimate', 'Started', 'Finished', 'How it ran', 'autonomous', 'Why abandoned', '&lt;No longer needed&gt;', 'Building', 'Waiting for approval']) {
+      assert.ok(html.includes(value), value);
+    }
+    assert.match(html, /data-open="b"/);
+    assert.match(html, /data-external="https:\/\/tracker\.example\/ticket"[^>]*aria-label="Issue/);
+    assert.match(html, /data-external="https:\/\/tracker\.example\/1"/);
+    assert.doesNotMatch(html, /<Orders>|<No longer needed>/);
+    const missing = page({ ...the, followsUp: 'gone' });
+    assert.match(missing, /gone/);
+    assert.doesNotMatch(missing, /data-open="gone"/);
+    const empty = page(job('a', 'spec'));
+    assert.doesNotMatch(empty, /<dt>(Due|Part of|Estimate|Started|Finished|Why abandoned)<\/dt>/);
+  });
+
+  it('adds the ongoing interval to the shown stage without counting closed time', () => {
+    const oldNow = Date.now;
+    Date.now = () => Date.parse('2026-03-02T11:00:00Z');
+    try {
+      const the = job('a', 'build', { trackedStage: 'approach', stageSeconds: { approach: 600 }, stageSince: AT });
+      assert.match(page(the), /Reviewing the approach: 70 min/);
+      assert.match(page({ ...the, stage: 'merged' }), /Reviewing the approach: 10 min/);
+      assert.match(page({ ...the, stage: 'merged', stageSeconds: { build: 0 } }), /Building: less than a minute/);
+    } finally {
+      Date.now = oldNow;
+    }
+  });
+
   it('asks a question, and states a stop reason, in the recorded words only', () => {
     for (const [kind, stage] of [['question', 'build'], ['stuck', 'needs-human']]) {
       const html = page(job('a', stage, { pending: [pending(kind, { prompt: 'Which <one>?', subject: raw, choices: [{ id: 'csv', label: 'Spreadsheet', effect: 'answer' }] })] }));

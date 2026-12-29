@@ -17,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -271,21 +272,30 @@ var metadataRules = []struct {
 		var value string
 		return json.Unmarshal(raw, &value) == nil && oneLine(value, 200)
 	}},
-	{"estimateMinutes", "", "invalid_estimate", false, func(raw json.RawMessage, _ string) bool {
-		// Expected build-to-finish minutes, including waits for the user.
-		var n int
-		return json.Unmarshal(raw, &n) == nil && n > 0 && n <= 525600
-	}},
+	{"estimateMinutes", "", "invalid_estimate", false, func(raw json.RawMessage, _ string) bool { return validEstimate(raw) }},
+}
+
+// Expected build-to-finish minutes, including waits for the user.
+func validEstimate(raw json.RawMessage) bool {
+	var n int
+	return json.Unmarshal(raw, &n) == nil && n > 0 && n <= 525600
+}
+
+func requireEstimate(j state.Job) error {
+	if !validEstimate(j.Factory["estimateMinutes"]) {
+		return refuse("estimate_required", "set estimateMinutes to a whole number from 1 to 525600 before confirming the plan or starting build")
+	}
+	return nil
 }
 
 func beginBuild(j *state.Job, previous string) error {
 	if previous == "build" || text(j.Factory, "stage") != "build" {
 		return nil
 	}
-	raw, ok := j.Factory["estimateMinutes"]
-	if !ok {
-		return refuse("estimate_required", "set estimateMinutes to a whole number from 1 to 525600 before starting build")
+	if err := requireEstimate(*j); err != nil {
+		return err
 	}
+	raw := j.Factory["estimateMinutes"]
 	if _, exists := j.Factory["originalEstimateMinutes"]; !exists {
 		j.Factory["originalEstimateMinutes"] = slices.Clone(raw)
 	}
@@ -668,6 +678,26 @@ func (f *factoryRun) start() (state.Job, error) {
 		if text(doc, "id") != j.ID {
 			return state.Job{}, invalid("invalid_record", "job.json names another job")
 		}
+		for _, field := range []string{"dueDate", "type", "priority", "parent", "followsUp", "abandonReason", "estimateMinutes", "issue_key", "issue_url"} {
+			if raw, ok := doc[field]; ok && inputCredential(reflect.ValueOf(raw), field, secretText) != "" {
+				return state.Job{}, refuse("secret_text", field+" appears to contain a credential; remove it and retry")
+			}
+		}
+		if raw, ok := doc["dueDate"]; ok {
+			if err := checkDueDate(raw); err != nil {
+				return state.Job{}, err
+			}
+		}
+		for _, rule := range metadataRules {
+			if raw, ok := doc[rule.field]; ok {
+				if err := checkMetadata(rule, raw, j.ID); err != nil {
+					return state.Job{}, err
+				}
+			}
+		}
+		if err := checkIssueURL(doc["issue_url"]); err != nil {
+			return state.Job{}, err
+		}
 		delete(doc, "toolkitVersion") // A mirror cannot establish which engine started the job.
 		for _, key := range []string{"startedAt", "buildStartedAt", "finishedAt", "howItRan", "originalEstimateMinutes", "stageSeconds", "stageSince"} {
 			delete(doc, key)
@@ -967,7 +997,7 @@ func (f *factoryRun) update(j *state.Job) error {
 		delete(j.Factory, k)
 	}
 	if text(j.Factory, "stage") == "abandoned" {
-		if slices.Contains(f.req.Unset, "abandonReason") || (was != "abandoned" && len(j.Factory["abandonReason"]) == 0) {
+		if slices.Contains(f.req.Unset, "abandonReason") || (was != "abandoned" && !oneLine(text(j.Factory, "abandonReason"), 200)) {
 			return invalid("invalid_abandon_reason", "abandonReason must be a short single line when abandoning a job")
 		}
 	}

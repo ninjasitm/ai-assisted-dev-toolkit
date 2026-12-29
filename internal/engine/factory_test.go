@@ -369,12 +369,18 @@ func TestFactoryEstimateRequiredForPlanApproval(t *testing.T) {
 	r := newFactory(t)
 	r.create("awaiting-plan")
 	r.run(r.cas("update", map[string]any{"unset": []string{"estimateMinutes"}}))
+	r.refused(map[string]any{"op": "publish", "incarnation": r.job().Incarnation,
+		"decision": map[string]any{"kind": "plan_confirmation"}}, "estimate_required")
+	r.set(map[string]any{"estimateMinutes": 120})
 	d := r.publish("plan_confirmation")
 	req := map[string]any{"op": "answer", "incarnation": r.job().Incarnation, "replyID": "estimate-plan",
 		"decisionID": d.DecisionID, "answer": map[string]any{"selected": []string{"approve"}}, "viewedDigest": d.ContentDigest}
+	r.run(r.cas("update", map[string]any{"unset": []string{"estimateMinutes"}}))
+	before := r.job()
 	r.refused(req, "estimate_required")
-	if r.job().State != "awaiting-plan" {
-		t.Fatal("entered build without estimate")
+	after := r.job()
+	if after.State != "awaiting-plan" || after.Revision != before.Revision || !reflect.DeepEqual(readDecisions(after), readDecisions(before)) {
+		t.Fatal("plan answer changed state or was consumed without an estimate")
 	}
 	for _, bad := range []any{-1, 0, 1.5, 10000001, "10"} {
 		r.refused(r.cas("update", map[string]any{"set": map[string]any{"estimateMinutes": bad}}), "invalid_estimate")
@@ -390,6 +396,60 @@ func TestFactoryEstimateRequiredForPlanApproval(t *testing.T) {
 	}
 	r.refused(r.cas("update", map[string]any{"set": map[string]any{"originalEstimateMinutes": 1}}), "field_not_settable")
 	r.refused(r.cas("update", map[string]any{"unset": []string{"originalEstimateMinutes"}}), "field_not_settable")
+}
+
+func TestFactoryAdoptRejectsInvalidMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		value any
+		code  string
+	}{
+		{"dueDate", "2026-02-30", "invalid_due_date"},
+		{"type", "unknown", "invalid_type"},
+		{"priority", nil, "invalid_priority"},
+		{"parent", map[string]any{"kind": "epic", "ref": "I-1", "title": strings.Repeat("x", 201)}, "invalid_parent"},
+		{"followsUp", "../bad", "invalid_follows_up"},
+		{"abandonReason", nil, "invalid_abandon_reason"},
+		{"estimateMinutes", nil, "invalid_estimate"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			r := newFactory(t)
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(populated), &doc); err != nil {
+				t.Fatal(err)
+			}
+			doc[tc.field] = tc.value
+			raw, _ := json.Marshal(doc)
+			write(t, r.mirrorPath(), string(raw))
+			r.refused(map[string]any{"op": "adopt"}, tc.code)
+		})
+	}
+}
+
+func TestFactoryAdoptRejectsMetadataCredentials(t *testing.T) {
+	const secret = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"parent", map[string]any{"kind": "epic", "ref": "I-1", "title": secret}},
+		{"parent", map[string]any{"kind": "story", "ref": secret, "title": "Story"}},
+		{"parent", map[string]any{"kind": "feature", "ref": "I-1", "title": "Feature", "url": "https://example.com/" + secret}},
+		{"abandonReason", secret},
+	} {
+		t.Run(fmt.Sprint(tc.value), func(t *testing.T) {
+			r := newFactory(t)
+			var doc map[string]any
+			_ = json.Unmarshal([]byte(populated), &doc)
+			doc[tc.field] = tc.value
+			raw, _ := json.Marshal(doc)
+			write(t, r.mirrorPath(), string(raw))
+			out, code := r.as(r.main, map[string]any{"op": "adopt"})
+			if code == contract.ExitOK || out.Code != "secret_text" || !strings.Contains(out.Error, tc.field) || strings.Contains(out.Error, secret) {
+				t.Fatalf("unsafe adoption refusal: %+v", out)
+			}
+		})
+	}
 }
 
 func TestFactoryEstimateChangePreservesApproval(t *testing.T) {

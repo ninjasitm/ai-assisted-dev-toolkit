@@ -900,6 +900,9 @@ func (f *factoryRun) publish(j state.Job) (state.Job, error) {
 		case kindSpec:
 			next.Path, next.SubjectID = feature+"/spec.md", feature+"/spec.md"
 		case kindPlan:
+			if err := requireEstimate(j); err != nil {
+				return j, err
+			}
 			next.Path, next.SubjectID = feature+"/plan.md", feature+"/plan.md"
 		case kindApproval:
 			next.SubjectID = "job:" + j.ID + ":approval"

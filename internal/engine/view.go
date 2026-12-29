@@ -64,6 +64,7 @@ type JobView struct {
 	HowItRan                map[string]string `json:"howItRan,omitempty"`
 	StageSeconds            map[string]int64  `json:"stageSeconds"`
 	StageSince              string            `json:"stageSince,omitempty"`
+	TrackedStage            string            `json:"trackedStage,omitempty"`
 	IssueKey                string            `json:"issueKey,omitempty"`
 	MergeRequest            string            `json:"mergeRequest,omitempty"`
 	IssueURL                string            `json:"issueURL,omitempty"`
@@ -298,6 +299,7 @@ func (f *factoryRun) view(j state.Job) JobView {
 	_ = json.Unmarshal(j.Factory["howItRan"], &out.HowItRan)
 	_ = json.Unmarshal(j.Factory["stageSeconds"], &out.StageSeconds)
 	out.StageSince = text(j.Factory, "stageSince")
+	out.TrackedStage = shownStage(j)
 	if key := text(j.Factory, "issue_key"); len(key) <= 256 && issueKey.MatchString(key) {
 		out.IssueKey = key
 	}

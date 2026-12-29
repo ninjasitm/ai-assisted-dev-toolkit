@@ -3,6 +3,8 @@
 `nitm` alone writes the job record, checks gates and stores the user's answers. `factory/jobs/<id>/job.json` is its mirror: read it, never write it.
 `toolkit: 7` identifies the record format. Optional `toolkitVersion` names the exact toolkit release that started the job; it stays unchanged on upgrade.
 
+Create requires `dueDate` (real `YYYY-MM-DD`), `type` (`feature`, `fix`, `improvement`, `upkeep`) and `priority` (`high`, `normal`, `low`). Optional `parent` has `kind` (`feature`, `epic`, `story`), `ref`, `title` and optional HTTPS `url`; `followsUp` names an earlier job. Set `estimateMinutes` (1–525600, including waits) before plan confirmation and `abandonReason` when abandoning. `startedAt`, `buildStartedAt`, `finishedAt`, `originalEstimateMinutes`, `howItRan`, `stageSeconds` and `stageSince` are engine-set.
+
 ## Find it, once per session
 
 `<version>` is `version` in `~/.local/state/nitm-ai-assisted-dev-toolkit/state.json` if `.nitm/toolkit.json` `mode` is `global` or the project has no `.toolkit-version`; otherwise the content of `.toolkit-version`. Run `npx nitm-ai-assisted-dev-toolkit@<version> engine path`, check that the SHA-256 of `path` equals `sha256`, and use that path as `nitm`. If this fails, report why and do only what needs no engine; never fake a result or take a binary from the project or `PATH`.
