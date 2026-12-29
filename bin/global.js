@@ -213,6 +213,36 @@ function unitContents(root, key, kind) {
   for (const name of Object.keys(walkFiles(full))) files[name] = snapshot(root, target(key, name));
   return { present: true, files };
 }
+// Read-only inspection checks exact managed paths, not the surrounding host tree.
+function inspectRoot(root) {
+  let reader;
+  try { if (directory(root)) reader = createReader(root); } catch (_) { /* an unsafe root is not ours */ }
+  const own = reader ? ownPaths(root) : () => false;
+  const read = (key) => {
+    if (!reader) return { kind: 'missing' };
+    if (!own(key)) return { kind: 'unsafe', reason: 'not owned by this install' };
+    try { return cli().pathState(root, key, reader); }
+    catch (_) { return { kind: 'unsafe', reason: 'cannot read safely' }; }
+  };
+  const unit = (key, kind, names) => {
+    if (kind === 'skill' && reader) {
+      const base = own(key) ? reader.stat(key).kind : 'unreadable';
+      if (base !== 'dir') return { present: base !== 'missing', blocked: base !== 'missing', files: {} };
+    }
+    const files = {};
+    let blocked = false;
+    for (const name of names) {
+      const st = read(target(key, name));
+      if (st.kind === 'file') files[name] = st;
+      else if (st.kind === 'unsafe') blocked = true;
+    }
+    return { present: blocked || (kind === 'skill' ? Boolean(reader) : Object.hasOwn(files, '')), blocked, files };
+  };
+  return { read, own, unit };
+}
+const unitNames = (old, fresh) => [...new Set([...Object.keys(old?.files || {}), ...Object.keys(fresh?.files || {})])];
+const incomingUnits = (options) => normalize(options.units || packaged(options.source, options.commandFilter));
+
 function describe(st) {
   return st.kind === 'missing' ? null : st.sha256;
 }
@@ -311,15 +341,15 @@ function checkLock(dir) {
   if (readPrivate(dir, 'lock')) throw lockError(dir);
 }
 
-function commandConfig(root, options, units, writes) {
+function commandConfig(root, options, units, writes, inspection) {
   if (options.units) return null;
   const owned = commands.entries('global');
   const incoming = Object.fromEntries(Object.entries(owned).filter(([name]) =>
     !options.commandFilter || options.commandFilter(name.slice(5))));
-  const exists = directory(root);
+  const exists = !inspection && directory(root);
   const reader = exists && createReader(root);
-  const edit = commands.planConfig('global', (key) => cli().pathState(root, key, reader),
-    incoming, { owned, root, own: exists ? ownPaths(root) : undefined, fallback: options.commandConfigFallback });
+  const edit = commands.planConfig('global', inspection?.read || ((key) => cli().pathState(root, key, reader)),
+    incoming, { owned, root, own: inspection?.own || (exists ? ownPaths(root) : undefined), fallback: options.commandConfigFallback });
   if (!edit) return null;
   const current = edit.problem ? {} : commands.values(edit.snap.buf?.toString('utf8') ?? '{}');
   const notices = commands.notice(edit);
@@ -361,29 +391,34 @@ function previewPlan(options) {
   const { root, state: dir } = locations(options);
   const version = options.version;
   if (!version) throw new Error('A toolkit version is required.');
-  const incoming = options.globalPlan === 'none' ? {} : normalize(options.units || packaged(options.source, options.commandFilter));
+  const incoming = options.globalPlan === 'none' && options.projectState ? {} : incomingUnits(options);
   const { state: saved, bytes } = stateAt(dir);
   if (!options.inspect) checkLock(dir);
   const pendingBytes = readPending(dir);
   if (pendingBytes && !options.inspect) return recoveryPreview(options, root, dir, pendingBytes, bytes);
   const state = options.legacy && !bytes ? adoptLegacy(options.legacy) : saved;
-  if (!options.inspect && options.globalPlan !== 'none' && state.version && cli().compareVersions(version, state.version) < 0) throw new Error('Global downgrade refused.');
+  if (!options.inspect && !options.readUnits && options.globalPlan !== 'none' && state.version &&
+      cli().compareVersions(version, state.version) < 0) throw new Error('Global downgrade refused.');
   verifyProject(options.project, false, dir);
   if (options.globalPlan === 'none') {
+    if (options.readUnits) return { units: {} };
     return finishPreview({ root, dir, version, units: {}, writes: [], next: state,
       stateHash: bytes ? hash(bytes) : null, context: options.context || null,
-      project: options.project || null, globalPlan: 'none', observed: options.projectState ? null : observeRoot(root), operation: 'update' });
+      project: options.project || null, globalPlan: 'none',
+      observed: options.projectState ? null : observeGlobal(root, state.units, incoming), operation: 'update' });
   }
   const units = {}, writes = [], next = JSON.parse(json(state));
   next.version = version;
   if (options.legacy && options.context?.migration && !options.context.migration.project)
     next.globalOnlyUpgrade = options.context.checkout;
+  // Availability reads can ignore linked units without ignoring a transaction.
+  const inspection = (options.inspect || options.readUnits) && inspectRoot(root);
   for (const key of [...new Set([...Object.keys(state.units), ...Object.keys(incoming)])].sort()) {
     checkKey(key);
     const old = state.units[key], fresh = incoming[key];
     const kind = (fresh || old).kind;
     if (!['skill', 'settings'].includes(kind) || (old && fresh && old.kind !== fresh.kind)) throw new Error(`Invalid unit kind: ${key}`);
-    const disk = unitContents(root, key, kind);
+    const disk = inspection ? inspection.unit(key, kind, unitNames(old, fresh)) : unitContents(root, key, kind);
     const before = Object.fromEntries(Object.entries(disk.files).map(([name, st]) => [name, st.sha256]));
     const prior = old ? old.files : {};
     const after = fresh ? baseline(fresh.files) : {};
@@ -394,7 +429,7 @@ function previewPlan(options) {
     const changed = json(stable(prior)) !== json(stable(after));
     const collision = old && fresh && Object.keys(after).some((name) => !Object.hasOwn(prior, name) && Object.hasOwn(before, name));
     let classification;
-    if (!old && disk.present) classification = 'unowned';
+    if (disk.blocked || (!old && disk.present)) classification = 'unowned';
     else if (old && !fresh && !disk.present) classification = 'removed+missing';
     else if (old && !fresh && !edited) classification = 'removed+unedited';
     else if (old && !fresh) classification = 'removed+edited';
@@ -424,12 +459,19 @@ function previewPlan(options) {
       for (const name of Object.keys(prior)) writes.push({ path: target(key, name), before: before[name], beforeMode: disk.files[name]?.mode ?? null, after: null, bytes: null });
     }
   }
-  const config = commandConfig(root, options, units, writes);
+  const config = commandConfig(root, options, units, writes, inspection);
+  if (options.readUnits) return { units };
   return finishPreview({ root, dir, version, units, writes, next, config, stateHash: bytes ? hash(bytes) : null,
     context: options.context || null, project: options.project || null, incoming, operation: 'update' });
 }
-function observeRoot(root) {
-  return directory(root) ? baseline(walkFiles(root)) : {};
+function observeGlobal(root, old, incoming) {
+  const { read, unit } = inspectRoot(root);
+  const units = Object.fromEntries([...new Set([...Object.keys(old), ...Object.keys(incoming)])].map((key) => {
+    const { present, blocked, files } = unit(key, (incoming[key] || old[key]).kind, unitNames(old[key], incoming[key]));
+    return [key, [present, blocked, Object.fromEntries(Object.entries(files).map(([name, st]) => [name, commandState(st)]))]];
+  }));
+  const configs = Object.fromEntries(commands.GLOBAL_CONFIGS.map((key) => [key, commandState(read(key))]));
+  return { units, configs };
 }
 function finishPreview(plan) {
   plan.stateMode = plan.stateHash ? snapshot(plan.dir, 'state.json').mode : null;
@@ -551,7 +593,7 @@ function recoveryPreview(options, root, dir, pendingBytes, stateBytes) {
 }
 function resumePlan(options, root, dir, pending, pendingBytes, stateBytes) {
   if (pending.project) checkHolding(pending.project);
-  if (pending.root !== root || pending.version !== options.version || (pending.item || null) !== (options.item || null) ||
+  if (options.readUnits || pending.root !== root || pending.version !== options.version || (pending.item || null) !== (options.item || null) ||
       (pending.globalPlan || null) !== (options.globalPlan || null) ||
       json(stable(pending.context)) !== json(stable(options.context || null)))
     throw new Error(`Interrupted operation differs; use the original toolkit version and options, or inspect backups in ${dir} for manual recovery.`);
@@ -571,7 +613,8 @@ function resumePlan(options, root, dir, pending, pendingBytes, stateBytes) {
     stateHash: current, context: pending.context, operation: 'recovery', pendingHash: hash(pendingBytes),
     ...(pending.config ? { config: pending.config } : {}),
     ...(options.recoveryJobs ? { recoveryJobs: options.recoveryJobs } : {}),
-    ...(pending.globalPlan === 'none' ? { globalPlan: 'none', observed: options.projectState ? null : observeRoot(root) } : {}) });
+    ...(pending.globalPlan === 'none' ? { globalPlan: 'none',
+      observed: options.projectState ? null : observeGlobal(root, pending.next.units, incomingUnits(options)) } : {}) });
 }
 function verifyOwnedWrites(root, writes) {
   if (!directory(root)) return;
@@ -833,6 +876,7 @@ function undoConfig(backup, cwd, expect) {
   return plan;
 }
 function applyPlan(options) {
+  if (options.inspect || options.readUnits) throw new Error('Global inspection cannot be applied.');
   // Check token before creating even the lock or state directory.
   const plan = options.item ? resolvePlan(options) : previewPlan(options);
   if (!options.expect || options.expect !== plan.token) throw new Error('Review token mismatch; preview again. Nothing was written.');
@@ -865,7 +909,7 @@ function applyPlan(options) {
     if ((stateNow ? hash(stateNow) : null) !== plan.stateHash) throw new Error('Global state changed after preview.');
     if (process.platform !== 'win32' && stateNow && snapshot(plan.dir, 'state.json').mode !== plan.stateMode)
       throw new Error('Global state mode changed after preview.');
-    if (plan.observed && json(stable(observeRoot(plan.root))) !== json(stable(plan.observed)))
+    if (plan.observed && digest(observeGlobal(plan.root, plan.next.units, incomingUnits(options))) !== digest(plan.observed))
       throw new Error('Global files changed after preview.');
     verifyUnits(plan.root, plan.units, plan.writes, plan.operation === 'recovery');
     verifyCommandConfig(plan.root, plan.config, plan.writes, recovering);

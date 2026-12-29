@@ -2839,7 +2839,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     return applied;
   }
   const reportedUnits = globalPlan === 'none' && (!migration || !switchingBack)
-    ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+    ? global.preview({ ...options, globalPlan: undefined, readUnits: true }).units : preliminary.units;
   const keptFiles = [];
   const availableAfterUpdate = Object.fromEntries(Object.entries(reportedUnits).map(([key, unit]) =>
     [key, unit.classification === 'missing' || unit.classification === 'new'
@@ -3358,7 +3358,7 @@ function main() {
             try { installed = JSON.parse(st.buf.toString('utf8')).version; } catch (_) { /* preview reports invalid state */ }
           }
           const comparisonVersion = typeof installed === 'string' && VERSION_RE.test(installed) && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
-          const preview = global.preview({ version: comparisonVersion });
+          const preview = global.preview({ version: comparisonVersion, readUnits: true });
           const selection = resolveSelection(cwd, flags).selection;
           reportGlobalExclusions(cwd, selection, preview.units);
           info(`Toolkit-added deny rules: ${JSON.stringify((readConfigOrThrow(cwd) || {}).denyRules || [])}; config is not edited.`);
