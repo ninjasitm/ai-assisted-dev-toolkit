@@ -1,4 +1,4 @@
-You are helping to patch AI instructions by comparing against the published toolkit templates for the target version (7.0.0 or later) from npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merging updates into this project.
+You are helping to patch AI instructions by comparing against the published toolkit templates for the target version (7.0.0 or later) from the user's local package, npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merging updates into this project.
 
 ## Load the Completion Contract (before any changes)
 
@@ -153,4 +153,4 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
     rm -rf "$TOOLKIT_TEMP"
     ```
 
-    If the temp source is gone when a rework or resume needs it, rerun the source gate: fetch again and compare with the recorded identity (npm `dist.integrity`, or the tag commit) before reuse. A mismatch or an unavailable source is **STOP**.
+    If the temp source is gone when a rework or resume needs it, rerun the source gate: fetch again and compare with the recorded identity (local archive SHA-256, npm `dist.integrity`, or the tag commit) before reuse. A mismatch or an unavailable source is **STOP**.
