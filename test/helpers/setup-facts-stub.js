@@ -6,6 +6,7 @@ module.exports = function facts(root) {
     type: 'repo', mode: 'project',
     selection: { state: 'ok', harnesses: ['codex'], exclude: [], only: [] },
     files: { missing: [], undecided: [], placeholders: [], wrappers: [], stale: [], customized: [], unchecked: [], dangling: [] },
+    guides: { deploy: false, design: [] },
     notRelevant: [], skills: [], commands: [],
     factory: { requested: false, engine: 'unchecked' }, hooks: { requested: false, opencode: null },
     global: null, inputs: { files: [], dirs: [] },
