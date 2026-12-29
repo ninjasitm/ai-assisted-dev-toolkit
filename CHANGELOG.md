@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Install, patch/upgrade, and Doctor explain when a kept root `AGENTS.md` lacks toolkit rules and name the bootstrap command for the selected harness.
 - The inherited DCP check reads OpenCode V2 `{ "package": ... }` plugin entries.
 - On Windows, engine installs support long staging paths, Doctor and Factory recognize linked worktrees and checkout path aliases, and npm shims accept short Windows paths.
 - macOS system aliases for temporary paths no longer block verified installs, and release history works with BSD tar. Skill discovery rejects aliased directory spellings before treating them as roots.

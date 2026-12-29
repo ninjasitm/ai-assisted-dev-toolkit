@@ -29,6 +29,9 @@ const FIXTURE = path.join(__dirname, 'data', 'ponytail-3.0.23.mjs.fixture');
 const BOOTSTRAP_SRC = path.join(SRC, 'repo', '.claude', 'prompt-snippets', 'bootstrap.md');
 const EXCLUDED = ['factory', 'prisma', 'bkt-cli', 'gh-cli', 'codex'];
 const openCode = (bin, version = '2.4.3') => toolStub(bin, 'opencode', `console.log(${JSON.stringify(version)});`);
+const keptAgentsNotice = (command, dryRun = false) =>
+  `Your AGENTS.md ${dryRun ? 'will be' : 'was'} kept. Plain requests won't follow the toolkit's rules until you run ${command}.`;
+const agentsNotices = (out) => out.split(/\r?\n/).filter((line) => line.startsWith('Your AGENTS.md '));
 const globalEnv = (home, bin) => ({
   ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'),
   PATH: bin + path.delimiter + process.env.PATH,
@@ -105,10 +108,12 @@ test('initial global install --force preserves and reports unowned project files
   assert.match(preview.stdout, /AGENTS\.md: review required/);
   assert.match(preview.stdout, /logging\/SKILL\.md: review required/);
   assert.match(preview.stdout, /BOOTSTRAP\.md: review required/);
+  assert.deepEqual(agentsNotices(preview.stdout), [keptAgentsNotice('/nitm:bootstrap', true)]);
   const applied = f.invoke({}, ...args, '--expect', token);
   assert.equal(applied.status, 0, applied.stdout + applied.stderr);
   assert.match(applied.stdout, /AGENTS\.md: review required/);
   assert.match(applied.stdout, /logging\/SKILL\.md: review required/);
+  assert.deepEqual(agentsNotices(applied.stdout), [keptAgentsNotice('/nitm:bootstrap')]);
   assert.equal(fs.readFileSync(agent, 'utf8'), 'operator instructions');
   assert.equal(fs.readFileSync(skill, 'utf8'), 'operator logging skill');
   assert.equal(fs.readFileSync(handoff, 'utf8'), 'operator handoff');
@@ -775,6 +780,131 @@ function fakeNpm(text) {
 
 // ---- dry runs ----
 
+test('kept root AGENTS.md gets exactly one bootstrap notice in both layouts', (t) => {
+  for (const [type, env, command] of [['repo', 'codex', '$nitm-bootstrap'], ['monorepo', 'cursor', '/nitm-bootstrap']]) {
+    const d = tmp(t), file = path.join(d, 'AGENTS.md');
+    const own = Buffer.from('My project notes\n');
+    fs.writeFileSync(file, own);
+    const flags = { [type]: true, env };
+    const install = run(() => cli.cmdInstall(d, { ...flags, dryRun: true }));
+    assert.equal(install.exitCode, 1, 'the existing install conflict is unchanged');
+    assert.deepEqual(agentsNotices(install.out), [keptAgentsNotice(command, true)]);
+    for (const dryRun of [true, false]) {
+      const patch = run(() => cli.cmdPatch(d, { ...flags, dryRun }));
+      assert.equal(patch.exitCode, 0);
+      assert.deepEqual(agentsNotices(patch.out), [keptAgentsNotice(command, dryRun)]);
+    }
+    const doctor = run(() => cli.cmdDoctor(d, {}));
+    assert.equal(doctor.exitCode, 0);
+    assert.deepEqual(agentsNotices(doctor.out), [keptAgentsNotice(command)]);
+    assert.deepEqual(fs.readFileSync(file), own);
+  }
+});
+
+test('bootstrap notice names every selected command, even with an older harness record', (t) => {
+  const d = tmp(t);
+  assert.equal(run(() => cli.cmdInstall(d, { env: 'codex' })).exitCode, 0);
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), 'My project notes\n');
+  for (const [only, command] of [
+    [['codex'], '$nitm-bootstrap'],
+    [['cursor'], '/nitm-bootstrap'],
+    [['claude', 'opencode'], '/nitm:bootstrap'],
+    [['codex', 'cursor'], '$nitm-bootstrap (OpenAI Codex) or /nitm-bootstrap (Cursor)'],
+  ]) {
+    const patch = run(() => cli.cmdPatch(d, { only, dryRun: true }));
+    assert.equal(patch.exitCode, 0);
+    assert.deepEqual(agentsNotices(patch.out), [keptAgentsNotice(command, true)]);
+  }
+});
+
+test('an incidental toolkit rule reference alone does not suppress the notice', (t) => {
+  const d = tmp(t);
+  const example = 'Example from another repo: `.claude/rules-snippets/agent-conduct.md`.\n';
+  for (const references of [example, example.repeat(2)]) {
+    fs.writeFileSync(path.join(d, 'AGENTS.md'), `My project notes.\n${references}`);
+    const result = run(() => cli.cmdDoctor(d, { env: 'codex' }));
+    assert.deepEqual(agentsNotices(result.out), [keptAgentsNotice('$nitm-bootstrap')]);
+  }
+});
+
+test('a shortened v6 AGENTS.md with two distinct rule links is still recognized', (t) => {
+  const d = tmp(t);
+  const saved = spawnSync('git', ['show', '6.0.0:src/repo/AGENTS.md'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(saved.status, 0, saved.stderr);
+  assert.match(saved.stdout, /^\|.*coding-standards\.instructions\.md.*$/m);
+  // The tag also links the documentation checklist in an optional exception.
+  const shortened = saved.stdout.replace(/^.*\.claude\/rules-snippets\/documentation\.md.*$\r?\n/m, '')
+    .replace(/^\|.*coding-standards\.instructions\.md.*$\r?\n/m, '')
+    .replace(/\{\{[A-Z0-9_]+\}\}/g, 'example');
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), shortened);
+  assert.deepEqual(agentsNotices(run(() => cli.cmdDoctor(d, { env: 'codex' })).out), []);
+});
+
+test('all tagged and current root templates have two toolkit references', () => {
+  const cwd = path.join(__dirname, '..');
+  const git = (...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const tags = git('tag', '--list');
+  assert.equal(tags.status, 0, tags.stderr);
+  let checked = 0;
+  for (const type of ['repo', 'monorepo']) {
+    assert.ok(cli.hasToolkitAgents(fs.readFileSync(path.join(SRC, type, 'AGENTS.md'), 'utf8')), `current ${type}`);
+    checked++;
+    for (const tag of tags.stdout.trim().split(/\r?\n/)) {
+      const revision = `${tag}:src/${type}/AGENTS.md`;
+      const file = git('show', revision);
+      assert.equal(file.status, 0, file.stderr);
+      assert.ok(cli.hasToolkitAgents(file.stdout), revision);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 112, `expected at least 112 root templates, checked ${checked}`);
+});
+
+test('Doctor keeps the bootstrap notice out of the engine JSON exchange', (t) => {
+  const d = tmp(t), engine = require('../bin/engine.js');
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), 'My project notes\n');
+  let request;
+  const resolveEngine = engine.resolveEngine, runEngine = engine.runEngine;
+  engine.resolveEngine = () => ({ status: 'verified', target: 'test' });
+  engine.runEngine = (_, args, { input }) => {
+    if (args[0] === 'roadmap') return { status: 0, stdout: '{"status":"consistent"}' };
+    request = JSON.parse(input);
+    return { status: 0, stdout: '{"schemaVersion":1,"setup":{"status":"passed","gaps":[],"unchecked":[]}}' };
+  };
+  try {
+    const result = run(() => cli.cmdDoctor(d, { env: 'codex' }));
+    assert.equal(request?.schema, 1);
+    assert.equal(result.result.engine.setup.setup.status, 'passed');
+    assert.deepEqual(agentsNotices(result.out), [keptAgentsNotice('$nitm-bootstrap')]);
+  } finally {
+    Object.assign(engine, { resolveEngine, runEngine });
+  }
+});
+
+test('shipped, bootstrapped and edited toolkit AGENTS.md do not get the kept-file notice', (t) => {
+  for (const type of ['repo', 'monorepo']) {
+    const d = tmp(t), file = path.join(d, 'AGENTS.md'), flags = { [type]: true };
+    const fresh = run(() => cli.cmdInstall(d, flags));
+    assert.deepEqual(agentsNotices(fresh.out), []);
+    if (type === 'monorepo') {
+      const app = path.join(d, 'apps', 'orders');
+      fs.mkdirSync(app, { recursive: true });
+      fs.writeFileSync(path.join(app, 'AGENTS.md'), 'My app notes\n');
+    }
+    const doctor = () => run(() => cli.cmdDoctor(d, flags));
+    const unbootstrapped = doctor();
+    assert.ok(unbootstrapped.result.placeholders.includes('AGENTS.md'));
+    assert.deepEqual(agentsNotices(unbootstrapped.out), []);
+    for (const old of ['1.0.0', '3.0.0', '6.0.0', null]) {
+      const read = old && spawnSync('git', ['show', `${old}:src/${type}/AGENTS.md`], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+      if (read) assert.equal(read.status, 0, read.stderr);
+      const original = read ? read.stdout : fs.readFileSync(path.join(SRC, type, 'AGENTS.md'), 'utf8');
+      fs.writeFileSync(file, original.replace(/\{\{[A-Z0-9_]+\}\}/g, 'example') + '\nMy additional rules.\n');
+      assert.deepEqual(agentsNotices(doctor().out), [], `${type} ${old || 'current'}`);
+    }
+  }
+});
+
 test('dry-run install: lists adds, writes nothing, exits 0 on an empty repo', (t) => {
   const d = tmp(t);
   const before = snapshot(d);
@@ -848,19 +978,25 @@ test('dry-run never persists the selection', (t) => {
 test('upgrade --dry-run: resolves and pins the version, runs its dry run, writes nothing', (t) => {
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
+  fs.writeFileSync(path.join(d, 'AGENTS.md'), 'My project notes\n');
   const before = snapshot(d);
   const calls = [];
   const npmView = fakeNpm('7.0.0\n');
-  const spawn = (cmd, args, opts) => { calls.push({ cmd, args, cwd: opts.cwd }); return { status: 0 }; };
-  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade'], dryRun: true }, { npmView, spawn, platform: 'linux' }));
+  const spawn = (cmd, args, opts) => {
+    calls.push({ cmd, args, cwd: opts.cwd });
+    cli.cmdPatch(opts.cwd, cli.parseFlags(args.slice(2)));
+    return { status: process.exitCode || 0 };
+  };
+  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade'], dryRun: true, env: 'codex' }, { npmView, spawn, platform: 'linux' }));
   assert.deepEqual(snapshot(d), before);
   assert.deepEqual(npmView.queries, ['nitm-ai-assisted-dev-toolkit dist-tags.latest']);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].cmd, 'npx');
-  assert.deepEqual(calls[0].args, ['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch', '--dry-run']);
+  assert.deepEqual(calls[0].args, ['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch', '--env', 'codex', '--dry-run']);
   assert.equal(calls[0].cwd, d);
   assert.match(r.out, /Resolved nitm-ai-assisted-dev-toolkit@7\.0\.0/);
   assert.match(r.out, /Dry run complete; nothing was written/);
+  assert.deepEqual(agentsNotices(r.out), [keptAgentsNotice('$nitm-bootstrap', true)]);
   assert.equal(r.exitCode, 0);
 });
 

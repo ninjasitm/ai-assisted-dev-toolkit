@@ -935,6 +935,38 @@ function printStale(stale) {
   stale.forEach((f) => console.log('     - ' + f));
 }
 
+// Two references survive placeholder replacement and prose edits without
+// mistaking a stray link for the toolkit's instructions. Match both layouts
+// and the old Copilot table as well as the shared rule links in v7.
+const ROOT_TOOLKIT_REFERENCE = /(?:\.github\/instructions\/(agent-conduct|subagent-workflow|coding-standards|documentation|testing)\.instructions|\.claude\/rules-snippets\/(agent-conduct|subagent-workflow|coding-standards|documentation|testing)|\b(coding-standards)\.instructions)\.md\b/g;
+
+function hasToolkitAgents(text) {
+  const references = Array.from(text.matchAll(ROOT_TOOLKIT_REFERENCE), ([, copilot, shared, table]) => copilot || shared || table);
+  return new Set(references).size >= 2;
+}
+
+function printKeptAgents(cwd, flags, selection, writes = []) {
+  if (writes.some((w) => w.path === 'AGENTS.md' && !w.backupOnly)) return;
+  const commands = new Map();
+  try {
+    const reader = require('./doctor-reader.js').createReader(cwd);
+    const agents = reader.read('AGENTS.md');
+    if (agents.kind !== 'file' || hasToolkitAgents(agents.buf.toString('utf8'))) return;
+    const currentSelection = selection?.only.length || flags.exclude !== undefined;
+    const recorded = currentSelection ? null : recordedHarnesses(reader.read(MANIFEST_KEY));
+    for (const [id, { command, name }] of Object.entries(ENV_INFO)) {
+      if (ENV_INFO[flags.env] ? id !== flags.env :
+        (recorded && !recorded.includes(id)) || selection?.exclude.includes(id) || (selection?.only.length && !selection.only.includes(id))) continue;
+      if (!commands.has(command)) commands.set(command, []);
+      commands.get(command).push(name);
+    }
+  } catch (_) { return; } // This notice cannot make the command fail.
+  const kept = flags.dryRun ? 'will be kept' : 'was kept';
+  const forms = [...commands].map(([command, names]) => commands.size === 1 ? command : `${command} (${names.join(', ')})`);
+  const next = forms.length ? `run ${forms.join(' or ')}` : 'ask your agent to follow .nitm/BOOTSTRAP.md';
+  console.log(`Your AGENTS.md ${kept}. Plain requests won't follow the toolkit's rules until you ${next}.`);
+}
+
 function printHandoffSteps(env) {
   if (env && ENV_INFO[env]) {
     info(`Scaffold complete (tailored to ${ENV_INFO[env].name}). Hand off to your AI agent:`);
@@ -1301,6 +1333,8 @@ function cmdInstall(cwd, flags) {
   const cf = plan.filter((e) => e.action === 'conflict');
   const existing = cf.filter((e) => e.reason === 'exists');
   const blocked = cf.filter((e) => e.reason !== 'exists');
+  if (!plan.some((e) => e.key === 'AGENTS.md' && ['add', 'overwrite', 'update'].includes(e.action)))
+    printKeptAgents(cwd, flags, selection);
 
   if (flags.dryRun) {
     printPlan(plan, true);
@@ -1899,6 +1933,7 @@ function cmdPatch(cwd, flags) {
   const audited = review.plan.filter((e) => e.snap.kind === 'file' && e.action !== 'skipped' && e.action !== 'conflict');
   const wrappers = relevance.auditWrappers(cwd, audited);
   const blocked = review.conflicts.length > 0;
+  printKeptAgents(cwd, flags, review.selection, review.writes);
 
   if (flags.dryRun) {
     printFacts(review.facts);
@@ -2092,6 +2127,7 @@ function cmdDoctor(cwd, flags) {
   printStale(stale);
   printHeld(heldFiles(cwd));
   if (customized.length) info(`${customized.length} toolkit-installed file(s) differ from the install record (your edits; kept).`);
+  printKeptAgents(cwd, flags, selection);
   result.engine = doctorEngine(cwd, flags);
   result.setupPlugin = setupPlugin.status({ cwd, spec: setupPluginSpec(), pathState, saved: readConfigOrThrow(cwd) }, pluginHosts(flags, selection));
   info(result.setupPlugin);
@@ -2558,6 +2594,7 @@ function recoverProjectCommands(cwd, flags, command) {
   const options = projectCommandOptions(root, flags, command);
   const preview = global.preview(options);
   info('Recovering an interrupted project install or patch.');
+  printKeptAgents(root, flags, undefined, preview.project?.writes);
   if (flags.dryRun) {
     info(`Review token: ${preview.token}`);
     return preview;
@@ -2755,6 +2792,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
         info(`${scope} ${w.path}: ${change.after === null ? 'remove' : change.before === null ? 'add' : 'update'} ${name}`);
     }
     for (const note of plan.config?.notices || []) info(`Global ${plan.config.key}: ${note}`);
+    printKeptAgents(cwd, flags, selection, plan.project?.writes);
     if (plan.globalPlan !== 'none') info(`Global state: ${path.join(plan.dir, 'state.json')}`);
     return summary;
   };
@@ -3381,6 +3419,7 @@ module.exports = {
   resolveSelection,
   configFrom,
   customizedOwned,
+  hasToolkitAgents,
   globalProjectFilter,
   globalExclusions,
   packageVersion,
