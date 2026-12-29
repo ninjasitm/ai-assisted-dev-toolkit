@@ -1056,6 +1056,42 @@ function pluginTools(cwd, flags, selection) {
   }).filter(Boolean);
 }
 
+// Whether this exact version can be downloaded. Only a clear "no such version" is proof that it can't.
+function npmState(cwd) {
+  const npm = setupPlugin.resolveBin('npm', cwd);
+  if (!npm) return 'unknown';
+  let r;
+  try {
+    r = spawnSync(...hostCommand(npm, ['view', setupPluginSpec(), 'version'],
+      { cwd: os.homedir(), encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }, process.platform, cwd));
+  } catch (_) { return 'unknown'; }
+  if (!r.error && r.status === 0) return r.stdout.includes(packageVersion()) ? 'published' : 'missing';
+  return /\bE404\b/.test(r.stderr || '') ? 'missing' : 'unknown';
+}
+
+// After a yes to the plugin: when this version may not be on npm, what each tool can still load. Returns the
+// tools to register the usual way and whether OpenCode gets this package's own folder instead.
+function chooseSource(cwd, tools) {
+  const state = npmState(cwd);
+  if (state === 'published') return { published: tools, folder: false };
+  const spec = setupPluginSpec();
+  info(state === 'missing' ? `${spec} is not on npm, so it can't be downloaded.`
+    : `Could not check npm for ${spec} (offline?), so it may or may not be published.`);
+  const opencode = tools.find((t) => t.id === 'opencode');
+  let published = tools.filter((t) => t.id !== 'opencode');
+  if (state === 'missing') {
+    for (const tool of published) info(`${tool.name} needs the published version; not set up.`);
+    published = [];
+  }
+  if (!opencode) return { published, folder: false };
+  info(`OpenCode can load this package's own folder instead: ${PKG_ROOT}`);
+  info("That entry works only on this computer and in this project, so don't commit it.");
+  if (state === 'missing') return { published, folder: guided.yes('Use the local folder for OpenCode?') };
+  const answer = (guided.ask('Use the local folder, the published version, or neither? [local/published/N]') || '').toLowerCase();
+  if (answer === 'published') return { published: tools, folder: false };
+  return { published, folder: answer === 'local' };
+}
+
 function pluginStep(cwd, flags, selection, out) {
   // --setup-plugin was part of the preview and its one confirmation.
   if (flags.setupPlugin) return;
@@ -1090,14 +1126,22 @@ function pluginStep(cwd, flags, selection, out) {
       if (offerHooks) out.declined.add('hooks');
     } else {
       const added = [];
+      const register = (tools, scope, spec) => attempt(out, 'setup plugin', `${run} patch --setup-plugin ${scope}`, () => {
+        if (!tools.length) return;
+        const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: scope }, { exclude: selection.exclude, only: tools.map((t) => t.id) }, spec);
+        describePlugin(cwd, planned);
+        const registered = applySetupPlugin(cwd, planned, new Map());
+        added.push(...registered.results.filter((r) => r.ok && !r.skipped).map((r) => r.id));
+        if (registered.results.some((r) => !r.ok)) throw new Error('see above');
+      });
       if (missing.length) {
-        attempt(out, 'setup plugin', `${run} patch --setup-plugin ${choice}`, () => {
-          const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: choice }, { exclude: selection.exclude, only: missing.map((t) => t.id) });
-          describePlugin(cwd, planned);
-          const registered = applySetupPlugin(cwd, planned, new Map());
-          added.push(...registered.results.filter((r) => r.ok && !r.skipped).map((r) => r.id));
-          if (registered.results.some((r) => !r.ok)) throw new Error('see above');
-        });
+        const source = chooseSource(cwd, missing);
+        register(source.published, choice);
+        if (source.folder) {
+          register(missing.filter((t) => t.id === 'opencode'), 'project', PKG_ROOT);
+          if (added.includes('opencode')) out.left.push("Don't commit the local-folder plugin entry in your OpenCode config: it works only on this computer.");
+        }
+        if (!added.length && !source.folder && !source.published.length) out.declined.add('plugin');
       }
       if (added.length) out.settled.add('plugin');
       if (added.includes('opencode')) out.restart = true;
@@ -1366,9 +1410,9 @@ function cmdHooks(cwd, flags) {
 }
 
 // Read-only. Null without --setup-plugin, so nothing is inspected or changed unless it was asked for.
-function planSetupPlugin(cwd, flags, selection) {
+function planSetupPlugin(cwd, flags, selection, spec = setupPluginSpec()) {
   if (!flags.setupPlugin) return null;
-  const planned = setupPlugin.plan({ cwd, spec: setupPluginSpec(), pathState, saved: readConfigOrThrow(cwd) }, flags.setupPlugin, pluginHosts(flags, selection));
+  const planned = setupPlugin.plan({ cwd, spec, pathState, saved: readConfigOrThrow(cwd) }, flags.setupPlugin, pluginHosts(flags, selection));
   // A retired file is never written again. Removing an entry from one that is still there is allowed.
   const retired = relevance.readRetired(cwd).entries;
   const listed = setupPlugin.projectWrites(planned, 'add').find((file) => relevance.retiredFor(file, retired));

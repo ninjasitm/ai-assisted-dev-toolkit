@@ -34,9 +34,31 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 const pairsOf = (node, key) => node.pairs.filter(([name]) => name === key).map(([, value]) => value);
 
-// 'exact' is the form this installer writes; 'registry' is another plain registry spec of this package;
-// 'foreign' is anything else that loads this package (options, a path, a Git or URL source, an alias).
-function classifyEntry(node) {
+// Where this installer records the folder entry it wrote for a version that is not on npm. Kept with the user,
+// never in the project: a local path means nothing elsewhere and the project's record may be committed.
+const localRecord = () => path.join(os.homedir(), '.local', 'state', PACKAGE, 'local-plugin.json');
+function localRecords() {
+  try {
+    const value = JSON.parse(fs.readFileSync(localRecord(), 'utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+const readLocal = (cwd) => {
+  const value = localRecords()[realpath(cwd)];
+  return typeof value === 'string' ? value : undefined;
+};
+function recordLocal(cwd, entry) {
+  const records = localRecords();
+  if (entry) records[realpath(cwd)] = entry;
+  else if (!delete records[realpath(cwd)]) return;
+  fs.mkdirSync(path.dirname(localRecord()), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(localRecord(), JSON.stringify(records, null, 2) + '\n', { mode: 0o600 });
+}
+
+// 'exact' is the form this installer writes; 'local' is the folder entry it recorded writing; 'registry' is another
+// plain registry spec of this package; 'foreign' is anything else that loads this package (options, a path, a Git
+// or URL source, an alias).
+function classifyEntry(node, local) {
   let spec = node;
   let options = false;
   if (node.kind === 'object') {
@@ -45,6 +67,7 @@ function classifyEntry(node) {
   } else if (node.kind === 'array') spec = node.items[0];
   if (!spec || spec.kind !== 'string' || spec.value.startsWith('-')) return null;
   const value = spec.value;
+  if (local && value === local && node.kind === 'string') return { kind: 'local', spec: value };
   if (REGISTRY.test(value)) {
     if (options || node.kind === 'array') return { kind: 'foreign', spec: value };
     return { kind: node.kind === 'string' && EXACT.test(value) ? 'exact' : 'registry', spec: value };
@@ -55,7 +78,7 @@ function classifyEntry(node) {
 }
 
 // { entries, plugins, root } for one config text, or { problem } when it cannot be read or edited safely.
-function readConfigText(text) {
+function readConfigText(text, local) {
   if (text.length > MAX_CONFIG) return { problem: 'too large to check' };
   let root;
   try { root = parseJsonc(text); } catch (_) { return { problem: 'not valid JSONC' }; }
@@ -64,15 +87,15 @@ function readConfigText(text) {
   if (plugins.length > 1 || (plugins[0] && plugins[0].kind !== 'array')) return { problem: '"plugins" is not one list' };
   const legacy = pairsOf(root, 'plugin').flatMap((node) => (node.kind === 'array' ? node.items : [node]));
   const entries = [...(plugins[0] ? plugins[0].items : []), ...legacy].map((node) => {
-    const found = classifyEntry(node);
+    const found = classifyEntry(node, local);
     return found && { ...found, node };
   }).filter(Boolean);
   return { root, plugins: plugins[0] || null, entries, legacy: legacy.length > 0 };
 }
 
-// Inserts the spec, or replaces this package's registry entry. Every other byte is kept.
-function addEntry(text, spec) {
-  const config = readConfigText(text);
+// Inserts the spec, or replaces this package's registry or recorded folder entry. Every other byte is kept.
+function addEntry(text, spec, local) {
+  const config = readConfigText(text, local);
   if (config.problem) throw new Error(config.problem);
   const literal = JSON.stringify(spec);
   const current = config.entries.find((e) => e.kind !== 'foreign');
@@ -104,16 +127,16 @@ function addEntry(text, spec) {
 
 // The inverse of addEntry for the entry this installer writes. Every edit is located from the parsed top-level
 // list, never by searching the document.
-function removeEntry(text) {
-  const config = readConfigText(text);
+function removeEntry(text, local) {
+  const config = readConfigText(text, local);
   if (config.problem) throw new Error(config.problem);
-  const found = config.entries.find((e) => e.kind === 'exact');
+  const found = config.entries.find((e) => e.kind === 'exact' || e.kind === 'local');
   if (!found) return text;
   const list = config.plugins;
   // The whole `"plugins"` line addEntry wrote into a config that had none.
   const line = list && /\r?\n[ \t]*"plugins": $/.exec(text.slice(0, list.start));
   if (line && text.slice(list.start, list.end) === `[${JSON.stringify(found.spec)}]`) {
-    return removeEntry(text.slice(0, line.index) + text.slice(list.end + (text[list.end] === ',' ? 1 : 0)));
+    return removeEntry(text.slice(0, line.index) + text.slice(list.end + (text[list.end] === ',' ? 1 : 0)), local);
   }
   let from = found.node.start;
   let to = found.node.end;
@@ -127,7 +150,7 @@ function removeEntry(text) {
   if (/^[\r\n]/.test(text.slice(to))) from = text.slice(0, from).replace(/[ \t\r\n]+$/, '').length;
   const next = text.slice(0, from) + text.slice(to);
   if (readConfigText(next).problem) throw new Error('the entry cannot be removed without breaking the file; remove it yourself');
-  return removeEntry(next);
+  return removeEntry(next, local);
 }
 
 // Patch and doctor: a project config that holds only our entry on top of toolkit content is still toolkit content.
@@ -236,11 +259,12 @@ function readGlobalConfigs() {
 }
 
 function readProjectConfigs(ctx) {
+  const local = readLocal(ctx.cwd);
   return PROJECT_CONFIGS.map((key) => {
     const st = ctx.pathState(ctx.cwd, key);
     if (st.kind === 'missing') return null;
     if (st.kind === 'unsafe') return { key, problem: st.reason, entries: [] };
-    const config = readConfigText(st.buf.toString('utf8'));
+    const config = readConfigText(st.buf.toString('utf8'), local);
     return {
       key, st, sha256: st.sha256, entries: config.entries || [],
       problem: config.problem || (st.nlink > 1 ? 'hard-linked' : undefined),
@@ -261,7 +285,7 @@ function opencodeScope(files, spec, target) {
     files: files.map((f) => [f.file || f.key, f.sha256 || f.problem]),
     real: files.map((f) => f.real || null),
     entry: all[0] ? all[0].spec : null,
-    ours: all.length === 1 && all[0].kind === 'exact',
+    ours: all.length === 1 && ['exact', 'local'].includes(all[0].kind),
   };
   if (bad) state.blocked = state.unknown = `${bad.file || bad.key} cannot be checked (${bad.problem})`;
   else if (all.length > 1) state.blocked = `this package is configured ${all.length} times (${state.label}); keep one`;
@@ -516,8 +540,13 @@ function editProject(ctx, action, file) {
   const st = ctx.pathState(ctx.cwd, file);
   if (fileState(ctx, 'project', file).problem) throw new Error(`${file} cannot be edited safely`);
   const text = st.kind === 'file' ? st.buf.toString('utf8') : '{}\n';
-  const next = action === 'add' ? addEntry(text, ctx.spec) : removeEntry(text);
+  const local = readLocal(ctx.cwd);
+  const folder = !REGISTRY.test(ctx.spec);
+  const next = action === 'add' ? addEntry(text, ctx.spec, local) : removeEntry(text, local);
+  // Recorded before the write, so an interrupted run can still remove what it added.
+  if (action === 'add' && folder) recordLocal(ctx.cwd, ctx.spec);
   if (next !== text) ctx.write(file, Buffer.from(next), st);
+  if (action === 'remove' || !folder) recordLocal(ctx.cwd, null);
 }
 
 // Project files must be as reviewed, or hold exactly what this setup run wrote (`ctx.wrote`: path → sha256).

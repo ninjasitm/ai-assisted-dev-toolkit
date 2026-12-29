@@ -229,3 +229,69 @@ test('--setup-plugin is part of the one confirmation and is not asked again', (t
     assert.equal(registered(f), choice === 'project', r.out);
   }
 });
+
+// ---- Installed from a local file: this version isn't on npm ----
+
+const LOCAL = 'Use the local folder for OpenCode? [y/N]';
+const EITHER = '[local/published/N]';
+const ROOT = path.join(__dirname, '..');
+const npmCalls = (f) => f.calls().filter((line) => line.startsWith('npm '));
+const entries = (f) => JSON.parse(f.read('.opencode/opencode.jsonc').replace(/^\s*\/\/.*$/gm, '')).plugins || [];
+
+test('npm is asked only after a yes to the plugin', (t) => {
+  const f = fixture(t);
+  run(f, 'y\nn\nn\n');
+  assert.deepEqual(npmCalls(f), []);
+  run(f, 'y\n');
+  assert.deepEqual(npmCalls(f), [`npm view ${SPEC} version`]);
+  assert.ok(registered(f));
+});
+
+test('a version that is not on npm offers this folder, for this project only; none removes exactly that entry', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const missing = { STUB_NPM: 'missing' };
+  const no = run(f, 'y\n\nn\n', ['patch'], missing);
+  assert.ok(no.out.includes(LOCAL), no.out);
+  assert.match(no.out, /Claude Code needs the published version/);
+  assert.ok(!entries(f).includes(ROOT), no.out);
+  const yes = run(f, '\ny\n', ['patch'], missing);
+  assert.equal(yes.status, 0, yes.out);
+  assert.match(yes.out, /only on this computer[^\n]*commit/);
+  assert.ok(entries(f).includes(ROOT), yes.out);
+  assert.equal(hooks(f), true);
+  assert.ok(!f.read('.nitm/toolkit.json').includes(ROOT), 'no local path in a file that may be committed');
+  const again = run(f, 'n\n', ['patch'], missing);
+  assert.match(again.out, /Setup plugin: already set up \(OpenCode, this project/);
+  // An entry someone else wrote by hand is never removed.
+  const file = path.join(f.project, '.opencode', 'opencode.jsonc');
+  const mine = f.read('.opencode/opencode.jsonc').replace(JSON.stringify(ROOT), `${JSON.stringify(ROOT)}, "/elsewhere/nitm-ai-assisted-dev-toolkit"`);
+  fs.writeFileSync(file, mine);
+  const blocked = f.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  assert.ok(entries(f).includes('/elsewhere/nitm-ai-assisted-dev-toolkit'), blocked.out);
+  fs.writeFileSync(file, mine.replace(', "/elsewhere/nitm-ai-assisted-dev-toolkit"', ''));
+  const removed = f.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  assert.equal(removed.status, 0, removed.out);
+  assert.ok(!entries(f).includes(ROOT), removed.out);
+});
+
+test('a failed npm lookup is not proof: both choices are offered', (t) => {
+  for (const [answer, expected] of [['local', ROOT], ['published', SPEC], ['', null]]) {
+    const f = fixture(t);
+    const r = run(f, `y\n\n${answer}\n`, ['patch'], { STUB_NPM: 'offline' });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /Could not check npm/);
+    assert.ok(r.out.includes(EITHER), r.out);
+    const found = fs.existsSync(path.join(f.project, '.opencode', 'opencode.jsonc')) ? entries(f) : [];
+    assert.equal(found.find((e) => e === ROOT || e === SPEC) || null, expected, r.out);
+  }
+});
+
+test('the published version replaces the local entry instead of being added beside it', (t) => {
+  const f = fixture(t);
+  run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  assert.ok(entries(f).includes(ROOT));
+  const r = f.cli(['patch', '--setup-plugin', 'project', '-y'], ENV);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(entries(f).filter((e) => e === ROOT || e === SPEC), [SPEC]);
+});
