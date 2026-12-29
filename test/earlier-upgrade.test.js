@@ -690,6 +690,39 @@ test('earlier preview is concise and verbose shows the full write list with the 
   assert.ok(short.out.split('\n').length < full.out.split('\n').length, 'verbose must show the complete list');
 });
 
+test('an earlier upgrade leaves a roadmap conflict to bootstrap without failing the patch', async (t) => {
+  const f = fixture(t, [], ['6.0.0']), p = f.checkout('roadmap-conflict', null, '6.0.0');
+  p.manual();
+  fs.writeFileSync(p.file('.toolkit-version'), '6.0.0\n');
+  const roadmap = p.file('docs/roadmap.md');
+  const markdown = '# Handwritten roadmap\n';
+  fs.writeFileSync(roadmap, markdown);
+  f.prepare();
+  const hook = path.join(f.dir, 'roadmap.cjs');
+  fs.writeFileSync(hook, `
+    const engine = require(${JSON.stringify(path.join(f.dir, 'v7/bin/engine.js'))});
+    engine.resolveEngine = () => ({status:'verified', target:'test', sha256:'test', sourceRevision:'test'});
+    engine.installedPlan = () => null;
+    engine.runEngine = () => ({status:3, stdout:'{"status":"conflict","wrote":[]}'});
+  `);
+  const run = (...args) => p.interrupted({ NODE_OPTIONS: `--require=${hook}` }, 'patch', '--env', 'codex', ...args);
+  const preview = run('--dry-run');
+  await t.test('preview is successful and gives the apply command', () => {
+    assert.equal(preview.status, 0, preview.out);
+    assert.match(preview.out, /patch --expect <token>.*Bootstrap resolves the roadmap/i);
+    assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8'), '6.0.0\n');
+  });
+  await t.test('apply is successful and gives the harness bootstrap command', () => {
+    assert.ok(preview.token, preview.out);
+    assert.equal(run('--expect', '0'.repeat(64)).status, 1);
+    const result = run('--expect', preview.token);
+    assert.equal(result.status, 0, result.out);
+    assert.match(result.out, /Upgrade applied.*roadmap decision.*\$nitm-bootstrap/);
+    assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
+    assert.equal(fs.readFileSync(roadmap, 'utf8'), markdown);
+  });
+});
+
 test('an earlier upgrade reports relevant destinations, groups kept skills and leaves an exact undo receipt', (t) => {
   const f = fixture(t, [], ['3.0.0']), p = f.checkout('standalone-review', null, '3.0.0');
   p.manual();
@@ -715,10 +748,13 @@ test('an earlier upgrade reports relevant destinations, groups kept skills and l
   assert.ok(full.out.includes(companion), full.out);
   const applied = p.current('patch', '--expect', preview.token);
   assert.equal(applied.status, 0, applied.out);
+  assert.match(applied.out, /Upgrade applied.*\/nitm:bootstrap/);
+  assert.doesNotMatch(applied.out, /roadmap decision/);
   const backup = applied.out.match(/Restorable backup: (.+)/)?.[1];
   assert.ok(backup, applied.out);
   const report = fs.readFileSync(p.file('.nitm/UPGRADE-REVIEW.md'), 'utf8');
-  assert.ok(report.includes(backup), report);
+  assert.ok(!report.includes(p.home), report);
+  assert.ok(report.includes(`~/${path.relative(p.home, backup).split(path.sep).join('/')}`), report);
   assert.ok(report.includes(companion), report);
   assert.match(report, /carry the user's changes[\s\S]*only with the user's approval/i);
   assert.match(report, /"newPath": "\.claude\/commands\/nitm\/playwright-test\.md"/);

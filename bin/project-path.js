@@ -49,4 +49,20 @@ function ownPaths(root) {
   };
 }
 
-module.exports = { ownPaths };
+function ignoredBackupDir(root) {
+  const key = '.nitm/backups';
+  const ignore = `${key}/.gitignore`;
+  if (!ownPaths(root)(ignore)) throw new Error(`${key} or its .gitignore is not this project's own.`);
+  fs.mkdirSync(path.join(root, key), { recursive: true });
+  const target = path.join(root, ignore);
+  try { fs.writeFileSync(target, '*\n', { flag: 'wx' }); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const state = require('./doctor-reader.js').createReader(root).read(ignore);
+    if (state.kind !== 'file' || !/^\*\r?\n?$/.test(state.buf.toString('utf8')))
+      throw new Error(`${ignore} must contain only * before writing backups.`);
+  }
+  return key;
+}
+
+module.exports = { ownPaths, ignoredBackupDir };

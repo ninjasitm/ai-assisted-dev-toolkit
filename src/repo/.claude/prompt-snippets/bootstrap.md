@@ -58,6 +58,7 @@ Guided patch and upgrade load it once, before any change, and hold it through ap
 - **Verify what you changed:** syntax, frontmatter and links in changed files and the active files they link to or affect. No required `{{PLACEHOLDER}}` left live in changed files, or in the active files they link to or affect (runtime variables, examples, template literals and preserved legacy runtime text excepted).
 - **Statuses.** *Applied* means written. *Pending* means unwritten or waiting. *Reviewer-accepted* means an independent reviewer returned PASS on the current outcome, after verification. Guided patch and upgrade need the user's approval to write and answers to unresolved required questions, but no final human acceptance vote. Human approvals given during bootstrap are established. Name each blocked item's next action.
 - **Removals need explicit approval:** only unmodified toolkit-owned files, after a backup, separate approval and scoped reference cleanup. Never remove custom, modified, global, or unknown files.
+- **Project backups:** include `.nitm/backups/.gitignore` containing `*` when creating `.nitm/backups/` or if its ignore file is missing; never edit the root ignore file for this.
 - **Retirement is not removal.** Never install external skills or change permissions automatically.
 - npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list. Manual copies do not run it.
 
@@ -108,6 +109,7 @@ OpenCode: back up V1 first; never add `@dietrichgebert/ponytail` to project conf
 **Relevance:** keep what fits this project (no UI: offer to retire `design-system`). npm path: follow the plan from `node "$SOURCE_ROOT/bin/cli.js" patch --dry-run`; never hand-copy template files. Ask before retiring mismatched files or skills, then record them in `.nitm/retired.json`, never deleting to retire: a `retired` array of entries with `path` (a directory covers its files), `reason` and `date`, plus the optional `trackers` list.
 
 **Fill** placeholders in installed instruction and skill files of confirmed harnesses. Agent files are filled in Step 5. Fill `AGENTS.md` Project Management and code patterns.
+On upgrade, use the kept assign-tasks command as evidence for `{{ISSUE_TRACKER}}`, and fill it in newly installed assign-tasks files once confirmed.
 
 **Thin wrappers:** one copy of each policy, in `.claude/*-snippets/`; change it there first. A wrapper is frontmatter, a title, the snippet link, at most five key points and an optional one-line summary; its agent-dispatch table is activation metadata and may stay. A skill that restates a snippet points to it (where the skill is the source, the snippet points to the skill). Report inline or divergent wrappers; change them only with approval.
 

@@ -27,9 +27,10 @@ const MAX_BYTES = 32 << 20;
 const MAX_LIST = 2000; // the contract's
 const VERSION_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,64})?(\+[0-9A-Za-z.-]{1,64})?$/;
 
-// Runtime names are exempt only on shipped example lines, never wherever the
-// same name happens to occur. Project values on mixed lines still need filling.
+// Prompts take these run-time inputs; outside prompts, recognize only known
+// example lines. Project values on mixed lines still need filling.
 const runtimeNames = require('./global-inventory.json').runtimePlaceholders;
+const legacyDocumentationExamples = ['{{LICENSE_TYPE}}', ' * {{COMPONENT_NAME}}', '# ADR-001: {{DECISION_TITLE}}'];
 const exampleNames = {
   '.claude/prompt-snippets/assign-tasks.md': 'APP_NAME',
   '.claude/prompt-snippets/implement-feature.md': 'APP_NAME SCOPE DESCRIPTION',
@@ -58,7 +59,12 @@ function examples(key, type) {
   try { source = fs.readFileSync(path.join(__dirname, '..', 'src', type, key), 'utf8'); }
   catch (_) { return []; }
   let glossary = false;
-  return source.split(/\r?\n/).flatMap((line) => {
+  const lines = source.split(/\r?\n/);
+  if (key === '.agents/skills/project-documentation/SKILL.md') {
+    lines.push(...legacyDocumentationExamples.filter((line) => !lines.includes(line)));
+    names.push('COMPONENT_NAME', 'DECISION_TITLE');
+  }
+  return lines.flatMap((line) => {
     if (key === 'README.md' && line.startsWith('## ')) glossary = /^## (?:Common|Template) Placeholders$/.test(line);
     const tokens = [...line.matchAll(placeholder())];
     const literal = reference || key === 'README.md' && (glossary && line.startsWith('|') || line.startsWith('Templates use `{{PLACEHOLDER}}` syntax'));
@@ -86,12 +92,14 @@ function scanPlaceholderDetails(root, files, reader = createReader(root), unchec
     if (state.kind === 'unreadable') unchecked.push(rel);
     if (state.kind !== 'file') continue;
     const source = examples(key, type);
+    const isPrompt = key.startsWith('.claude/prompt-snippets/');
     const names = new Set();
     for (const line of state.buf.toString('utf8').split(/\r?\n/)) {
       if (!line.includes('{{')) continue;
       const match = source.findIndex((ex) => ex.line === line || line.length <= 1024 && ex.mixed?.test(line));
       const kept = match < 0 ? [] : source.splice(match, 1)[0].kept;
       for (const [, name] of line.matchAll(placeholder())) {
+        if (isPrompt && runtimeNames.includes(name)) continue;
         const at = kept.indexOf(name);
         if (at < 0) names.add(name);
         else kept.splice(at, 1);

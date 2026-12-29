@@ -135,6 +135,18 @@ test('install: scaffolds repo template', () => {
   assert.ok(fs.existsSync(path.join(d, '.nitm', 'BOOTSTRAP.md')), 'handoff written');
 });
 
+test('install handoff backups are ignored without changing the root gitignore', () => {
+  const d = tmp();
+  cli.cmdInstall(d, {});
+  const handoff = path.join(d, '.nitm', 'BOOTSTRAP.md');
+  const ignore = path.join(d, '.gitignore');
+  fs.writeFileSync(handoff, 'My handoff\n');
+  fs.writeFileSync(ignore, '/custom/\n');
+  cli.cmdInstall(d, { force: true });
+  assert.equal(fs.readFileSync(path.join(d, '.nitm', 'backups', '.gitignore'), 'utf8'), '*\n');
+  assert.equal(fs.readFileSync(ignore, 'utf8'), '/custom/\n');
+});
+
 test('install: identical files are a no-op and edited files still conflict without --force', () => {
   const d = tmp();
   cli.cmdInstall(d, {});

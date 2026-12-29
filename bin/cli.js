@@ -69,7 +69,6 @@ const NITM_DIR = '.nitm';
 const HANDOFF_FILE = path.join(NITM_DIR, 'BOOTSTRAP.md');
 const CONFIG_FILE = path.join(NITM_DIR, 'toolkit.json');
 const MANIFEST_FILE = path.join(NITM_DIR, 'manifest.json');
-const BACKUP_DIR = path.join(NITM_DIR, 'backups');
 
 // Groups for --exclude / --only. Explicit closed lists: nothing is detected from the stack.
 const HARNESS_GROUPS = Object.keys(ENV_DIRS);
@@ -740,9 +739,9 @@ function handoffContent(type, env) {
 // COPYFILE_EXCL fails on a taken name and we retry with a numeric suffix.
 function backupHandoff(cwd) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  fs.mkdirSync(path.join(cwd, BACKUP_DIR), { recursive: true });
+  const dir = require('./project-path.js').ignoredBackupDir(cwd);
   for (let n = 0; ; n++) {
-    const rel = path.join(BACKUP_DIR, `BOOTSTRAP.${stamp}${n ? `-${n}` : ''}.md`);
+    const rel = path.join(dir, `BOOTSTRAP.${stamp}${n ? `-${n}` : ''}.md`);
     try {
       fs.copyFileSync(path.join(cwd, HANDOFF_FILE), path.join(cwd, rel), fs.constants.COPYFILE_EXCL);
       return rel;
@@ -990,8 +989,8 @@ function printHandoff(env, state) {
 }
 
 // Patch never backs up or replaces the handoff: it reports what it decided and why.
-function printPatchHandoff(env, h) {
-  printHandoffSteps(env);
+function printPatchHandoff(flags, h) {
+  if (flags.expect === undefined) printHandoffSteps(flags.env);
   if (h.decision === 'create') info(`${HANDOFF_KEY} created.`);
   if (h.decision === 'refresh') info(`${HANDOFF_KEY} refreshed to this release (it was toolkit-owned and unchanged).`);
   if (h.decision === 'unchanged') info(`${HANDOFF_KEY} already up to date (not rewritten).`);
@@ -1144,6 +1143,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
   if (!planned) return null;
   const write = (key, content, reviewed) => applyPatchReview(cwd, { writes: [{ path: key, kind: 'config', content, mode: null, reviewed }], guards: [] });
   let results = [];
+  let changed = planned.needsReview;
   try {
     results = setupPlugin.apply({ cwd, spec: planned.spec, pathState, write, wrote, globalWrote }, planned);
     for (const r of results) (r.ok ? info : err)(`Setup plugin, ${r.name}: ${r.message}`);
@@ -1153,7 +1153,10 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     if (fields) {
       if (st.kind === 'file' && st.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked`);
       const content = Buffer.from(JSON.stringify({ ...(saved || { exclude: [], only: [] }), ...fields }, null, 2) + '\n');
-      if (st.kind !== 'file' || !st.buf.equals(content)) write(CONFIG_KEY, content, st);
+      if (st.kind !== 'file' || !st.buf.equals(content)) {
+        write(CONFIG_KEY, content, st);
+        changed = true;
+      }
     }
     if (results.some((r) => !r.ok)) {
       warn('Project setup is complete; setup plugin registration is not (see above).');
@@ -1163,12 +1166,13 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     err(`Project setup is complete; the setup plugin step failed: ${ex.message}`);
     process.exitCode = 1;
   }
-  return results;
+  return { results, changed };
 }
 
 // ---- Engine and roadmap setup (see v7-setup.js) ----
 
 const ROADMAP_KEYS = ['docs/roadmap.json', 'docs/roadmap.md'];
+const roadmapConflict = (roadmap) => roadmap?.code === 3 && roadmap.roadmap === 'conflict';
 
 // Runs before any write. Throws on a tampered engine bundle.
 function enginePreflight(cwd, flags) {
@@ -1210,7 +1214,7 @@ function finishSetup(cwd, engineState, dryRun, installing = false) {
     info(`Roadmap (${roadmap.roadmap}): ${did}.`);
   } else {
     warn(`Roadmap needs resolution (${roadmap.roadmap || roadmap.reason}, exit ${roadmap.code}): nothing was overwritten. ${roadmap.actions.join('; ')}`);
-    process.exitCode = 1;
+    if (installing || !roadmapConflict(roadmap)) process.exitCode = 1;
   }
   if (installing) info(setup.statisticsStep(cwd, engineState.engine, { write: !dryRun }));
   const dcp = printDcp(setup.detectInheritedDcp(cwd));
@@ -1223,10 +1227,21 @@ function printDcp(dcp) {
   return dcp;
 }
 
-function previewRoadmapExit(done, conflicts = 0) {
-  if (!conflicts && done?.roadmap.roadmap === 'conflict') {
-    warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
+function printPatchOutcome(done, flags, wrote = false) {
+  if (process.exitCode) return;
+  const conflict = roadmapConflict(done?.roadmap);
+  if (flags.dryRun) {
+    if (conflict) info('The upgrade can be applied despite the roadmap conflict: run patch --expect <token> with the same source and flags (without --dry-run). Bootstrap resolves the roadmap.');
+    return;
   }
+  if (!wrote && !done.roadmap.wrote.length) {
+    info('Nothing to do: no upgrade changes were needed.');
+    return;
+  }
+  if (!conflict && flags.expect === undefined) return;
+  const command = ENV_INFO[flags.env]?.command || '/nitm:bootstrap (Cursor: /nitm-bootstrap; Codex: $nitm-bootstrap)';
+  ok(conflict ? `Upgrade applied. The roadmap decision is still pending. Run ${command} to resolve it.`
+    : `Upgrade applied. Run ${command} to finish setup.`);
 }
 
 // Doctor's read-only view: engine status and roadmap validation (no writes).
@@ -1267,9 +1282,12 @@ function doctorEngine(cwd, flags = {}) {
           !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
           !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) throw new Error('unsupported result');
       info(`Setup checks: ${value.setup.status}.`);
-      // Doctor printed these above, file by file.
-      const said = ['files.placeholders', 'files.undecided', 'files.wrappers'];
-      for (const item of value.setup.gaps.filter((gap) => !said.includes(gap.id))) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
+      for (const item of value.setup.gaps) {
+        warn(`  ${item.level === 'blocker' ? 'Must fix' : 'Suggestion'}: ${safe(item.title)}`);
+        info(`    ${item.id === 'files.placeholders'
+          ? 'Find each unfilled placeholder’s value in project files or ask for it (listed above).'
+          : safe(item.prompt)}`);
+      }
       for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
       report.setup = value;
     } catch (_) {
@@ -1388,7 +1406,7 @@ function cmdInstall(cwd, flags) {
     if (plugin) setupPlugin.describe(plugin, info);
     if (!cf.length) info(`Review token: ${token}`);
     if (cf.length) process.exitCode = 1;
-    previewRoadmapExit(done, cf.length);
+    if (!cf.length && roadmapConflict(done.roadmap)) warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
     return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done };
   }
   // A stale token is reported before anything the change behind it causes.
@@ -1444,7 +1462,7 @@ function cmdInstall(cwd, flags) {
   const wrote = new Map(plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action))
     .map((e) => [toKey(e.rel), e.write ? sha256(e.write) : e.hash]));
   const registered = applySetupPlugin(cwd, plugin, wrote);
-  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered };
+  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered?.results ?? null };
 }
 
 // ---- Install review ----
@@ -1999,7 +2017,7 @@ function cmdPatch(cwd, flags) {
         : 'Apply with the same command. Add --expect <token> to bind the apply to this exact plan.');
     }
     const done = blocked ? null : finishSetup(cwd, engineState, true);
-    previewRoadmapExit(done);
+    printPatchOutcome(done, flags);
     return { setup: done, copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
   }
   if (blocked) {
@@ -2031,10 +2049,12 @@ function cmdPatch(cwd, flags) {
   ok(`Patched: ${copied} file(s) written, ${counts.skip} already current, ${counts.review} kept for review, ${counts.skipped} left out by --skip-path.`);
   printWrappers(wrappers);
   printStale(stale);
-  printPatchHandoff(flags.env, review.handoff);
+  printPatchHandoff(flags, review.handoff);
   const done = finishSetup(cwd, engineState, false);
   const registered = applySetupPlugin(cwd, plugin, new Map(review.writes.map((w) => [w.path, w.sha256])));
-  return { setup: done, plugin: registered, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
+  printPatchOutcome(done, flags, review.writes.length || registered?.changed ||
+    (engineState.installation && engineState.installation.action !== 'reuse'));
+  return { setup: done, plugin: registered?.results ?? null, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
 
 function scanPlaceholders(cwd, relFiles, reader, unchecked = []) {
@@ -2616,8 +2636,9 @@ function recoverProjectCommands(cwd, flags, command) {
   }
   const applied = global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
   printRestore(applied);
-  finishSetup(root, enginePreflight(root, flags), false, command === 'install');
+  const done = finishSetup(root, enginePreflight(root, flags), false, command === 'install');
   if (flags.setupPlugin) info('If setup plugin registration was interrupted, run the setup-plugin preview again.');
+  if (command === 'patch') printPatchOutcome(done, flags, applied.project?.writes.some((w) => !w.backupOnly));
   return applied;
 }
 
@@ -2768,7 +2789,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
         JSON.stringify(current.roadmap) !== JSON.stringify(context.roadmap))
       throw new Error('Engine or roadmap changed after review; setup stopped. Preview again.');
     const done = finishSetup(cwd, engineState, false, command === 'install');
-    applySetupPlugin(cwd, plugin, new Map((applied.project?.writes || []).filter((w) => w.after).map((w) => [w.path, w.after])),
+    const registered = applySetupPlugin(cwd, plugin, new Map((applied.project?.writes || []).filter((w) => w.after).map((w) => [w.path, w.after])),
       new Map(applied.writes.filter((w) => w.commands && w.after).map((w) => [path.join(applied.root, w.path), w.after])));
     const receipt = applied.project?.writes.find((w) => w.path === earlierUpgrade.upgradeHandoff);
     const report = receipt ? Buffer.from(receipt.bytes, 'base64').toString('utf8') : applied.project?.review?.printed;
@@ -2779,6 +2800,9 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
         info(`Your agent can offer shorter versions for review: read and follow the packaged .claude/prompt-snippets/bootstrap-skill-compression.md; the list is ${list}.`);
       }
     }
+    if (command === 'patch') printPatchOutcome(done, flags,
+      applied.project?.writes.some((w) => !w.backupOnly) || applied.writes.length || registered?.changed ||
+      (engineApplied && engineState.installation && engineState.installation.action !== 'reuse'));
     return done;
   };
   if (plugin) setupPlugin.describe(plugin, info);
@@ -2845,7 +2869,8 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
       if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
       info(`Review token: ${preliminary.token}`);
       info(summary);
-      finishSetup(cwd, engineState, true, command === 'install');
+      const done = finishSetup(cwd, engineState, true, command === 'install');
+      if (command === 'patch') printPatchOutcome(done, flags);
       return preliminary;
     }
     const expect = reviewedToken(preliminary, `An interrupted global change will be recovered first. ${summary}`);
@@ -2865,7 +2890,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
       for (const file of Object.keys(unit.before)) {
         const relative = file ? `${key}/${file}` : key, root = global.locations().root;
         const record = earlierUpgrade.keptFile(relative, migration.global.version, Object.hasOwn(unit.incoming, file), root);
-        const replacement = renamedCommand(relative, type, path.join(root, preliminary.config?.key || 'opencode.jsonc'));
+        const replacement = renamedCommand(relative, type, earlierUpgrade.homePath(path.join(root, preliminary.config?.key || 'opencode.jsonc')));
         if (replacement) Object.assign(record, replacement);
         const state = pathState(root, relative);
         const size = /\/SKILL\.md$/.test(relative) && state.kind === 'file' ? `; ${state.buf.length} bytes` : '';
@@ -3050,7 +3075,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (report) {
       reviewOutput.backupId = sha256Text(canonicalJson({ preview: preliminary.token, report, before: digestOf(before),
         writes: writes.map((w) => [w.path, w.sha256, w.mode, digestOf(w.reviewed)]) }));
-      const backup = terminalData(global.receiptBackup(preliminary.dir, reviewOutput.backupId));
+      const backup = terminalData(earlierUpgrade.homePath(global.receiptBackup(preliminary.dir, reviewOutput.backupId)));
       report += `\nBackup directory: ${backup}\n\nSee \`restore.json\` in this directory to restore the files.`;
       if (undo) report += ` For OpenCode command changes, run \`${global.undoConfigCommand}\` using the backup directory above, then repeat with \`--expect <token>\`.`;
       if (keptFiles.some((file) => file.newName)) report += "\n\nFor a customized old command, carry the user's changes to `newPath` (to `newEntry` in that config when present), then remove the old command, only with the user's approval. If the new command is not installed, leave the old command alone unless the user asks to add the new one.\n";
@@ -3076,7 +3101,9 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
     info(summary);
     info(`Review token: ${plan.token}`);
-    previewRoadmapExit(finishSetup(cwd, engineState, true, command === 'install'));
+    const done = finishSetup(cwd, engineState, true, command === 'install');
+    if (command === 'patch') printPatchOutcome(done, flags);
+    else if (roadmapConflict(done.roadmap)) warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
     return plan;
   }
   const expect = reviewedToken(plan, summary);
