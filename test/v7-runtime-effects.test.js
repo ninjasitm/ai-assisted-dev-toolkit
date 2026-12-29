@@ -27,6 +27,7 @@ async function start(t, { bound = false, changelog = true, options = {}, models 
   session('ses_other', { location: { directory: '/elsewhere' } });
   const storage = new Map(bound ? [['binding/ses_1', { job: '001-demo', incarnation: 'i1', next: 'build' }]] : []);
   const hooks = {};
+  let subscribed;
   let push = () => {};
   const hook = (domain) => async (name, fn) => (hooks[`${domain} ${name}`] = fn, { dispose: async () => {} });
   const ctx = {
@@ -42,12 +43,16 @@ async function start(t, { bound = false, changelog = true, options = {}, models 
       scan: async ({ prefix }) => ({ entries: [...storage.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })) }),
     },
     model: { list: async () => ({ data: models ?? [{ providerID: 'loopback', id: 'fixture-model', limit: { context: 100000, output: 1000 } }] }) },
-    event: { subscribe: () => (async function* () { for (;;) yield await new Promise((resolve) => { push = resolve; }); })() },
+    event: { subscribe: ({ types }) => {
+      subscribed = types;
+      return (async function* () { for (;;) yield await new Promise((resolve) => { push = resolve; }); })();
+    } },
   };
   const { createPlugin } = await load('server.js');
   const allow = fakeEngine();
-  const dispose = await createPlugin({ engine: () => ({ file: '/engine' }), spawn: allow.spawn, configDir: path.join(repo, 'cfg') }).setup(ctx);
-  t.after(dispose);
+  const boot = () => createPlugin({ engine: () => ({ file: '/engine' }), spawn: allow.spawn, configDir: path.join(repo, 'cfg') }).setup(ctx);
+  let dispose = await boot();
+  t.after(() => dispose());
   let call = 0, evt = 0;
   // Runs a successful call and returns the lines the plugin added to its result.
   const after = async (tool = 'read', input = {}, { sessionID = 'ses_1', result, status = 'completed', codemode = false, id } = {}) => {
@@ -61,10 +66,12 @@ async function start(t, { bound = false, changelog = true, options = {}, models 
   };
   return {
     repo, storage, session, hooks, after, ctx,
+    get subscribed() { return subscribed; },
+    reload: async () => { await dispose(); dispose = await boot(); },
     emit: async (type, data, id) => { push({ id: id ?? `evt_${++evt}`, type, data }); await settle(); },
-    step: async function (input, { sessionID = 'ses_1', message = 'msg_1', ended = message, model = { providerID: 'loopback', id: 'fixture-model' }, cache = 0 } = {}) {
+    step: async function (input, { sessionID = 'ses_1', message = 'msg_1', ended = message, model = { providerID: 'loopback', id: 'fixture-model' }, cache = 0, output = 90000 } = {}) {
       await this.emit('session.step.started', { sessionID, assistantMessageID: message, model });
-      await this.emit('session.step.ended', { sessionID, assistantMessageID: ended, tokens: { input, output: 90000, reasoning: 5, cache: { read: cache, write: 0 } } });
+      await this.emit('session.step.ended', { sessionID, assistantMessageID: ended, tokens: { input, output, reasoning: 5, cache: { read: cache, write: 0 } } });
     },
   };
 }
@@ -213,7 +220,7 @@ test('15.6 verified 89% and 89.99% do not produce context advice', async (t) => 
   }
 });
 
-test('15.7 context advice starts at exactly 90%, once per session, without compacting', async (t) => {
+test('15.7 context advice starts at exactly 90%, once per fill-up, without compacting', async (t) => {
   const f = await start(t, { changelog: false });
   const compactions = [];
   f.ctx.session.compact = (...args) => { compactions.push(args); };
@@ -225,11 +232,174 @@ test('15.7 context advice starts at exactly 90%, once per session, without compa
   await f.emit('session.compaction.started', { sessionID: 'ses_1', reason: 'manual' });
   await f.emit('session.compaction.ended', { sessionID: 'ses_1', reason: 'manual' });
   await f.step(90000);
-  assert.deepEqual(await f.after(), [], 'compaction must not reset this session’s eligibility');
-  f.session('ses_second');
-  await f.step(90000, { sessionID: 'ses_second' });
-  assert.match((await f.after('read', {}, { sessionID: 'ses_second' })).join(), /over 90% full/);
+  assert.match((await f.after()).join(), /over 90% full/);
+  await f.step(95000);
+  assert.deepEqual(await f.after(), []);
   assert.deepEqual(compactions, []);
+});
+
+test('context advice ignores threshold wobble and re-arms after a verified drop', async (t) => {
+  const f = await start(t, { changelog: false });
+  const notices = [];
+  for (const input of [89000, 91000, 89000, 91000]) {
+    await f.step(input);
+    notices.push(...await f.after());
+  }
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /over 90% full/);
+  await f.step(80000);
+  assert.deepEqual(await f.after(), []);
+  await f.step(90000);
+  assert.match((await f.after()).join(), /over 90% full/);
+});
+
+test('failed and cancelled compactions do not re-arm context advice', async (t) => {
+  const f = await start(t, { changelog: false });
+  await f.step(90000);
+  assert.match((await f.after()).join(), /over 90% full/);
+  for (const type of ['compaction.failed', 'aborted']) {
+    await f.emit('session.compaction.started', { sessionID: 'ses_1' });
+    await f.emit('session.compaction.failed', { sessionID: 'ses_1', error: { type } });
+    await f.step(91000);
+    assert.deepEqual(await f.after(), []);
+  }
+});
+
+test('context refill state is independent for child and other chats', async (t) => {
+  const f = await start(t, { changelog: false });
+  f.session('ses_child', { parentID: 'ses_1' });
+  f.session('ses_second');
+  const high = async (sessionID) => {
+    await f.step(90000, { sessionID });
+    return f.after('read', {}, { sessionID });
+  };
+  for (const id of ['ses_child', 'ses_second', 'ses_1']) assert.match((await high(id)).join(), /over 90% full/);
+  await f.emit('session.compaction.ended', { sessionID: 'ses_child' });
+  assert.match((await high('ses_child')).join(), /over 90% full/);
+  assert.deepEqual(await high('ses_1'), []);
+  assert.deepEqual(await high('ses_second'), []);
+});
+
+test('compaction clears queued context advice and old step evidence', async (t) => {
+  const f = await start(t, { changelog: false });
+  await f.step(90000);
+  await f.emit('session.step.started', { sessionID: 'ses_1', assistantMessageID: 'old', model: { providerID: 'loopback', id: 'fixture-model' } });
+  await f.emit('session.compaction.ended', { sessionID: 'ses_1' });
+  await f.emit('session.step.ended', { sessionID: 'ses_1', assistantMessageID: 'old', tokens: { input: 91000, cache: { read: 0, write: 0 } } });
+  assert.deepEqual(await f.after(), []);
+  await f.step(90000);
+  assert.match((await f.after()).join(), /over 90% full/);
+});
+
+test('late step events after compaction do not erase newer context advice evidence', async (t) => {
+  for (const [label, type, oldID] of [['old end', 'ended', 'old'], ['old failure', 'failed', 'old'], ['unidentified failure', 'failed', undefined]]) {
+    await t.test(label, async (t) => {
+      const f = await start(t, { changelog: false });
+      const event = { sessionID: 'ses_1' };
+      const model = { providerID: 'loopback', id: 'fixture-model' };
+      const tokens = { input: 95000, cache: { read: 0, write: 0 } };
+      await f.emit('session.step.started', { ...event, assistantMessageID: 'old', model });
+      await f.emit('session.compaction.ended', event);
+      await f.emit('session.step.started', { ...event, assistantMessageID: 'new', model });
+      await f.emit(`session.step.${type}`, { ...event, ...(oldID && { assistantMessageID: oldID }), tokens });
+      assert.deepEqual(await f.after(), [], 'stale evidence cannot produce a notice');
+      await f.emit('session.step.ended', { ...event, assistantMessageID: 'new', tokens });
+      assert.match((await f.after()).join(), /over 90% full/);
+    });
+  }
+});
+
+test('a matching step failure discards context advice evidence', async (t) => {
+  const f = await start(t, { changelog: false });
+  const event = { sessionID: 'ses_1', assistantMessageID: 'failed' };
+  await f.emit('session.step.started', { ...event, model: { providerID: 'loopback', id: 'fixture-model' } });
+  await f.emit('session.step.failed', event);
+  await f.emit('session.step.ended', { ...event, tokens: { input: 95000, cache: { read: 0, write: 0 } } });
+  assert.deepEqual(await f.after(), []);
+});
+
+test('context step retention evicts the oldest unresolved evidence at 2048 sessions', async (t) => {
+  const f = await start(t, { changelog: false });
+  const model = { providerID: 'loopback', id: 'fixture-model' };
+  const tokens = { input: 95000, cache: { read: 0, write: 0 } };
+  for (let i = 0; i < 2100; i++) {
+    const sessionID = `ses_retention_${i}`;
+    f.session(sessionID);
+    await f.emit('session.step.started', { sessionID, assistantMessageID: 'step', model });
+    await f.emit('session.step.failed', { sessionID });
+  }
+  const notice = async (i) => {
+    const sessionID = `ses_retention_${i}`;
+    await f.emit('session.step.ended', { sessionID, assistantMessageID: 'step', tokens });
+    return f.after('read', {}, { sessionID });
+  };
+  assert.deepEqual(await notice(0), []);
+  assert.deepEqual(await notice(51), []);
+  assert.match((await notice(52)).join(), /over 90% full/);
+});
+
+test('deletion and starts without message IDs discard old context evidence', async (t) => {
+  for (const [label, type, data] of [
+    ['deletion', 'session.deleted', {}],
+    ['missing ID', 'session.step.started', {}],
+    ['empty ID', 'session.step.started', { assistantMessageID: '' }],
+  ]) {
+    await t.test(label, async (t) => {
+      const f = await start(t, { changelog: false });
+      const sessionID = 'ses_1';
+      const event = { sessionID, assistantMessageID: 'old' };
+      await f.emit('session.step.started', { ...event, model: { providerID: 'loopback', id: 'fixture-model' } });
+      await f.emit(type, { sessionID, ...data });
+      await f.emit('session.step.ended', { ...event, tokens: { input: 95000, cache: { read: 0, write: 0 } } });
+      assert.deepEqual(await f.after(), []);
+      assert.ok(f.subscribed.includes(type));
+    });
+  }
+});
+
+test('short steps and model switches use the starting model window for context advice', async (t) => {
+  const model = (id) => ({ providerID: 'loopback', id });
+  const f = await start(t, { changelog: false, models: [
+    { ...model('fixture-model'), limit: { context: 100000 } },
+    { ...model('larger'), limit: { context: 200000 } },
+    { ...model('smaller'), limit: { context: 50000 } },
+  ] });
+  await f.step(95000, { output: 1 });
+  assert.match((await f.after()).join(), /over 90% full/);
+  for (const input of [179000, 180000, 95000]) {
+    await f.step(input, { model: model('larger'), output: 1 });
+    assert.deepEqual(await f.after(), []);
+  }
+  await f.step(44999, { model: model('smaller'), output: 1 });
+  assert.deepEqual(await f.after(), []);
+  await f.step(45000, { model: model('smaller'), output: 1 });
+  assert.match((await f.after()).join(), /over 90% full/);
+});
+
+test('re-arming context advice preserves other queued notices', async (t) => {
+  for (const compaction of [false, true]) {
+    const f = await start(t, { options: { env: { PATH: '/not-allowed' } } });
+    await f.after('read', {}, { codemode: true });
+    await f.step(90000);
+    if (compaction) await f.emit('session.compaction.ended', { sessionID: 'ses_1' });
+    else await f.step(80000);
+    const notices = [...await f.after(), ...await f.after()];
+    assert.deepEqual(notices, ['nitm: plugin option `env` ignored PATH: not allowed.', ORIENT]);
+    await f.step(90000);
+    assert.match((await f.after()).join(), /over 90% full/);
+  }
+});
+
+test('a plugin reload still starts a fresh in-memory context advice latch', async (t) => {
+  const f = await start(t, { changelog: false });
+  await f.step(90000);
+  assert.match((await f.after()).join(), /over 90% full/);
+  await f.reload();
+  assert.deepEqual(await f.after(), [], 'reload alone does not replay a warning');
+  await f.step(90000);
+  assert.match((await f.after()).join(), /over 90% full/);
+  await f.step(90000);
+  assert.deepEqual(await f.after(), []);
 });
 
 test('15.8 native help stays quiet without using up later advice eligibility', async (t) => {

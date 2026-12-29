@@ -51,9 +51,10 @@ const clip = (text) => {
   return out
 }
 
-const bounded = (set, key) => {
-  if (set.size >= MAX_KEYS) set.delete(set.values().next().value)
-  set.add(key)
+const bounded = (entries, key, value) => {
+  if (entries.size >= MAX_KEYS) entries.delete(entries.keys().next().value)
+  if (value === undefined) entries.add(key)
+  else entries.set(key, value)
 }
 
 export function createEffects({ ctx, sessions, gateDown = () => false, retry = () => {}, reminded = () => {} }) {
@@ -81,6 +82,11 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
     pending.get(session).set(key, Array.isArray(text) ? text.map(pointer) : pointer(text))
   }
   const again = (session, key) => sent.delete(`${session}\n${key}`)
+  const rearmContext = (session) => {
+    advised.delete(session)
+    const queue = pending.get(session)
+    if (queue?.delete("context") && !queue.size) pending.delete(session)
+  }
 
   const recovery = (binding) =>
     `job ${binding.job} is bound${binding.next ? ` (next: ${binding.next})` : ""}. Resume it with \`nitm factory transition\` before changing files.`
@@ -248,7 +254,8 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (event?.type === "model.updated") return void (limits = undefined)
       const session = data.sessionID
       if (typeof session !== "string") return
-      if (event.type === "session.moved") sessions.forget(session)
+      if (event.type === "session.moved" || event.type === "session.deleted") sessions.forget(session)
+      if (event.type === "session.deleted") return void steps.delete(session)
       const info = await sessions.info(session)
       if (info?.location.directory !== ctx.location?.directory) return
       switch (event.type) {
@@ -258,19 +265,26 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
           return
         }
         case "session.step.started":
-          if (data.model) steps.set(session, { message: data.assistantMessageID, model: `${data.model.providerID}/${data.model.id}` })
+          steps.delete(session)
+          if (data.model && typeof data.assistantMessageID === "string" && data.assistantMessageID) {
+            bounded(steps, session, { message: data.assistantMessageID, model: `${data.model.providerID}/${data.model.id}` })
+          }
           return
         case "session.step.failed":
-          return void steps.delete(session)
         case "session.step.ended": {
           const step = steps.get(session)
+          const message = data.assistantMessageID
+          if (typeof message !== "string" || !message || step?.message !== message) return
           steps.delete(session)
           // Silent when native help is on or running, or the window is unknown.
-          if (!step || step.message !== data.assistantMessageID || advised.has(session) || compacting.has(session) || ctx.options?.nativeAssist === true) return
+          if (event.type === "session.step.failed" || compacting.has(session) || ctx.options?.nativeAssist === true) return
           const t = data.tokens
           const used = t?.input + t?.cache?.read + t?.cache?.write
           const window = await limit(step.model)
-          if (!window || !(used <= window && used >= window * 0.9)) return
+          if (!window || !Number.isSafeInteger(used) || used < 0 || used > window) return
+          // A clear drop re-arms the warning; a wobble around 90% does not.
+          if (used <= window * 0.8) return rearmContext(session)
+          if (used < window * 0.9 || advised.has(session)) return
           bounded(advised, session)
           again(session, "context")
           return point(session, "context", "context is over 90% full. Finish this unit of work, then compact or hand off.")
@@ -281,6 +295,8 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
           return void compacting.delete(session)
         case "session.compaction.ended": {
           compacting.delete(session)
+          steps.delete(session)
+          rearmContext(session)
           const found = await sessions.resolve(session)
           again(session, "recovery")
           if (found) point(session, "recovery", recovery(found.binding))
