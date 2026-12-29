@@ -112,7 +112,9 @@ test('the zip is the extension with its engine for this computer, within OpenCha
     'service/mermaid.tiny.js.gz', 'service/LICENSE-mermaid.txt',
   ]) assert.ok(files.has(name), `missing ${name}`);
   assert.match(files.get('service/LICENSE-mermaid.txt').toString('utf8'), /Knut Sveidqvist/);
-  assert.equal(JSON.parse(files.get('package.json')).openchamber.id, 'nitm-factory');
+  const { openchamber } = JSON.parse(files.get('package.json'));
+  assert.equal(openchamber.id, 'nitm-factory');
+  assert.equal(openchamber.contributes.panel.mobile, true);
   assert.ok(fs.statSync(out).size < 20 * 1024 * 1024);
   assert.ok(files.size < 500, `${files.size} entries`);
   const unpacked = [...files.values()].reduce((sum, data) => sum + data.length, 0);

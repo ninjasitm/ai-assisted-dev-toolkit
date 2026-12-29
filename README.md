@@ -609,7 +609,7 @@ npx nitm-ai-assisted-dev-toolkit factory prune [--all] [--abandoned] [--dry-run]
 
 The factory's placeholders are listed under [Factory Placeholders](#factory-placeholders).
 
-`factory panel` writes the Factory panel for [OpenChamber](https://openchamber.dev) as one zip, with the engine for this computer only, so run it on the computer that runs the OpenChamber server. Add the zip in Settings > Extensions > Add (`--link` prints an install link for chat instead) and approve it; it asks for full account access, to send a message to your chat when you confirm it, and to see your chats. OpenChamber’s permission for that last one would also allow opening and creating chats and worktrees; the panel only lists chats. To update, run the command with the new version, add the new zip and choose Reinstall. OpenChamber keeps its own copy, so delete the zip afterwards.
+`factory panel` writes the Factory panel for [OpenChamber](https://openchamber.dev) as one zip, with the engine for this computer only, so run it on the computer that runs the OpenChamber server. The panel is available on desktop and phones. Add the zip in Settings > Extensions > Add (`--link` prints an install link for chat instead) and approve it; it asks for full account access, to send a message to your chat when you confirm it, and to see your chats. OpenChamber’s permission for that last one would also allow opening and creating chats and worktrees; the panel only lists chats. To update, run the command with the new version, add the new zip and choose Reinstall. OpenChamber keeps its own copy, so delete the zip afterwards.
 
 ### Autonomous runs: `/nitm:autonomously`
 

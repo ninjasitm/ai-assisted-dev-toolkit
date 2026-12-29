@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Factory panel is available in OpenChamber on phones.
 - Turn Analytics on directly from the Factory app or panel.
 - `upgrade-review` shortens the review after upgrading from before 7.0.0: it merges the held files into drafts outside the project, prints one summary (dropped lines, returning lines, release lines not taken, inserted values, unfilled placeholders) and applies them with one approval, after backups; the emptied list is removed. A mostly rewritten file is proposed as keep yours. Needs git.
 - Factory jobs record their due date, type, priority, parent, follow-up, estimate and time in each stage; job details show these alongside their ticket and dates.
