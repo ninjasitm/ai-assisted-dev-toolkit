@@ -48,9 +48,11 @@ function fixture(t, hosts = ['opencode']) {
     if (git) fs.symlinkSync(git, path.join(bin, 'git'));
   }
   for (const host of [...hosts, 'npm']) toolStub(bin, host, HOSTS[host]);
+  // Windows has no links to add, so git's own folder joins the path.
+  const gitDir = process.platform === 'win32' && (process.env.PATH || '').split(path.delimiter).find((dir) => fs.existsSync(path.join(dir, 'git.exe')));
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_STATE_HOME: path.join(home, '.local', 'state'), CODEX_HOME: path.join(home, '.codex'),
-    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub };
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: [bin, gitDir].filter(Boolean).join(path.delimiter), STUB: stub };
   for (const key of ['OPENCODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[key];
   let cli = CLI;
   // A copy of this package that knows the given 6.0.0 files, and a project that holds them.
