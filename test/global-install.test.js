@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const globalInstall = require('../bin/global');
+const symlink = require('./helpers/symlink.js');
 
 function fixture(t, key = 'skills/example') {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-global-'));
@@ -47,6 +48,45 @@ function projectOnlyFixture(t) {
   };
   return { f, o, state, project, snapshot };
 }
+
+test('project-only review tracks owned units and config, not foreign files', (t) => {
+  const { f, o } = projectOnlyFixture(t);
+  const config = path.join(f.root, 'opencode.json');
+  fs.writeFileSync(config, '{}');
+  const preview = globalInstall.preview(o);
+  f.write('untracked', 'foreign companion');
+  fs.writeFileSync(path.join(f.root, 'volatile.sqlite'), 'changing');
+  assert.equal(globalInstall.preview(o).token, preview.token);
+  f.write('a', 'changed owner bytes');
+  assert.notEqual(globalInstall.preview(o).token, preview.token);
+  f.write('a', 'global');
+  fs.writeFileSync(config, '{"plugin":[]}');
+  assert.notEqual(globalInstall.preview(o).token, preview.token);
+  fs.writeFileSync(config, '{}');
+  let checks = 0;
+  assert.throws(() => globalInstall.apply({ ...o, expect: preview.token, contextCheck() {
+    if (++checks === 2) f.write('a', 'changed under the lock');
+    return null;
+  }, projectStep() { assert.fail('project must not be written'); } }), /Global files changed after preview/);
+});
+
+test('foreign skill links stay in global mode; a link at a write target is refused', (t) => {
+  const f = fixture(t), external = path.join(f.home, 'external');
+  fs.mkdirSync(external);
+  fs.writeFileSync(path.join(external, 'SKILL.md'), 'operator');
+  fs.mkdirSync(path.join(f.root, 'skills'), { recursive: true });
+  const personal = path.join(f.root, 'skills/personal');
+  if (!symlink(t, external, personal, 'dir')) return;
+  const o = { ...f.options, units: f.units({ 'SKILL.md': 'toolkit' }) };
+  f.apply(o);
+  assert.deepEqual(Object.keys(globalInstall.preview({ ...o, readUnits: true })), ['units']);
+  assert.equal(fs.readlinkSync(personal), external);
+  assert.equal(fs.readFileSync(path.join(external, 'SKILL.md'), 'utf8'), 'operator');
+  fs.rmSync(path.join(f.root, f.key), { recursive: true });
+  if (!symlink(t, external, path.join(f.root, f.key), 'dir')) return;
+  assert.equal(globalInstall.preview({ ...o, inspect: true }).units[f.key].classification, 'unowned');
+  assert.throws(() => globalInstall.preview(o), /Unsafe directory/);
+});
 
 test('global updates and additions recheck ownership at the filesystem write', (t) => {
   for (const existing of [false, true]) {
@@ -214,8 +254,9 @@ test('global preview refuses oversized global files and private state', (t) => {
   const f = fixture(t);
   const large = Buffer.alloc((1 << 20) + 1);
   f.write('SKILL.md', large);
-  const opts = { ...f.options, units: f.units({ 'SKILL.md': 'incoming' }), inspect: true };
+  const opts = { ...f.options, units: f.units({ 'SKILL.md': 'incoming' }) };
   assert.throws(() => globalInstall.preview(opts), /size limit|too large/i);
+  assert.equal(globalInstall.preview({ ...opts, inspect: true }).units[f.key].classification, 'unowned');
   fs.rmSync(path.join(f.root, f.key), { recursive: true });
   fs.mkdirSync(path.join(f.root, 'commands'), { recursive: true });
   fs.writeFileSync(path.join(f.root, 'commands', 'example.md'), large);

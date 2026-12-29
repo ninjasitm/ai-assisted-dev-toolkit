@@ -277,6 +277,57 @@ test('6.0.0 project upgrade requires review and leaves an untouched project clea
   assert.doesNotMatch(p.current('patch', '--dry-run').out, /Earlier toolkit upgrade/);
 });
 
+test('6.0.0 project upgrade ignores unrelated OpenCode files and links', (t) => {
+  const f = fixture(t, [], ['6.0.0']), p = f.checkout('foreign-opencode');
+  f.prepare();
+  p.manual();
+  fs.writeFileSync(p.file('.toolkit-version'), '6.0.0\n');
+  const global = path.join(p.home, '.config/opencode');
+  const installed = path.join(p.home, '.agents/skills/find-skills');
+  const foreign = path.join(global, 'skills/find-skills'), dangling = path.join(global, 'skills/dangling');
+  const ownedName = path.join(global, 'skills/acli');
+  const bin = path.join(global, 'node_modules/.bin/executable');
+  const executable = path.join(global, 'node_modules/pkg/cli.js');
+  for (const dir of [installed, foreign, bin, executable].map((at) => at === installed ? at : path.dirname(at)))
+    fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(installed, 'SKILL.md'), 'Operator skill\n');
+  fs.writeFileSync(executable, 'Operator executable\n');
+  for (const [from, to, type] of [
+    [foreign, '../../../.agents/skills/find-skills', 'dir'], [dangling, 'absent', 'dir'],
+    [ownedName, '../../../.agents/skills/find-skills', 'dir'], [bin, '../pkg/cli.js', 'file'],
+  ]) if (!symlink(t, to, from, type)) return;
+  const links = [foreign, dangling, ownedName, bin];
+  const targets = links.map((link) => fs.readlinkSync(link));
+  const database = path.join(global, 'opencode.sqlite'), unreadable = path.join(global, 'private-backup');
+  fs.writeFileSync(database, 'before');
+  fs.writeFileSync(unreadable, 'private');
+  const fifo = path.join(global, 'fifo'), unix = process.platform !== 'win32';
+  if (unix) {
+    fs.chmodSync(unreadable, 0);
+    t.after(() => { if (fs.existsSync(unreadable)) fs.chmodSync(unreadable, 0o600); });
+    execFileSync('mkfifo', [fifo]);
+  }
+  const plain = p.current('patch', '--dry-run');
+  assert.equal(plain.status, 0, plain.out);
+  const preview = p.current('patch', '--mode', 'project', '--dry-run');
+  assert.equal(preview.status, 0, preview.out);
+  assert.ok(preview.token, preview.out);
+  fs.writeFileSync(database, 'changed externally');
+  const applied = p.current('patch', '--mode', 'project', '--expect', preview.token);
+  assert.equal(applied.status, 0, applied.out);
+  assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
+  assert.deepEqual(links.map((link) => fs.readlinkSync(link)), targets);
+  assert.equal(fs.readFileSync(database, 'utf8'), 'changed externally');
+  assert.equal(fs.readFileSync(executable, 'utf8'), 'Operator executable\n');
+  assert.equal(fs.readFileSync(path.join(installed, 'SKILL.md'), 'utf8'), 'Operator skill\n');
+  if (unix) {
+    assert.ok(fs.lstatSync(fifo).isFIFO());
+    assert.equal(fs.lstatSync(unreadable).mode & 0o777, 0);
+    fs.chmodSync(unreadable, 0o600);
+  }
+  assert.equal(fs.readFileSync(unreadable, 'utf8'), 'private');
+});
+
 test('deployment migration removes only the exact old rule and reports customized copies', live, (t) => {
   const f = fixture(t);
   f.prepare();
