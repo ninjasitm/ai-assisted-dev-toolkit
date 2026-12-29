@@ -133,7 +133,7 @@ Before planning, specifying or taking in a feature request, read [outcome planni
 
 Documentation is **mandatory before committing** any feature or fix, in the same commit or PR. **Read and follow [documentation](.claude/rules-snippets/documentation.md)** before feature or fix coding, writing docs or committing, and before creating or demanding a `spec.md` or `plan.md`.
 
-- Features: `apps/{{APP_NAME}}/docs/features/<feature>/` (`<KEY>-<slug>` or `<slug>`); Factory features live in root `docs/features/<feature>/`. Fixes: `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md`. Packages keep their own docs.
+- Features: `apps/{{APP_NAME}}/docs/features/<feature>/` (`<KEY>-<slug>` or `<slug>`); Factory features live in root `docs/features/<feature>/`. Log every fix in `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md`. Packages keep their own docs.
 - Root `docs/` is only for monorepo-wide concerns (`architecture/`, `integration/`, `guides/`, `constitution.md`). Update `docs/api/`, `README.md` and `CHANGELOG.md` where they apply.
 - Exceptions to spec/plan, defined there: the supplied-task exception (`implement`, `implement-feature`, `implement-fixes`), requirement-only `/nitm:plan`, and Factory plan-only jobs.
 

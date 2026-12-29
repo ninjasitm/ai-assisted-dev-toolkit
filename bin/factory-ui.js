@@ -8,7 +8,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const { spawn } = require('child_process');
 const engineMod = require('./engine.js');
 const { setupFactsLink } = require('./setup-facts-link.js');
@@ -39,11 +38,8 @@ function sweep() {
 }
 
 function privateCopy(engine) {
-  const copy = engineMod.materialize(engine);
-  const from = path.dirname(copy.file);
-  const to = path.join(path.dirname(from), `${COPY_PREFIX}${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
-  try { fs.renameSync(from, to); } catch (_) { return copy; }
-  return { file: path.join(to, path.basename(copy.file)), cleanup: () => remove(to) };
+  const { file } = engineMod.materialize(engine, `${COPY_PREFIX}${process.pid}-`);
+  return { file, cleanup: () => remove(path.dirname(file)) };
 }
 
 // Match the engine's nearest .git marker without running anything from the checkout.

@@ -111,11 +111,11 @@ function identity(engine) {
 }
 
 // Copies the verified bytes into a fresh private directory and checks the copy before use.
-function materialize(engine) {
+function materialize(engine, prefix = 'nitm-engine-') {
   if (!engine || engine.status !== 'verified') throw new Error('No verified engine for this host.');
   const bytes = readRegular(engine.file, path.basename(engine.file));
   if (digest(bytes) !== engine.sha256) throw refuse(`artifact changed after verification: ${path.basename(engine.file)}`);
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nitm-engine-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
   try {
     const file = path.join(dir, path.basename(engine.file));

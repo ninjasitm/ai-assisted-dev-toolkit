@@ -153,6 +153,8 @@ test('facts: a linked worktree is trusted only when both directions agree', (t) 
   assert.equal(tracker(copy), null);
   // A submodule-like or network pointer reads nothing outside.
   for (const pointer of [`gitdir: ${path.join(main, '.git')}\n`, 'gitdir: //server/share/.git/worktrees/x\n']) {
+    // Git's marker can be hidden on Windows; opening a hidden file with 'w' fails there.
+    fs.unlinkSync(path.join(copy, '.git'));
     fs.writeFileSync(path.join(copy, '.git'), pointer);
     assert.equal(tracker(copy), null, pointer);
   }

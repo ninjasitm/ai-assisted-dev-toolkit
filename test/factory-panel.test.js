@@ -364,7 +364,7 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
         assert.equal(result.status, 0, result.stderr);
         return JSON.parse(result.stdout);
       };
-      const npmFacts = getFacts(pkg);
+      let npmFacts = getFacts(pkg);
       assert.deepEqual(npmFacts.selection.harnesses, expected, stage);
       if (type === 'monorepo') {
         assert.ok(npmFacts.inputs.dirs.includes('.'));
@@ -376,7 +376,8 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
         assert.ok(!npmFacts.files.unchecked.includes('.git'));
         // Only what can be removed is listed, so leave an old copy of the GitHub-origin project's unneeded guide.
         fs.cpSync(path.join(pkg, 'src/repo/.agents/skills/glab-cli'), path.join(project, '.agents/skills/glab-cli'), { recursive: true });
-        assert.ok(getFacts(pkg).notRelevant.some((topic) => topic.id === 'tracker:gitlab'));
+        npmFacts = getFacts(pkg);
+        assert.ok(npmFacts.notRelevant.some((topic) => topic.id === 'tracker:gitlab'));
       }
       assert.deepEqual(getFacts(privateRoot), npmFacts, `packed facts agree: ${stage}`);
 

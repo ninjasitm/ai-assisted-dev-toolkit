@@ -105,7 +105,7 @@ Before planning, specifying or taking in a feature request, read [outcome planni
 
 Documentation is **mandatory before committing** any feature or fix, in the same commit or PR. **Read and follow [documentation](.claude/rules-snippets/documentation.md)** before feature or fix coding, writing docs or committing, and before creating or demanding a `spec.md` or `plan.md`.
 
-- Features: `docs/features/<feature>/` (`<KEY>-<slug>` or `<slug>`). Fixes: `docs/fixes/{{YYYY-MM}}.md`.
+- Features: `docs/features/<feature>/` (`<KEY>-<slug>` or `<slug>`). Log every fix in `docs/fixes/{{YYYY-MM}}.md`.
 - Update `docs/api/`, `docs/integration/`, `docs/guides/`, `README.md` and `CHANGELOG.md` where they apply. Principles: `docs/constitution.md`.
 - Exceptions to spec/plan, defined there: the supplied-task exception (`implement`, `implement-feature`, `implement-fixes`), requirement-only `/nitm:plan`, and Factory plan-only jobs.
 

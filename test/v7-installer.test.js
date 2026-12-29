@@ -394,8 +394,14 @@ test('bootstrap snippets: input built from the tracker field list is accepted by
   // The offline record takes schemaVersion, which the preview refuses, and saves only `sources`.
   const state = path.join(tmp(t), 'state');
   const sync = nitm(['tracker', 'sync', '--local', '--state', state], JSON.stringify({ schemaVersion: 1, scope, snapshot: { ...input.snapshot, Complete: false } }));
-  assert.equal(sync.status, 2, sync.stdout);
-  assert.deepEqual(JSON.parse(sync.stdout).pending || [], []);
+  if (process.platform === 'win32') {
+    assert.equal(sync.status, 4, sync.stdout);
+    assert.deepEqual(JSON.parse(sync.stdout), { schemaVersion: 1, outcome: 'refused', error: 'local tracker sync cannot verify private state permissions on Windows' });
+    assert.equal(fs.existsSync(state), false);
+  } else {
+    assert.equal(sync.status, 2, sync.stdout);
+    assert.deepEqual(JSON.parse(sync.stdout).pending || [], []);
+  }
   assert.notEqual(nitm(['tracker', 'preview'], JSON.stringify({ schemaVersion: 1, ...input })).status, 0);
 });
 

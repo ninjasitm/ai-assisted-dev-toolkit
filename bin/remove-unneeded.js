@@ -284,7 +284,10 @@ function plan({ root, facts, retired, project }, read) {
   if (holdsGlobalFiles(root)) return [];
   // Which folder this is, so a confirmation for one checkout never fits another that looks the same.
   const folder = fs.statSync(root, { bigint: true });
-  const here = [fs.realpathSync(root), `${folder.dev}:${folder.ino}`];
+  // Node and the native launcher can spell the same Windows folder with
+  // different case or an 8.3 alias. Bind approval to the same normalized path.
+  const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
+  const here = [realpath(root), `${folder.dev}:${folder.ino}`];
   const own = ownPaths(root);
   const global = globallyLinked(root);
   const apps = appDirs(root, project).map((dir) => `${dir}/`);

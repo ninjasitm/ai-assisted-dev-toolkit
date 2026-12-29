@@ -140,8 +140,17 @@ if (process.env.KILL_AT_SPAWN) {
   cp.spawn = (...args) => {
     const child = spawn(...args);
     require('fs').writeFileSync(process.env.STUB_PID, String(child.pid));
+    require('fs').writeFileSync(process.env.STUB_PID + '.copy', require('path').basename(require('path').dirname(args[0])));
     process.nextTick(() => process.kill(process.pid, 'SIGKILL'));
     return child;
+  };
+}
+if (process.env.REFUSE_COPY_RENAME) {
+  const fs = require('fs');
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (String(to).includes('nitm-factory-ui-')) throw Object.assign(new Error('copy rename denied'), { code: 'EPERM' });
+    return rename(from, to);
   };
 }
 require(${JSON.stringify(UI)}).cmdFactoryUI(process.argv[2], { binDir: process.argv[3],
@@ -151,13 +160,15 @@ require(${JSON.stringify(UI)}).cmdFactoryUI(process.argv[2], { binDir: process.a
 // Stands for the shell or npx that started the command.
 const PARENT = path.join(BASE, 'parent.js');
 fs.writeFileSync(PARENT, `
-require('child_process').spawn(process.execPath, process.argv.slice(2), { stdio: 'inherit' });
+// Otherwise libuv's Windows job object kills the launcher with its parent,
+// leaving it no chance to detect the dead parent or run its own cleanup.
+require('child_process').spawn(process.execPath, process.argv.slice(2), { stdio: 'inherit', detached: process.platform === 'win32', windowsHide: true });
 setInterval(() => {}, 1000);
 `);
 
 async function until(check, what, ms = 5000) {
   const end = Date.now() + ms;
-  while (!check()) {
+  while (!await check()) {
     assert.ok(Date.now() < end, `timed out: ${what}`);
     await new Promise((r) => setTimeout(r, 25));
   }
@@ -167,9 +178,10 @@ const alive = (pid) => { try { process.kill(pid, 0); } catch (ex) { return ex.co
   // A killed orphan can stay a zombie where nothing reaps it.
   try { return !/\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (_) { return true; } };
 
-function start(t, { mode = '', binDir = stubBundle(), cwd = folder('checkout'), viaParent = false, killAtSpawn = false, tmp = folder('tmp'), factsTest = false } = {}) {
+function start(t, { mode = '', binDir = stubBundle(), cwd = folder('checkout'), viaParent = false, killAtSpawn = false, refuseCopyRename = false, tmp = folder('tmp'), factsTest = false } = {}) {
   const pidFile = path.join(folder('pid'), 'pid');
   const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, STUB_MODE: mode, STUB_PID: pidFile, KILL_AT_SPAWN: killAtSpawn ? '1' : '', FACTS_TEST: factsTest ? '1' : '' };
+  if (refuseCopyRename) env.REFUSE_COPY_RENAME = '1';
   const argv = [RUNNER, cwd, binDir];
   const child = spawn(process.execPath, viaParent ? [PARENT, ...argv] : argv, { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const run = { child, tmp, pidFile, out: '', err: '', code: undefined, closed: false };
@@ -272,14 +284,12 @@ test('a command killed during startup closes its port and leaves no running engi
   const port = Number(fs.readFileSync(portFile, 'utf8'));
   run.child.kill('SIGKILL');
   await until(() => !alive(run.enginePid()) && run.closed, 'the engine outlived its parent', 2000);
-  assert.equal(await closed(port), true);
+  await until(() => closed(port), 'the engine port stayed open', 2000);
   assert.equal(run.out, '');
   // The child can listen before spawn returns and the launcher unlinks its copy; the next launch removes it.
-  if (!WINDOWS) {
-    const next = start(t, { mode: 'error', tmp: run.tmp });
-    assert.equal(await next.ended(), 1);
-    nothingLeft(next);
-  }
+  const next = start(t, { mode: 'error', tmp: run.tmp });
+  assert.equal(await next.ended(), 1);
+  nothingLeft(next);
 });
 
 test('the command stops when the process that started it is killed', { skip }, async (t) => {
@@ -291,6 +301,18 @@ test('the command stops when the process that started it is killed', { skip }, a
   await until(() => run.closed && !alive(pid), 'still running two seconds later', 2000);
   if (WINDOWS) await until(() => fs.readdirSync(run.tmp).length === 0, 'launcher did not remove its copy');
   nothingLeft(run);
+});
+
+test('private copies keep an owner even if a temporary directory cannot be renamed', { skip }, async (t) => {
+  // On Unix the running copy is already unlinked by the time a link appears;
+  // see its original name at spawn, where it still exists on all platforms.
+  const run = start(t, { mode: 'slow', killAtSpawn: true, refuseCopyRename: true });
+  await until(() => run.code !== undefined || run.child.signalCode, 'the command was not killed');
+  await until(() => !alive(run.enginePid()) && run.closed, 'the engine outlived its parent', 2000);
+  assert.match(fs.readFileSync(`${run.pidFile}.copy`, 'utf8'), new RegExp(`^nitm-factory-ui-${run.child.pid}-`));
+  const next = start(t, { mode: 'error', tmp: run.tmp });
+  assert.equal(await next.ended(), 1);
+  nothingLeft(next);
 });
 
 test('a copy left by a killed run is removed by the next, and a live one is kept', { skip }, async (t) => {

@@ -66,7 +66,23 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
   }
   const prepare = () => {
     const { earlierSnapshot, encode } = require('../scripts/earlier-template-history.js');
-    const snapshots = Object.entries(archives).map(([v, archive]) => earlierSnapshot(archive, tags.includes(v) ? v : undefined));
+    // Git-tag fixtures are already extracted locally. Only published archives
+    // need the maintainer's archive reader and historical installer renderers.
+    const snapshots = versions.map((v) => earlierSnapshot(archives[v]));
+    for (const tag of tags) {
+      const files = new Map();
+      for (const type of ['repo', 'monorepo']) {
+        const source = path.join(dir, tag, 'package', 'src');
+        const cli = require('../bin/cli.js');
+        for (const rel of cli.templateFiles(type, source)) {
+          const key = cli.installName(rel).split(path.sep).join('/');
+          if (!files.has(key)) files.set(key, new Set());
+          files.get(key).add(createHash('sha256').update(fs.readFileSync(path.join(source, type, rel))).digest('hex'));
+        }
+      }
+      assert.ok(files.size, tag);
+      snapshots.push([tag, files]);
+    }
     fs.writeFileSync(path.join(pkg, 'bin/earlier-template-history.json.gz'), encode(snapshots, versions));
   };
   return { dir, checkout, prepare };
@@ -589,7 +605,7 @@ test('old Factory jobs notice appears only when jobs exist, including closed job
   assert.doesNotMatch(result.out, /Open or unverified Factory job: factory\/jobs\/001-closed/);
 });
 
-test('undo records executable mode for removed project files', { skip: process.platform === 'win32' }, (t) => {
+test('undo records executable mode for removed project files', { skip: process.platform === 'win32' && 'Windows does not preserve Unix executable mode bits' }, (t) => {
   const f = fixture(t, [], ['3.0.0']), p = f.checkout('project-mode', null, '3.0.0');
   p.manual();
   fs.writeFileSync(p.file('.toolkit-version'), '3.0.0\n');

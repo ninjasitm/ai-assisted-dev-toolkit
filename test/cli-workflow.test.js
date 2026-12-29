@@ -234,7 +234,7 @@ test('switch reports the exact held file immediately and on a fresh preview', (t
   const inject = path.join(f.d, 'hold.js');
   fs.writeFileSync(inject, `const fs=require('fs'), rename=fs.renameSync;
     fs.renameSync=function(from,to){const r=rename.apply(this,arguments);
-      if(from===${JSON.stringify(target)} && to.includes('/removing-')) {
+      if(from===${JSON.stringify(target)} && to.includes(require('node:path').sep+'removing-')) {
         fs.writeFileSync(to,'unreviewed held bytes');fs.writeFileSync(from,'new operator file');
       }return r;
     };`);
@@ -492,7 +492,7 @@ test('global doctor reports state, exclusions, denies, missing locals and unfini
   for (const pattern of [/Mode: global/, /harness scope:/, /Global root:/, /Global version:/,
     /Global skills\/factory: intact/, /skill still available globally: factory/i,
     /skill still available globally: using-superpowers/i, /deny rules:.*factory/i, /pending\.json/,
-    /\.agents\/skills\/logging\/SKILL\.md/, /global content stays after switch-back/i])
+    /\.agents[\\/]skills[\\/]logging[\\/]SKILL\.md/, /global content stays after switch-back/i])
     assert.match(result.stdout, pattern);
   assert.deepEqual(fs.readFileSync(config), before);
 });
@@ -631,7 +631,7 @@ test('global CLI recovers an interrupted project step only after fresh preview',
   for (const dir of [home, project, bin]) fs.mkdirSync(dir);
   openCode(bin);
   const inject = path.join(d, 'inject.js');
-  fs.writeFileSync(inject, `const fs=require('fs'); const original=fs.openSync; fs.openSync=function(p,flags,...args){if(typeof p==='string' && p.startsWith(${JSON.stringify(project + '/')}) && typeof flags==='number' && (flags & (fs.constants.O_WRONLY|fs.constants.O_RDWR))) throw Error('injected project crash'); return original.call(this,p,flags,...args)};`);
+  fs.writeFileSync(inject, `const fs=require('fs'); const original=fs.openSync; fs.openSync=function(p,flags,...args){if(typeof p==='string' && p.startsWith(${JSON.stringify(project + path.sep)}) && typeof flags==='number' && (flags & (fs.constants.O_WRONLY|fs.constants.O_RDWR))) throw Error('injected project crash'); return original.call(this,p,flags,...args)};`);
   const env = globalEnv(home, bin);
   const invoke = (extra, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8' });
   const args = ['install', '--mode', 'global', '--only', 'opencode'];
@@ -785,7 +785,7 @@ test('dry-run install: lists adds, writes nothing, exits 0 on an empty repo', (t
   assert.equal(r.result.planned.overwrite + r.result.planned.conflict, 0);
   assert.equal(r.result.copied, 0);
   assert.match(r.out, /Would add \(\d+\):/);
-  assert.match(r.out, /\.nitm\/BOOTSTRAP\.md: create/);
+  assert.match(r.out, /\.nitm[\\/]BOOTSTRAP\.md: create/);
 });
 
 test('dry-run install: existing files are conflicts (exit 1); --force lists overwrites instead', (t) => {
@@ -1071,7 +1071,7 @@ test('manifest: records owned template paths and hashes; a user-changed file is 
   const expected = {};
   for (const rel of cli.templateFiles('repo')) {
     if (rel === path.join('.opencode', 'opencode.jsonc')) continue;
-    expected[cli.installName(rel)] = sha(path.join(SRC, 'repo', rel));
+    expected[cli.installName(rel).split(path.sep).join('/')] = sha(path.join(SRC, 'repo', rel));
   }
   expected['.nitm/BOOTSTRAP.md'] = sha(path.join(d, '.nitm', 'BOOTSTRAP.md'));
   assert.deepEqual(manifest.files, expected);

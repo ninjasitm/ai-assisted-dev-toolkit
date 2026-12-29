@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -249,7 +250,14 @@ func TestDeleteRacesDelivery(t *testing.T) {
 						return
 					default:
 					}
-					if err := write(); err != nil && !errors.Is(err, errDeleted) && !errors.Is(err, errTaken) {
+					err := write()
+					if errors.Is(err, errPrivateBusy) {
+						// This synthetic load never lets up. Retry once after it stops;
+						// a leaked lock or a different error still fails the test.
+						<-stop
+						err = write()
+					}
+					if err != nil && !errors.Is(err, errDeleted) && !errors.Is(err, errTaken) {
 						t.Errorf("%s: %v", name, err)
 						return
 					}
@@ -265,8 +273,10 @@ func TestDeleteRacesDelivery(t *testing.T) {
 		}
 		if len(out.Done) == 0 {
 			// Kept for a delivery that began: then all of it is.
-			if _, err := r.store().GetJob(fjob); err != nil {
+			if kept, err := r.store().GetJob(fjob); err != nil {
 				t.Fatalf("%+v %v", out, err)
+			} else if !reflect.DeepEqual(readDecisions(j), readDecisions(kept)) {
+				t.Fatalf("the retained job's saved answer changed: %+v", out)
 			}
 			continue
 		}
