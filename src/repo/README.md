@@ -152,7 +152,7 @@ Every acceptance criterion gets every feasible automated check. A process that s
 
 `doctor` reports effective status separately from your saved preferences. No platform is qualified yet. The first target is Linux amd64. The proposed isolated profile has its own home directory, so Git settings and provider logins may be unavailable. Only use it with trusted workspaces and reviewed plugins. Leave existing settings intact if setup reports a conflict.
 
-- Runtime hooks (workflow checks, app answers at once, notices, allowlisted shell environment, local skill counts and context advice at 90% or more) are **off** by default; `hooks on` turns them on for one project (OpenCode only, needs the setup plugin).
+- Runtime hooks (workflow checks, app answers at once, notices, allowlisted shell environment, local skill counts and context advice at 90% or more) are **off** until the guided installer (with the setup plugin) or `hooks on` turns them on for one project (OpenCode only, needs the setup plugin).
 - The toolkit never forces context compaction; native compaction stays in charge.
 - DCP is not registered, recommended or shipped by this template. Remediation only: if your user or global configuration registers it, remove the entry there yourself.
 

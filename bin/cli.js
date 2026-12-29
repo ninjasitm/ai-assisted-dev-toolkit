@@ -3789,13 +3789,18 @@ function usage() {
   console.log(`nitm-ai-assisted-dev-toolkit — scaffold AI agent config into any repo, then hand off to your AI agent.
 
 Usage:
-  npx nitm-ai-assisted-dev-toolkit install [--monorepo|--repo] [--env <claude|codex|copilot|cursor|opencode>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
+  In a terminal, install, patch and upgrade are guided: they show what would change, ask before writing
+  (default no), then offer the optional steps that aren't set up. Run them again for any step you skipped.
+  --apply (-y) applies at once without questions; so does a run without a terminal. Every applied run ends
+  with the prompt to paste into your AI agent.
+
+  npx nitm-ai-assisted-dev-toolkit install [--monorepo|--repo] [--env <claude|codex|copilot|cursor|opencode>] [--force] [--dry-run|--apply] [--exclude <groups>|--only <groups>]
       Scaffold AI config into the current repo (auto-detects repo vs monorepo),
       tailored to your harness, then hand off to your AI agent to run the bootstrap flow.
       If files already exist, install aborts (use --force to overwrite, or \`patch\` to add missing).
       --dry-run lists adds, overwrites, skips and conflicts; writes nothing; exits 1 if there are conflicts.
 
-  npx nitm-ai-assisted-dev-toolkit patch [--monorepo|--repo] [--env <env>] [--exclude <groups>|--only <groups>] [--dry-run] [--skip-path <path>]... [--expect <token>]
+  npx nitm-ai-assisted-dev-toolkit patch [--monorepo|--repo] [--env <env>] [--exclude <groups>|--only <groups>] [--dry-run|--apply] [--skip-path <path>]... [--expect <token>]
       Classify every template file against the project, print the plan, then write it: add
       files that apply, update files you never changed. Files that differ from the template are
       kept and listed for review; files that do not apply (other trackers, Playwright, Prisma,
@@ -3807,7 +3812,7 @@ Usage:
       changing the saved selection. A real patch with skips needs --expect <token>: run the same command with
       --dry-run first, review the plan, then apply with the Review token it prints.
 
-  npx nitm-ai-assisted-dev-toolkit upgrade [version] [--env <env>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
+  npx nitm-ai-assisted-dev-toolkit upgrade [version] [--env <env>] [--force] [--dry-run|--apply] [--exclude <groups>|--only <groups>]
       Upgrade to a pinned version: the given one (\`upgrade 7.0.0\`, \`upgrade nitm-ai-assisted-dev-toolkit@7.0.0\`,
       or \`--version 7.0.0\`; 7.0.0 or later) or the latest published release, resolved and printed before anything runs.
       Like \`patch\`, adds missing files and keeps your existing ones, then re-emits the bootstrap handoff.
@@ -3915,9 +3920,12 @@ Options:
                installed (OpenCode, Claude Code, Codex). project: for this project. global: adds one setup
                skill to all your projects (not the same as --mode global, which installs the workflow
                content globally). none: remove what this project added; a registration for all your
-               projects is reported with the command to remove it. In a terminal you see the preview and
-               are asked once (default no). Otherwise preview with --dry-run, then add --expect <token>.
-               Codex has no project scope. Unset changes nothing.
+               projects is reported with the command to remove it. In a terminal it is part of the preview
+               and the one question. Otherwise preview with --dry-run, then add --expect <token>, or give
+               --apply. Adding the plugin also turns hooks on, unless the project saved them off.
+               Codex has no project scope. Unset changes nothing without a terminal.
+  --apply, -y  install/patch/upgrade: apply at once, no preview and no questions. Not with --dry-run; with
+               --expect the token must still match.
   --only <groups>
                Keep only the listed groups. Untagged shared files are still kept, as with --exclude.
                Same group names as --exclude. Cannot be combined with --exclude.

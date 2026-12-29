@@ -135,9 +135,15 @@ Claude `Read`, `Grep`, `Write`, `Edit`, `Bash(*)`, `agent`; Copilot `read`, `sea
 
 ### Step 6: Setup plugin (npm path only, ask once)
 
+The installer asks these questions in a terminal. When the pasted installer prompt lists something as settled or declined, don't ask about it again in this session. Ask here only what it left open.
+
 Applies when Claude Code, Codex or OpenCode is confirmed, `.nitm/toolkit.json` has no `setupPlugin`, and the `nitm-project-setup` skill did not start this. First run `node "$SOURCE_ROOT/bin/cli.js" doctor` (verified npm source) and read its `Setup plugin:` line; if it shows a registration, skip. Otherwise ask: "Install the NITM setup plugin? 1. All your projects (adds one setup skill to all your projects; this is not `--mode global`)  2. This project only (teammates get it too if committed)  3. No" = `global`, `project`, `none`. Say option 2 adds little once this repo is set up and, only if Codex is confirmed, that it skips Codex (no project scope). Run `node "$SOURCE_ROOT/bin/cli.js" patch --setup-plugin <answer> --dry-run` (npm source) with the install's `--env`; show the preview and apply with `--expect <token>` only after approval. Never edit a tool's config by hand.
 
 **Hooks (OpenCode only, npm path only, after the plugin step):** when OpenCode is confirmed and the setup plugin is registered or was just chosen, and `.nitm/toolkit.json` has no `hooks`, ask once: "Turn on the OpenCode hooks for this project? They check workflow steps, deliver your app answers at once and show notices. 1. Yes 2. No (default)". On yes, run `node "$SOURCE_ROOT/bin/cli.js" hooks on`, on no `hooks off` (records the answer). Never turn them on without that answer, and tell the user to restart OpenCode afterwards.
+
+**Automatic pull requests (npm path only):** when Factory is installed, the Git remote is on GitHub, GitLab or Bitbucket Cloud, the installer prompt doesn't list it and `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr status --root "$PWD"` doesn't report `on`, ask once: "Let Factory push approved jobs and open pull requests by itself? 1. Yes 2. No (default)". On yes, set `MERGE_MODE` to `push-mr` in `factory/README.md` and, after `DEFAULT_BRANCH` is filled, run the same command with `on` instead of `status`; report a refusal and what it still needs. Never merge or push here.
+
+**Retro reports:** when Factory is installed, `RETRO` in `factory/README.md` isn't `on` and the installer prompt doesn't list it, ask once: "Offer a short retrospective after Factory jobs you accept? 1. Yes 2. No (default)". On yes, set `RETRO` to `on` (add the row to the settings table if it is missing).
 
 ### Step 7: Verify and report
 
