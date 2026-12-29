@@ -607,7 +607,7 @@ test('packed package: the server entry resolves through exports and registers on
   const pkg = require('../package.json');
   assert.ok(pkg.files.includes('plugins/nitm-setup/server.js') && pkg.files.includes('plugins/nitm-setup/skills'));
   const installed = path.join(root, 'node_modules', pkg.name);
-  for (const rel of ['package.json', 'bin/runtime-v7', 'bin/strict-json.js', 'plugins/nitm-setup/server.js', 'plugins/nitm-setup/skills']) {
+  for (const rel of ['package.json', 'bin/runtime-v7', 'bin/strict-json.js', 'plugins/nitm-setup/server.js', 'plugins/nitm-setup/lib', 'plugins/nitm-setup/skills']) {
     fs.cpSync(path.join(ROOT, rel), path.join(installed, rel), { recursive: true });
   }
   const from = require('node:module').createRequire(path.join(root, 'x.js'));

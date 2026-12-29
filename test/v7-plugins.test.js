@@ -35,7 +35,7 @@ function files(rel) {
   });
 }
 
-test('plugin ships exactly these files: one skill, no hooks, MCP, other scripts or binaries', async (t) => {
+test('plugin ships exactly these files: one skill and the opt-in hooks, no MCP, other scripts or binaries', async (t) => {
   // server.js is the one allowed script: OpenCode's skill registration, installed by the npm CLI.
   const shipped = ['plugins', '.claude-plugin', '.agents/plugins', '.antigravity-plugin'].flatMap(files)
     .filter((f) => f !== `${PLUGIN}/server.js`).sort();
@@ -44,6 +44,9 @@ test('plugin ships exactly these files: one skill, no hooks, MCP, other scripts 
     '.antigravity-plugin/plugin.json',
     '.claude-plugin/marketplace.json',
     `${PLUGIN}/.claude-plugin/plugin.json`,
+    `${PLUGIN}/lib/recognition.mjs`,
+    `${PLUGIN}/lib/runtime-v7/hooks-config.cjs`,
+    `${PLUGIN}/lib/strict-json.js`,
     `${PLUGIN}/plugin.json`,
     SKILL,
   ]);
@@ -54,6 +57,11 @@ test('plugin ships exactly these files: one skill, no hooks, MCP, other scripts 
   for (const rel of ['plugin.json', 'skills', 'agents', 'rules', 'hooks.json', 'mcp_config.json', 'sidecars', 'themes']) {
     assert.ok(!fs.existsSync(path.join(ROOT, rel)), `root ${rel} would load with the Antigravity adapter`);
   }
+});
+
+// Claude Code copies only the plugin folder, and the CLI must work without it.
+test('the settings reader the plugin carries is the CLI\'s own', () => {
+  for (const name of ['strict-json.js', 'runtime-v7/hooks-config.cjs']) assert.strictEqual(read(`${PLUGIN}/lib/${name}`), read(`bin/${name}`), `copy bin/${name} to ${PLUGIN}/lib/${name}`);
 });
 
 test('manifests carry the same name, version, description and author and no extra components', () => {
