@@ -44,3 +44,31 @@ func TestReplaceOpenFile(t *testing.T) {
 		t.Fatalf("target: %q, %v", data, err)
 	}
 }
+
+func TestDeleteOpenFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "batch")
+	if err := os.WriteFile(p, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	name, err := syscall.UTF16PtrFromString(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	timer := time.AfterFunc(40*time.Millisecond, func() { released <- syscall.CloseHandle(h) })
+	defer timer.Stop()
+	err = Delete(context.Background(), time.Second, func() error { return os.Remove(p) })
+	if closeErr := <-released; closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("still there: %v", err)
+	}
+}
