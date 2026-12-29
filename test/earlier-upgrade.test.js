@@ -29,7 +29,7 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
   }
   for (const tag of tags) {
     const archive = archives[tag] = path.join(dir, `${tag}.tar`);
-    execFileSync('git', ['archive', '--prefix=package/', `--output=${archive}`, `refs/tags/${tag}`, 'src'], { cwd: root });
+    execFileSync('git', ['-c', 'core.autocrlf=false', 'archive', '--prefix=package/', `--output=${archive}`, `refs/tags/${tag}`, 'src'], { cwd: root });
     fs.mkdirSync(path.join(dir, tag));
     execFileSync('tar', ['-xf', archive, '-C', path.join(dir, tag)]);
   }

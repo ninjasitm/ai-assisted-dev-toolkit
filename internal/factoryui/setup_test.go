@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -356,8 +358,8 @@ func TestProcessWithoutHello(t *testing.T) {
 	}
 }
 
-// Sample screens belong to the preview wrapper: the app has no such address and
-// its report offers no exercises. A check without facts claims no date.
+// Sample screens belong to the preview wrapper: the app serves only the real
+// exercise picker and this checkout's runs. A check without facts claims no date.
 func TestSetupServesNoSamples(t *testing.T) {
 	r := newRig(t, false)
 	for _, path := range []string{"/preview/evals-gaps", "/preview/evals-results", "/preview-label.js", "/preview-mode"} {
@@ -371,9 +373,28 @@ func TestSetupServesNoSamples(t *testing.T) {
 	if got := report(t, r.do("POST", "/api/evals/check", "{}", nil)); got.CheckedOn != nil || got.Version != "" || len(got.History) != 1 {
 		t.Fatalf("an earlier check's date on this one: %+v", got)
 	}
-	body := r.do("GET", "/api/evals", "", nil).body
-	var fields map[string]any
-	if json.Unmarshal(body, &fields) != nil || fields["picker"] != nil || len(fields["practice"].([]any)) != 0 {
-		t.Fatalf("%s", body)
+	res := r.do("GET", "/api/evals", "", nil)
+	var got evalsReport
+	if res.status != 200 || json.Unmarshal(res.body, &got) != nil || got.Practice == nil || len(got.Practice) != 0 {
+		t.Fatalf("%d %s", res.status, res.body)
+	}
+	catalog, err := engine.ReadExercises(r.main, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Picker == nil || got.Picker.Tier != 0 || !reflect.DeepEqual(got.Picker.Levels, catalog.Levels) {
+		t.Fatalf("not the product picker: %+v", got.Picker)
+	}
+	status := "linux_only"
+	if runtime.GOOS == "linux" {
+		status = "ready"
+		if !strings.Contains(got.Picker.Unsupported, "this part of the toolkit is missing") {
+			t.Fatalf("missing practice helper not reported: %+v", got.Picker)
+		}
+	} else if got.Picker.Unsupported != "" {
+		t.Fatalf("not a Linux safety check: %+v", got.Picker)
+	}
+	if got.Exercise == nil || got.Exercise.Status != status || got.Exercise.Current != nil {
+		t.Fatalf("unexpected exercise state: %+v", got.Exercise)
 	}
 }

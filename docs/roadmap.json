@@ -161,7 +161,7 @@
     },
     {
       "id": "I-5",
-      "title": "See at a glance where all jobs stand and what's due, on the Jobs page (planned for 7.1)",
+      "title": "See at a glance where all jobs stand, what's due and how long work really takes (planned for 7.1)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -179,6 +179,12 @@
           "dependsOn": [
             "P-1"
           ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Estimated and actual time compared by type and size of job, with the time spent in each stage, and better estimates for new jobs based on similar finished ones",
+          "dependsOn": [],
           "stories": []
         }
       ]

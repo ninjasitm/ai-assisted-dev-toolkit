@@ -114,7 +114,7 @@ function build(dir) {
   for (const tag of tags.filter(oldVersion)) {
     if (versions.includes(tag)) continue;
     const archive = path.join(dir, `${tag}.tar`);
-    execFileSync('git', ['archive', '--prefix=package/', `--output=${archive}`, `refs/tags/${tag}`, 'src'], { cwd: repo });
+    execFileSync('git', ['-c', 'core.autocrlf=false', 'archive', '--prefix=package/', `--output=${archive}`, `refs/tags/${tag}`, 'src'], { cwd: repo });
     snapshots.push(earlierSnapshot(archive, tag));
     fs.unlinkSync(archive);
   }
