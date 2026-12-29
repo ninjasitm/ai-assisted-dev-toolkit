@@ -233,7 +233,7 @@ test('every requested era upgrades exact bytes and keeps one customized file', l
       if (custom) fs.appendFileSync(p.file('AGENTS.md'), '\noperator addition\n');
       const preview = p.current('patch', '--dry-run');
       assert.equal(preview.status, 0, `${version}: ${preview.out}`);
-      assert.match(preview.out, new RegExp(`\\b${Number(custom)} need review`), `${version}: ${preview.out}`);
+      if (custom) assert.match(preview.out, /Kept \(\d+ files?\)/, `${version}: ${preview.out}`);
       const result = p.current('patch', '--expect', preview.token);
       assert.equal(result.status, 0, `${version}: ${result.out}`);
       assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
@@ -265,8 +265,8 @@ test('6.0.0 project upgrade requires review and leaves an untouched project clea
   f.prepare();
   const preview = p.current('patch', '--dry-run');
   assert.equal(preview.status, 0, preview.out);
-  assert.match(preview.out, /0 need review/);
-  assert.match(preview.out, /remove.*ponytail-gain/i);
+  assert.match(preview.out, /Removed \(\d+ items?\)/);
+  assert.match(preview.out, /retired in 7\.0\.0:\n(?: {6}[^\n]+\n)* {6}\/ponytail-gain \(/);
   assert.match(preview.out, /BOOTSTRAP\.md.*refresh/i);
   assert.equal(version(), '6.0.0');
   const result = p.current('patch', '--expect', preview.token);
@@ -374,7 +374,7 @@ test('6.0.0 and 3.0.0 command renames remove released files but keep edited and 
     fs.writeFileSync(p.file(personal), 'not a toolkit command\n');
     const preview = p.current('patch', '--dry-run');
     assert.equal(preview.status, 0, preview.out);
-    assert.match(preview.out, /now \/nitm[:-]plan/);
+    assert.match(preview.out, /\/plan \(you changed it\) stays; the new \/nitm[:-]plan is added next to it/);
     const applied = p.current('patch', '--expect', preview.token);
     assert.equal(applied.status, 0, applied.out);
     for (const key of obsolete) assert.equal(fs.existsSync(p.file(key)), false, `${version}: ${key}`);
@@ -502,7 +502,8 @@ test('real global and combined upgrades preserve old state, custom skills, and o
   const standalone = detached.current('patch', '--dry-run');
   assert.equal(standalone.status, 0, standalone.out);
   assert.doesNotMatch(standalone.out, /held for review|customized; kept|unowned; kept/);
-  assert.match(standalone.out, /Project writes: 0 .*global writes: [1-9]/);
+  assert.match(standalone.out, /Upgrade totals: [1-9]\d* items/);
+  assert.doesNotMatch(standalone.out, /^\s+Project \./m);
   assert.match(detached.current('patch', '--dry-run', '--verbose').out, /Global .*commands\/implement\.md/);
   const globalOnly = detached.current('patch', '--expect', standalone.token);
   assert.equal(globalOnly.status, 0, globalOnly.out);
@@ -540,7 +541,7 @@ test('real global and combined upgrades preserve old state, custom skills, and o
   const preview = p.current('patch', '--dry-run');
   assert.equal(preview.status, 0, preview.out);
   assert.match(preview.out, /001-old\/job\.json/);
-  assert.match(preview.out, /2 need review/);
+  assert.match(preview.out, /Kept \(\d+ files\)/);
   const applied = p.current('patch', '--expect', preview.token);
   assert.equal(applied.status, 0, applied.out);
   assert.match(applied.out, /packaged \.claude\/prompt-snippets\/bootstrap-skill-compression\.md; the list is \.nitm\/UPGRADE-REVIEW\.md/);
@@ -551,7 +552,7 @@ test('real global and combined upgrades preserve old state, custom skills, and o
   const text = fs.readFileSync(note, 'utf8');
   const entry = /"path": "AGENTS\.md",\s+"group": "entry files",\s+"version": "6\.0\.0",\s+"stillShipped": true/;
   assert.match(text, entry);
-  for (const output of [preview.out, applied.out]) assert.match(output, /Project AGENTS\.md: review required/);
+  for (const output of [preview.out, applied.out]) assert.doesNotMatch(output, /Project AGENTS\.md: review required/);
   const report = JSON.parse(text.match(/```json\n([\s\S]+?)\n```/)[1]);
   assert.deepEqual(Object.keys(report), ['files', 'skills']);
   assert.ok(report.files.every((file) => file.group !== 'skills' && !file.path.includes('/skills/')));
@@ -645,7 +646,7 @@ fs.renameSync = (from, to) => {
   assert.notEqual(next.token, first.token);
   const resumed = historic.current('patch', '--expect', next.token);
   assert.equal(resumed.status, 0, resumed.out);
-  assert.match(resumed.out, /Kept for review: AGENTS\.md/);
+  assert.match(resumed.out, /Kept \(\d+ files?\)[\s\S]*AGENTS\.md/);
   assert.equal(fs.readFileSync(job, 'utf8'), '{"status":"review"}');
   assert.equal(fs.readFileSync(handoff, 'utf8'), 'operator-owned handoff\n');
 });
@@ -685,9 +686,140 @@ test('earlier preview is concise and verbose shows the full write list with the 
   assert.equal(full.status, 0, full.out);
   assert.equal(short.token, full.token);
   assert.doesNotMatch(short.out, /```json/);
-  assert.match(short.out, /Project writes:.*(?:add|replace|remove)/i);
-  assert.equal((short.out.match(/Project AGENTS\.md:/g) || []).length, 1);
+  assert.match(short.out, /Upgrade totals:.*updated.*added.*removed.*kept/);
+  assert.equal((short.out.match(/Kept \(\d+ files?\)/g) || []).length, 1);
   assert.ok(short.out.split('\n').length < full.out.split('\n').length, 'verbose must show the complete list');
+});
+
+test('6.0.0 preview and apply distinguish command moves, skill merges and genuine removals', (t) => {
+  const f = fixture(t, [], ['6.0.0']), p = f.checkout('move-summary', null, '6.0.0');
+  p.manual();
+  fs.writeFileSync(p.file('.toolkit-version'), '6.0.0\n');
+  const current = '.cursor/commands/nitm-plan.md';
+  fs.copyFileSync(path.join(root, 'src/repo', current), p.file(current));
+  const snippet = '.claude/rules-snippets/';
+  const edited = fs.readdirSync(p.file(snippet)).filter((name) => name.endsWith('.md') &&
+    fs.existsSync(path.join(root, 'src/repo', snippet, name))).slice(0, 8).map((name) => snippet + name);
+  const customCommand = '.claude/commands/assign-tasks.md';
+  const customSkill = '.agents/skills/project-documentation/SKILL.md';
+  for (const rel of [...edited, customCommand, customSkill]) fs.appendFileSync(p.file(rel), '\nProject wording.\n');
+  f.prepare();
+  const preview = p.current('patch', '--dry-run');
+  const verbose = p.current('patch', '--dry-run', '--verbose');
+  assert.equal(preview.status, 0, preview.out);
+  assert.equal(verbose.status, 0, verbose.out);
+  assert.equal(preview.token, verbose.token);
+  const totals = (out) => out.match(/Upgrade totals: [^\n]+/)?.[0];
+  assert.ok(totals(preview.out), preview.out);
+  assert.equal(totals(preview.out), totals(verbose.out));
+  const refused = p.current('patch', '--expect', '0'.repeat(64));
+  assert.equal(refused.status, 1, refused.out);
+  assert.doesNotMatch(refused.out, /were renamed|Upgrade totals:/);
+  assert.ok(fs.existsSync(p.file('.claude/commands/plan.md')));
+  const applied = p.current('patch', '--expect', preview.token);
+  assert.equal(applied.status, 0, applied.out);
+  assert.equal(totals(applied.out), totals(preview.out));
+  for (const { out } of [preview, applied]) {
+    for (const kind of ['Renamed', 'Merged', 'Updated 6\\.0\\.0 → 7\\.0\\.0', 'Added', 'Removed', 'Kept'])
+      assert.equal((out.match(new RegExp(`${kind} \\(\\d+ `, 'g')) || []).length, 1, out);
+    assert.match(out, /\/plan → \/nitm:plan \(Claude Code, GitHub Copilot, OpenCode\), \/nitm-plan \(Cursor\), \$nitm-plan \(Codex\)/);
+    assert.match(out, /debugger → systematic-debugging/);
+    assert.match(out, /requesting-code-review → code-review/);
+    assert.match(out, /adds \d+ \/nitm: commands to \.opencode\/opencode\.jsonc; your other settings stay/);
+    assert.match(out, /Only files you never changed are removed/);
+    assert.match(out, /Nothing in these files changes now\. Bootstrap/);
+    assert.doesNotMatch(out, /review required \(kept, differs from template\)/);
+    assert.doesNotMatch(out, /Project \.claude\/commands\/plan\.md\b/);
+    assert.doesNotMatch(out, /Project .*\/(?:debugger|requesting-code-review)\//);
+    assert.doesNotMatch(out, /^\s+Project /m);
+    assert.match(out, /this project doesn't use Playwright:\n\s+\/playwright-test \(Claude Code, Cursor, GitHub Copilot, OpenCode\)/);
+    assert.equal(out.split("/playwright-test (").length - 1, 1, out);
+    assert.match(out, /Factory no longer needs a copy:\n\s+\.agents\/skills\/factory\/bundled\//);
+    assert.match(out.match(/Factory no longer needs a copy:\n((?: {6}[^\n]+\n)+)/)?.[1] || '',
+      /factory\/bundled\/rules-snippets\/ui-accessibility\.md/);
+    assert.doesNotMatch(out, /no stack manifest found/);
+    assert.match(out, /example or background file, no longer shipped:\n\s+\.agents\/skills\/systematic-debugging\//);
+    assert.match(out, /retired in 7\.0\.0:[\s\S]*\.claude\/prompt-snippets\/ponytail-help\.md/);
+    assert.match(out, /no longer shipped:\n\s+\S/);
+    assert.match(out, /\/assign-tasks \(you changed it\) stays; the new \/nitm:assign-tasks is added next to it/);
+    assert.doesNotMatch(out, /\/playwright-test →/);
+    const counts = Object.fromEntries([...totals(out).matchAll(/(\d+) (renamed|merged|updated|added|removed|kept)/g)]
+      .map(([, n, kind]) => [kind, Number(n)]));
+    assert.equal(Object.values(counts).reduce((sum, n) => sum + n, 0), Number(totals(out).match(/: (\d+) items/)[1]));
+    assert.equal(counts.kept, edited.length + 2, out);
+    for (const rel of edited) assert.ok(!out.includes(rel), rel);
+  }
+  assert.match(verbose.out, /\.claude\/commands\/plan\.md → \.claude\/commands\/nitm\/plan\.md/);
+  assert.match(verbose.out, /\.claude\/commands\/playwright-test\.md/);
+  assert.ok(verbose.out.includes(customSkill));
+  for (const rel of edited) assert.ok(verbose.out.includes(rel), rel);
+  assert.match(preview.out, /will be renamed/);
+  assert.match(applied.out, /were renamed/);
+  assert.ok(fs.existsSync(p.file(current)));
+  assert.match(fs.readFileSync(p.file(customCommand), 'utf8'), /Project wording/);
+  assert.match(fs.readFileSync(p.file(customSkill), 'utf8'), /Project wording/);
+  assert.equal(fs.existsSync(p.file('.claude/commands/nitm/playwright-test.md')), false);
+});
+
+test('an existing upgrade review and a retired command destination are not presented as new writes', (t) => {
+  const f = fixture(t, [], ['6.0.0']), p = f.checkout('retired-destination', null, '6.0.0');
+  p.manual();
+  fs.writeFileSync(p.file('.toolkit-version'), '6.0.0\n');
+  const old = '.claude/commands/plan.md';
+  const next = '.claude/commands/nitm/plan.md';
+  fs.appendFileSync(p.file(old), '\nOperator wording.\n');
+  fs.mkdirSync(p.file('.nitm'), { recursive: true });
+  fs.writeFileSync(p.file('.nitm/retired.json'), JSON.stringify({ retired: [{ path: next, reason: 'Operator choice', date: '2026-12-01' }] }));
+  const receipt = p.file('.nitm/UPGRADE-REVIEW.md');
+  fs.writeFileSync(receipt, 'Existing operator review.\n');
+  f.prepare();
+  const preview = p.current('patch', '--env', 'claude', '--dry-run');
+  assert.equal(preview.status, 0, preview.out);
+  const verbose = p.current('patch', '--env', 'claude', '--dry-run', '--verbose');
+  assert.equal(verbose.status, 0, verbose.out);
+  assert.equal(verbose.token, preview.token);
+  assert.match(verbose.out, /\.claude\/commands\/plan\.md\n/);
+  const applied = p.current('patch', '--env', 'claude', '--expect', preview.token);
+  assert.equal(applied.status, 0, applied.out);
+  for (const { out } of [preview, verbose, applied]) {
+    assert.match(out, /Kept \(\d+ files?\)[^\n]*Bootstrap can review the files listed here; the existing \.nitm\/UPGRADE-REVIEW\.md stays unchanged\./);
+    assert.doesNotMatch(out, /now \/nitm:plan|the new \/nitm:plan is added|\/plan →/);
+  }
+  assert.equal(fs.existsSync(p.file(next)), false);
+  assert.equal(fs.readFileSync(receipt, 'utf8'), 'Existing operator review.\n');
+});
+
+test('an earlier upgrade leaves a roadmap conflict to bootstrap without failing the patch', async (t) => {
+  const f = fixture(t, [], ['6.0.0']), p = f.checkout('roadmap-conflict', null, '6.0.0');
+  p.manual();
+  fs.writeFileSync(p.file('.toolkit-version'), '6.0.0\n');
+  const roadmap = p.file('docs/roadmap.md');
+  const markdown = '# Handwritten roadmap\n';
+  fs.writeFileSync(roadmap, markdown);
+  f.prepare();
+  const hook = path.join(f.dir, 'roadmap.cjs');
+  fs.writeFileSync(hook, `
+    const engine = require(${JSON.stringify(path.join(f.dir, 'v7/bin/engine.js'))});
+    engine.resolveEngine = () => ({status:'verified', target:'test', sha256:'test', sourceRevision:'test'});
+    engine.installedPlan = () => null;
+    engine.runEngine = () => ({status:3, stdout:'{"status":"conflict","wrote":[]}'});
+  `);
+  const run = (...args) => p.interrupted({ NODE_OPTIONS: `--require=${hook}` }, 'patch', '--env', 'codex', ...args);
+  const preview = run('--dry-run');
+  await t.test('preview is successful and gives the apply command', () => {
+    assert.equal(preview.status, 0, preview.out);
+    assert.match(preview.out, /patch --expect <token>.*Bootstrap resolves the roadmap/i);
+    assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8'), '6.0.0\n');
+  });
+  await t.test('apply is successful and gives the harness bootstrap command', () => {
+    assert.ok(preview.token, preview.out);
+    assert.equal(run('--expect', '0'.repeat(64)).status, 1);
+    const result = run('--expect', preview.token);
+    assert.equal(result.status, 0, result.out);
+    assert.match(result.out, /Upgrade applied.*roadmap decision.*\$nitm-bootstrap/);
+    assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
+    assert.equal(fs.readFileSync(roadmap, 'utf8'), markdown);
+  });
 });
 
 test('an earlier upgrade reports relevant destinations, groups kept skills and leaves an exact undo receipt', (t) => {
@@ -706,7 +838,7 @@ test('an earlier upgrade reports relevant destinations, groups kept skills and l
   f.prepare();
   const preview = p.current('patch', '--dry-run');
   assert.equal(preview.status, 0, preview.out);
-  assert.match(preview.out, /playwright-test\.md[^\n]*not installed[^\n]*no Playwright setup/i);
+  assert.match(preview.out, /playwright-test\.md[^\n]*not installed[^\n]*this project doesn't use Playwright/i);
   assert.doesNotMatch(preview.out, /now \/nitm:playwright-test/);
   assert.match(preview.out, /Kept user-owned skill: .*local-skill\/SKILL\.md.*1 companion file/);
   assert.ok(!preview.out.includes(companion), preview.out);
@@ -715,10 +847,13 @@ test('an earlier upgrade reports relevant destinations, groups kept skills and l
   assert.ok(full.out.includes(companion), full.out);
   const applied = p.current('patch', '--expect', preview.token);
   assert.equal(applied.status, 0, applied.out);
+  assert.match(applied.out, /Upgrade applied.*\/nitm:bootstrap/);
+  assert.doesNotMatch(applied.out, /roadmap decision/);
   const backup = applied.out.match(/Restorable backup: (.+)/)?.[1];
   assert.ok(backup, applied.out);
   const report = fs.readFileSync(p.file('.nitm/UPGRADE-REVIEW.md'), 'utf8');
-  assert.ok(report.includes(backup), report);
+  assert.ok(!report.includes(p.home), report);
+  assert.ok(report.includes(`~/${path.relative(p.home, backup).split(path.sep).join('/')}`), report);
   assert.ok(report.includes(companion), report);
   assert.match(report, /carry the user's changes[\s\S]*only with the user's approval/i);
   assert.match(report, /"newPath": "\.claude\/commands\/nitm\/playwright-test\.md"/);
@@ -747,9 +882,8 @@ test('obsolete customized files are counted as kept separately from reviews', (t
   f.prepare();
   const result = p.current('patch', '--dry-run');
   assert.equal(result.status, 0, result.out);
-  assert.match(result.out, /\b0 need review/);
-  assert.match(result.out, /\b1 obsolete or excluded.*kept/i);
-  assert.match(result.out, /Keep obsolete or excluded file: \.claude\/agents\/admin-portal\.md/);
+  assert.match(result.out, /Kept \(1 file\)[\s\S]*\.claude\/agents\/admin-portal\.md/);
+  assert.doesNotMatch(result.out, /Project \.claude\/agents\/admin-portal\.md/);
 });
 
 test('unrecognized earlier bootstrap is named, backed up, and kept', (t) => {

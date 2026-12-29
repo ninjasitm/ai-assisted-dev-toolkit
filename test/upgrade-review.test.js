@@ -77,7 +77,8 @@ const under = (text, file) => (text.split(`\n${file}:\n`)[1] || '').split(/\n(?!
 const merged = (name) => ({ old: rule(name), new: rule(name, { 7: `Release ${name} line.` }), mine: rule(name, { 0: `My ${name} line.` }) });
 
 
-test('the text catalogue holds old template texts once each, without skills', () => {
+test('the text catalogue holds old template texts once each, without skills', {
+  skip: process.platform === 'win32' && 'the release script runs on Linux and needs python3' }, () => {
   const { earlierSnapshot, encodeText } = require('../scripts/earlier-template-history.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-texts-'));
   const files = { 'repo/AGENTS.md': 'Same text\n', 'monorepo/AGENTS.md': 'Same text\n', 'repo/_gitignore': 'out/\n',
@@ -193,7 +194,8 @@ test('files that cannot be merged safely are left by hand, with the reason', (t)
     'docs/hard.md': merged('h'),
     'docs/old.md': { ...merged('v'), version: '1.2.3' },
     'docs\\win.md': { new: 'x\n' },
-    'C:\\g\\x.md': { new: 'x\n' },
+    // Windows can't hold a template file of this name, so there it can only be listed.
+    'C:\\g\\x.md': process.platform === 'win32' ? {} : { new: 'x\n' },
     '../out.md': { new: 'x\n' },
     [g]: {},
   });
@@ -259,7 +261,11 @@ test('apply writes, backs up, keeps the mode and clears the entries', (t) => {
   for (const key of ['CLAUDE.md', 'docs/gone.md', 'docs/held.md', 'docs/kept.md']) assert.equal(read(f.file(key)), before[key], key);
   assert.deepEqual(f.listed(), ['docs/gone.md', 'docs/held.md']);
   assert.match(read(f.file(RECORD)), /Backup directory: x/);
-  const [backup] = fs.readdirSync(f.file('.nitm/backups'));
+  assert.equal(read(f.file('.nitm/backups/.gitignore')), '*\n');
+  execFileSync('git', ['init', '-q', f.project]);
+  execFileSync('git', ['-C', f.project, 'add', '-A']);
+  assert.doesNotMatch(execFileSync('git', ['-C', f.project, 'ls-files'], { encoding: 'utf8' }), /\.nitm\/backups/);
+  const [backup] = fs.readdirSync(f.file('.nitm/backups')).filter((name) => name !== '.gitignore');
   assert.match(backup, /^upgrade-review-/);
   assert.equal(read(f.file(`.nitm/backups/${backup}/AGENTS.md`)), before['AGENTS.md']);
   assert.equal(f.run(['--expect', token, '--skip-path', 'docs/held.md', '--keep', 'docs/kept.md']).status, 0);
@@ -381,7 +387,7 @@ test('the private folder goes after a complete apply and stays after an incomple
   assert.ok(fs.existsSync(path.join(state, 'drafts/CLAUDE.md')));
   assert.equal(f.run(['--expect', f.run().token]).status, 0);
   assert.equal(fs.existsSync(state), false);
-  assert.equal(fs.readdirSync(f.file('.nitm/backups')).length, 2);
+  assert.equal(fs.readdirSync(f.file('.nitm/backups')).filter((name) => name !== '.gitignore').length, 2);
   const again = f.run(['--expect', token]);
   assert.equal(again.status, 0, again.out);
   assert.match(again.out, /nothing to apply/i);
@@ -558,7 +564,7 @@ test('the list goes once nothing is left on it, with a copy in the backups; kept
   const record = read(f.file(RECORD));
   assert.equal(f.run(['--expect', token, '--keep', 'docs/gone.md']).status, 0);
   assert.equal(fs.existsSync(f.file(RECORD)), false);
-  const [backup] = fs.readdirSync(f.file('.nitm/backups'));
+  const [backup] = fs.readdirSync(f.file('.nitm/backups')).filter((name) => name !== '.gitignore');
   assert.equal(read(f.file(`.nitm/backups/${backup}/.nitm/UPGRADE-REVIEW.md`)), record);
 });
 

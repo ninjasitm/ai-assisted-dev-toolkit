@@ -69,7 +69,6 @@ const NITM_DIR = '.nitm';
 const HANDOFF_FILE = path.join(NITM_DIR, 'BOOTSTRAP.md');
 const CONFIG_FILE = path.join(NITM_DIR, 'toolkit.json');
 const MANIFEST_FILE = path.join(NITM_DIR, 'manifest.json');
-const BACKUP_DIR = path.join(NITM_DIR, 'backups');
 
 // Groups for --exclude / --only. Explicit closed lists: nothing is detected from the stack.
 const HARNESS_GROUPS = Object.keys(ENV_DIRS);
@@ -740,9 +739,9 @@ function handoffContent(type, env) {
 // COPYFILE_EXCL fails on a taken name and we retry with a numeric suffix.
 function backupHandoff(cwd) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  fs.mkdirSync(path.join(cwd, BACKUP_DIR), { recursive: true });
+  const dir = require('./project-path.js').ignoredBackupDir(cwd);
   for (let n = 0; ; n++) {
-    const rel = path.join(BACKUP_DIR, `BOOTSTRAP.${stamp}${n ? `-${n}` : ''}.md`);
+    const rel = path.join(dir, `BOOTSTRAP.${stamp}${n ? `-${n}` : ''}.md`);
     try {
       fs.copyFileSync(path.join(cwd, HANDOFF_FILE), path.join(cwd, rel), fs.constants.COPYFILE_EXCL);
       return rel;
@@ -990,8 +989,8 @@ function printHandoff(env, state) {
 }
 
 // Patch never backs up or replaces the handoff: it reports what it decided and why.
-function printPatchHandoff(env, h) {
-  printHandoffSteps(env);
+function printPatchHandoff(flags, h) {
+  if (flags.expect === undefined) printHandoffSteps(flags.env);
   if (h.decision === 'create') info(`${HANDOFF_KEY} created.`);
   if (h.decision === 'refresh') info(`${HANDOFF_KEY} refreshed to this release (it was toolkit-owned and unchanged).`);
   if (h.decision === 'unchanged') info(`${HANDOFF_KEY} already up to date (not rewritten).`);
@@ -1144,6 +1143,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
   if (!planned) return null;
   const write = (key, content, reviewed) => applyPatchReview(cwd, { writes: [{ path: key, kind: 'config', content, mode: null, reviewed }], guards: [] });
   let results = [];
+  let changed = planned.needsReview;
   try {
     results = setupPlugin.apply({ cwd, spec: planned.spec, pathState, write, wrote, globalWrote }, planned);
     for (const r of results) (r.ok ? info : err)(`Setup plugin, ${r.name}: ${r.message}`);
@@ -1153,7 +1153,10 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     if (fields) {
       if (st.kind === 'file' && st.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked`);
       const content = Buffer.from(JSON.stringify({ ...(saved || { exclude: [], only: [] }), ...fields }, null, 2) + '\n');
-      if (st.kind !== 'file' || !st.buf.equals(content)) write(CONFIG_KEY, content, st);
+      if (st.kind !== 'file' || !st.buf.equals(content)) {
+        write(CONFIG_KEY, content, st);
+        changed = true;
+      }
     }
     if (results.some((r) => !r.ok)) {
       warn('Project setup is complete; setup plugin registration is not (see above).');
@@ -1163,12 +1166,13 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     err(`Project setup is complete; the setup plugin step failed: ${ex.message}`);
     process.exitCode = 1;
   }
-  return results;
+  return { results, changed };
 }
 
 // ---- Engine and roadmap setup (see v7-setup.js) ----
 
 const ROADMAP_KEYS = ['docs/roadmap.json', 'docs/roadmap.md'];
+const roadmapConflict = (roadmap) => roadmap?.code === 3 && roadmap.roadmap === 'conflict';
 
 // Runs before any write. Throws on a tampered engine bundle.
 function enginePreflight(cwd, flags) {
@@ -1210,7 +1214,7 @@ function finishSetup(cwd, engineState, dryRun, installing = false) {
     info(`Roadmap (${roadmap.roadmap}): ${did}.`);
   } else {
     warn(`Roadmap needs resolution (${roadmap.roadmap || roadmap.reason}, exit ${roadmap.code}): nothing was overwritten. ${roadmap.actions.join('; ')}`);
-    process.exitCode = 1;
+    if (installing || !roadmapConflict(roadmap)) process.exitCode = 1;
   }
   if (installing) info(setup.statisticsStep(cwd, engineState.engine, { write: !dryRun }));
   const dcp = printDcp(setup.detectInheritedDcp(cwd));
@@ -1223,10 +1227,21 @@ function printDcp(dcp) {
   return dcp;
 }
 
-function previewRoadmapExit(done, conflicts = 0) {
-  if (!conflicts && done?.roadmap.roadmap === 'conflict') {
-    warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
+function printPatchOutcome(done, flags, wrote = false) {
+  if (process.exitCode) return;
+  const conflict = roadmapConflict(done?.roadmap);
+  if (flags.dryRun) {
+    if (conflict) info('The upgrade can be applied despite the roadmap conflict: run patch --expect <token> with the same source and flags (without --dry-run). Bootstrap resolves the roadmap.');
+    return;
   }
+  if (!wrote && !done.roadmap.wrote.length) {
+    info('Nothing to do: no upgrade changes were needed.');
+    return;
+  }
+  if (!conflict && flags.expect === undefined) return;
+  const command = ENV_INFO[flags.env]?.command || '/nitm:bootstrap (Cursor: /nitm-bootstrap; Codex: $nitm-bootstrap)';
+  ok(conflict ? `Upgrade applied. The roadmap decision is still pending. Run ${command} to resolve it.`
+    : `Upgrade applied. Run ${command} to finish setup.`);
 }
 
 // Doctor's read-only view: engine status and roadmap validation (no writes).
@@ -1267,9 +1282,12 @@ function doctorEngine(cwd, flags = {}) {
           !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
           !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) throw new Error('unsupported result');
       info(`Setup checks: ${value.setup.status}.`);
-      // Doctor printed these above, file by file.
-      const said = ['files.placeholders', 'files.undecided', 'files.wrappers'];
-      for (const item of value.setup.gaps.filter((gap) => !said.includes(gap.id))) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
+      for (const item of value.setup.gaps) {
+        warn(`  ${item.level === 'blocker' ? 'Must fix' : 'Suggestion'}: ${safe(item.title)}`);
+        info(`    ${item.id === 'files.placeholders'
+          ? 'Find each unfilled placeholder’s value in project files or ask for it (listed above).'
+          : safe(item.prompt)}`);
+      }
       for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
       report.setup = value;
     } catch (_) {
@@ -1388,7 +1406,7 @@ function cmdInstall(cwd, flags) {
     if (plugin) setupPlugin.describe(plugin, info);
     if (!cf.length) info(`Review token: ${token}`);
     if (cf.length) process.exitCode = 1;
-    previewRoadmapExit(done, cf.length);
+    if (!cf.length && roadmapConflict(done.roadmap)) warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
     return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done };
   }
   // A stale token is reported before anything the change behind it causes.
@@ -1444,7 +1462,7 @@ function cmdInstall(cwd, flags) {
   const wrote = new Map(plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action))
     .map((e) => [toKey(e.rel), e.write ? sha256(e.write) : e.hash]));
   const registered = applySetupPlugin(cwd, plugin, wrote);
-  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered };
+  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered?.results ?? null };
 }
 
 // ---- Install review ----
@@ -1999,7 +2017,7 @@ function cmdPatch(cwd, flags) {
         : 'Apply with the same command. Add --expect <token> to bind the apply to this exact plan.');
     }
     const done = blocked ? null : finishSetup(cwd, engineState, true);
-    previewRoadmapExit(done);
+    printPatchOutcome(done, flags);
     return { setup: done, copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
   }
   if (blocked) {
@@ -2031,10 +2049,12 @@ function cmdPatch(cwd, flags) {
   ok(`Patched: ${copied} file(s) written, ${counts.skip} already current, ${counts.review} kept for review, ${counts.skipped} left out by --skip-path.`);
   printWrappers(wrappers);
   printStale(stale);
-  printPatchHandoff(flags.env, review.handoff);
+  printPatchHandoff(flags, review.handoff);
   const done = finishSetup(cwd, engineState, false);
   const registered = applySetupPlugin(cwd, plugin, new Map(review.writes.map((w) => [w.path, w.sha256])));
-  return { setup: done, plugin: registered, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
+  printPatchOutcome(done, flags, review.writes.length || registered?.changed ||
+    (engineState.installation && engineState.installation.action !== 'reuse'));
+  return { setup: done, plugin: registered?.results ?? null, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
 
 function scanPlaceholders(cwd, relFiles, reader, unchecked = []) {
@@ -2616,8 +2636,9 @@ function recoverProjectCommands(cwd, flags, command) {
   }
   const applied = global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
   printRestore(applied);
-  finishSetup(root, enginePreflight(root, flags), false, command === 'install');
+  const done = finishSetup(root, enginePreflight(root, flags), false, command === 'install');
   if (flags.setupPlugin) info('If setup plugin registration was interrupted, run the setup-plugin preview again.');
+  if (command === 'patch') printPatchOutcome(done, flags, applied.project?.writes.some((w) => !w.backupOnly));
   return applied;
 }
 
@@ -2652,18 +2673,21 @@ function globalProjectFilter(selection, units) {
   };
 }
 
-function renamedCommand(key, layout, configKey = openCodeCommands.TEMPLATE_CONFIG) {
-  for (const [pattern, prefix, destination] of [
-    [/^(?:\.opencode\/)?commands\/([a-z0-9-]+)\.md$/, '/nitm:', () => configKey],
-    [/^\.claude\/commands\/([a-z0-9-]+)\.md$/, '/nitm:', (name) => `.claude/commands/nitm/${name}.md`],
-    [/^\.cursor\/commands\/([a-z0-9-]+)\.md$/, '/nitm-', (name) => `.cursor/commands/nitm-${name}.md`],
-    [/^\.github\/prompts\/([a-z0-9-]+)\.prompt\.md$/, '/nitm:', (name) => `.github/prompts/nitm-${name}.prompt.md`],
+function oldCommand(key, configKey = openCodeCommands.TEMPLATE_CONFIG) {
+  for (const [pattern, tool, prefix, destination] of [
+    [/^(?:\.opencode\/)?commands\/([a-z0-9-]+)\.md$/, 'OpenCode', '/nitm:', () => configKey],
+    [/^\.claude\/commands\/([a-z0-9-]+)\.md$/, 'Claude Code', '/nitm:', (name) => `.claude/commands/nitm/${name}.md`],
+    [/^\.cursor\/commands\/([a-z0-9-]+)\.md$/, 'Cursor', '/nitm-', (name) => `.cursor/commands/nitm-${name}.md`],
+    [/^\.github\/prompts\/([a-z0-9-]+)\.prompt\.md$/, 'GitHub Copilot', '/nitm:', (name) => `.github/prompts/nitm-${name}.prompt.md`],
   ]) {
     const name = pattern.exec(key)?.[1];
-    if (!name || !Object.hasOwn(openCodeCommands.entries('project', layout), `nitm:${name}`)) continue;
-    const newPath = destination(name);
-    return { newName: `${prefix}${name}`, newPath, ...(newPath === configKey ? { newEntry: `nitm:${name}` } : {}) };
+    if (name) return { name, tool, newName: `${prefix}${name}`, newPath: destination(name) };
   }
+}
+function renamedCommand(key, layout, configKey = openCodeCommands.TEMPLATE_CONFIG) {
+  const old = oldCommand(key, configKey);
+  if (old && Object.hasOwn(openCodeCommands.entries('project', layout), `nitm:${old.name}`))
+    return { newName: old.newName, newPath: old.newPath, ...(old.newPath === configKey ? { newEntry: `nitm:${old.name}` } : {}) };
 }
 
 function cmdGlobalProject(cwd, flags, command, migration = null) {
@@ -2742,17 +2766,26 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
   const named = new Set();
   const namedInfo = (key, text) => { if (!named.has(key)) { named.add(key); info(terminalData(text)); } };
-  const replacementNote = (file) => file.newNotInstalled ? ` (new command ${file.newName} not installed: ${file.newNotInstalled})`
-    : file.newName ? ` (now ${file.newName})` : '';
-  const showReview = (report) => {
-    const data = JSON.parse(report.split('\n```json\n')[1].split('\n```')[0]);
-    for (const file of data.files) namedInfo(file.path, `Kept for review: ${file.path}${replacementNote(file)}`);
-    for (const skill of data.skills) {
-      const companions = (skill.files || []).filter((file) => file.path !== skill.path);
-      namedInfo(skill.path, `Kept ${skill.kind} skill: ${skill.path} (${skill.bytes} bytes; ${companions.length} companion file(s)).`);
-      if (flags.verbose) for (const file of companions) namedInfo(file.path, `Kept for review: ${file.path}`);
-    }
-    return data;
+  const plainRelevance = (reason = '') => {
+    const notes = {
+      'no Playwright setup detected': "this project doesn't use Playwright",
+      'no Prisma setup detected': "this project doesn't use Prisma",
+      'no UI framework detected': 'no supported UI framework was found in this project',
+      'no stack manifest found': "the toolkit couldn't tell whether this project has a UI",
+      'a stack manifest could not be read': "the toolkit couldn't read this project's dependency files",
+      'empty MCP template, no servers configured': "this file doesn't configure any MCP servers",
+      'project tracker is none': "this project doesn't use an issue tracker",
+    };
+    const tracker = /^project tracker is (.+)$/.exec(reason);
+    if (Object.hasOwn(notes, reason)) return notes[reason];
+    if (tracker) return `this project uses ${tracker[1]} as its issue tracker`;
+    if (reason.startsWith('tracker not detected;')) return "the toolkit couldn't identify this project's issue tracker";
+    return '';
+  };
+  const reviewData = (plan) => {
+    const receipt = plan.project?.writes.find((w) => w.path === earlierUpgrade.upgradeHandoff && !w.backupOnly);
+    const report = receipt ? Buffer.from(receipt.bytes, 'base64').toString('utf8') : plan.project?.review?.printed;
+    return report ? JSON.parse(report.split('\n```json\n')[1].split('\n```')[0]) : { files: [], skills: [] };
   };
   const showManaged = (text) => {
     const items = JSON.parse(text.slice(text.indexOf('\n') + 1));
@@ -2768,17 +2801,15 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
         JSON.stringify(current.roadmap) !== JSON.stringify(context.roadmap))
       throw new Error('Engine or roadmap changed after review; setup stopped. Preview again.');
     const done = finishSetup(cwd, engineState, false, command === 'install');
-    applySetupPlugin(cwd, plugin, new Map((applied.project?.writes || []).filter((w) => w.after).map((w) => [w.path, w.after])),
+    const registered = applySetupPlugin(cwd, plugin, new Map((applied.project?.writes || []).filter((w) => w.after).map((w) => [w.path, w.after])),
       new Map(applied.writes.filter((w) => w.commands && w.after).map((w) => [path.join(applied.root, w.path), w.after])));
-    const receipt = applied.project?.writes.find((w) => w.path === earlierUpgrade.upgradeHandoff);
-    const report = receipt ? Buffer.from(receipt.bytes, 'base64').toString('utf8') : applied.project?.review?.printed;
-    if (migration && applied.project?.review?.managed) showManaged(applied.project.review.managed);
-    if (migration && report) {
-      if (showReview(report).skills.length) {
-        const list = receipt ? earlierUpgrade.upgradeHandoff : 'the list printed above';
-        info(`Your agent can offer shorter versions for review: read and follow the packaged .claude/prompt-snippets/bootstrap-skill-compression.md; the list is ${list}.`);
-      }
+    if (migration && reviewData(applied).skills.length) {
+      const list = applied.project?.review?.printed ? 'the list printed above' : earlierUpgrade.upgradeHandoff;
+      info(`Your agent can offer shorter versions for review: read and follow the packaged .claude/prompt-snippets/bootstrap-skill-compression.md; the list is ${list}.`);
     }
+    if (command === 'patch') printPatchOutcome(done, flags,
+      applied.project?.writes.some((w) => !w.backupOnly) || applied.writes.length || registered?.changed ||
+      (engineApplied && engineState.installation && engineState.installation.action !== 'reuse'));
     return done;
   };
   if (plugin) setupPlugin.describe(plugin, info);
@@ -2790,7 +2821,196 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     confirmShown();
     return preview.token;
   };
-  const describeTransaction = (plan) => {
+  let writes, commandEdit, projectFacts;
+  const describeMigration = (plan, previewing) => {
+    const renames = new Map(), merges = new Map(), updated = [], added = [], removed = [], removedCommands = new Map();
+    const targets = { debugger: 'systematic-debugging', 'requesting-code-review': 'code-review' };
+    const line = (text) => console.log(`    ${terminalData(text)}`);
+    const label = (scope, key) => scope === 'Project' && !plan.writes.length ? key : `${scope} ${key}`;
+    const finalBytes = (root, key, change) => {
+      if (change) return change.after === null ? null : Buffer.from(change.bytes, 'base64');
+      try { return pathState(root, key).buf || null; } catch (_) { return null; }
+    };
+    const commandEntries = (buf) => {
+      try { return openCodeCommands.values(buf?.toString('utf8') || '{}'); } catch (_) { return {}; }
+    };
+    const hasEntry = (entries, name) => /^\{/.test(entries[name] || '');
+    let facts = projectFacts;
+    if (!facts) try { facts = relevance.detectProject(cwd, relevance.readRetired(cwd)); } catch (_) { /* No relevance evidence. */ }
+    const heading = (kind, items, noun, note = '') => {
+      if (items) info(`${kind} (${items} ${noun}${items === 1 ? '' : 's'})${note ? ` — ${note}` : ':'}`);
+    };
+    const list = (items) => {
+      if (flags.verbose || items.length <= 6) {
+        for (const item of items) line(label(item.scope, item.path));
+      } else {
+        const folders = new Map();
+        for (const { scope, path: key } of items) {
+          const parts = key.split('/');
+          const folder = parts.length === 1 ? '(root)' : parts.slice(0, parts[0].startsWith('.') ? Math.min(2, parts.length - 1) : 1).join('/');
+          const name = label(scope, folder);
+          folders.set(name, (folders.get(name) || 0) + 1);
+        }
+        for (const [folder, count] of folders) line(`${folder}: ${count}`);
+      }
+    };
+    const fileGroup = (kind, items, note) => {
+      heading(kind, items.length, 'file', note);
+      list(items);
+      for (const { scope, path, commands } of items) if (commands) {
+        const counts = { adds: 0, updates: 0, removes: 0 };
+        for (const change of Object.values(commands)) counts[change.before === null ? 'adds' : change.after === null ? 'removes' : 'updates']++;
+        const changes = Object.entries(counts).filter(([, n]) => n).map(([action, n]) => `${action} ${n}`);
+        if (changes.length) line(label(scope, `OpenCode config ${changes.join(', ')} /nitm: commands ${counts.adds === 0 ? 'in' : 'to'} ${path}; your other settings stay.`));
+      }
+    };
+    for (const [scope, root, writes, config] of [
+      ['Project', cwd, plan.project?.writes || [], commandEdit?.key],
+      ['Global', plan.root, plan.writes, plan.config?.key],
+    ]) {
+      const entries = writes.filter((w) => !w.backupOnly);
+      if (!entries.length) continue;
+      const changes = new Map(entries.map((w) => [w.path, w]));
+      const final = (key) => finalBytes(root, key, changes.get(key));
+      const configs = scope === 'Project' ? openCodeCommands.PROJECT_CONFIGS : openCodeCommands.GLOBAL_CONFIGS;
+      const configKey = config || entries.find((w) => w.commands)?.path || configs.find((key) => final(key)) || configs[0];
+      const commands = commandEntries(final(configKey));
+      const absorbed = new Set();
+      for (const { path: key } of entries.filter((w) => w.after === null)) {
+        const old = oldCommand(key, configKey);
+        const replacement = renamedCommand(key, type, configKey);
+        const name = replacement?.newName.slice(6);
+        const destination = replacement?.newEntry ? hasEntry(commands, replacement.newEntry) &&
+          (scope === 'Project' || final(`nitm/commands/${name}.md`)) : replacement && final(replacement.newPath);
+        if (destination) {
+          const row = renames.get(name) || { forms: new Map(), files: [] };
+          renames.set(name, row);
+          if (!row.forms.has(replacement.newName)) row.forms.set(replacement.newName, new Set());
+          row.forms.get(replacement.newName).add(old.tool);
+          if (scope === 'Project' && final(`.codex/skills/nitm-${name}/SKILL.md`))
+            row.forms.set(`$nitm-${name}`, new Set(['Codex']));
+          row.files.push(label(scope, `${key} → ${replacement.newPath}${replacement.newEntry ? ` (${replacement.newEntry})` : ''}`));
+          if (!replacement.newEntry) absorbed.add(replacement.newPath);
+          continue;
+        }
+        const skill = /^((?:\.agents\/)?skills\/)(debugger|requesting-code-review)\//.exec(key);
+        const target = skill && `${skill[1]}${targets[skill[2]]}/SKILL.md`;
+        if (target && changes.get(`${skill[1]}${skill[2]}/SKILL.md`)?.after === null && final(target)) {
+          const files = merges.get(skill[2]) || [];
+          merges.set(skill[2], files);
+          files.push(label(scope, `${key} → ${target}`));
+          absorbed.add(target);
+          continue;
+        }
+        const relevant = scope === 'Project' && facts ? plainRelevance(relevance.relevanceOf(key, facts).reason) : '';
+        const reason = /\/factory\/bundled\//.test(key) ? 'Factory no longer needs a copy'
+          : relevant || (/(?:^|\/)ponytail-(?:gain|help)(?:[./]|$)/.test(key) ? 'retired in 7.0.0'
+            : /(?:^|\/)skills\/(?:systematic-debugging|writing-skills)\/(?!SKILL\.md$)/.test(key) ? 'example or background file, no longer shipped'
+            : /\/deployment\.(?:instructions\.)?md$/.test(key) && final('DEPLOY.md') ? 'deployment guidance now uses DEPLOY.md'
+            : 'no longer shipped');
+        if (old) {
+          const row = removedCommands.get(old.name) || { reason, tools: new Set(), files: [] };
+          row.tools.add(old.tool);
+          row.files.push(label(scope, key));
+          removedCommands.set(old.name, row);
+        } else removed.push({ reason, text: label(scope, key) });
+      }
+      for (const w of entries) if (w.after !== null && !absorbed.has(w.path))
+        (w.before === null ? added : updated).push({ scope, ...w });
+    }
+    const { files, skills } = reviewData(plan);
+    const managed = plan.project?.review?.managed;
+    const plain = [...new Map([...files, ...skills.flatMap((skill) => skill.files || [])].map((file) => [file.path, file])).values()];
+    const separatelyManaged = managed ? JSON.parse(managed.slice(managed.indexOf('\n') + 1)).filter(({ path }) =>
+      !plain.some((file) => file.path === path)) : [];
+    const keeps = [...plain, ...separatelyManaged];
+    heading('Renamed', renames.size, 'command', previewing ? 'These commands will be renamed.' : 'These commands were renamed.');
+    for (const [name, { forms, files }] of [...renames].sort(([a], [b]) => a.localeCompare(b))) {
+      const variants = [...forms].sort(([a], [b]) => {
+        const order = (form) => form.startsWith('/nitm:') ? 0 : form.startsWith('/nitm-') ? 1 : 2;
+        return order(a) - order(b);
+      });
+      line(`/${name} → ${variants.map(([form, tools]) => `${form} (${[...tools].sort().join(', ')})`).join(', ')}`);
+      if (flags.verbose) files.forEach(line);
+    }
+    heading('Merged', merges.size, 'skill');
+    for (const [name, files] of merges) {
+      line(`${name} → ${targets[name]}`);
+      if (flags.verbose) files.forEach(line);
+    }
+    const versions = [...new Set([migration.project?.version, migration.global?.version].filter(Boolean))];
+    const version = versions.length && !versions.includes('unknown') ? `${versions.join(' / ')} → ${packageVersion()}` : `to ${packageVersion()}`;
+    fileGroup(`Updated ${version}`, updated, 'Toolkit files you never changed get the new version.');
+    fileGroup('Added', added);
+    const removalCount = removed.length + removedCommands.size;
+    heading('Removed', removalCount, 'item', 'Only files you never changed are removed.');
+    const removalGroups = new Map();
+    for (const { reason, text, files } of [...removed, ...[...removedCommands].map(([name, row]) =>
+      ({ ...row, text: `/${name} (${[...row.tools].sort().join(', ')})` }))]) {
+      if (!removalGroups.has(reason)) removalGroups.set(reason, []);
+      removalGroups.get(reason).push(text, ...(flags.verbose && files ? files.map((file) => `  ${file}`) : []));
+    }
+    for (const [reason, entries] of removalGroups) {
+      line(`${reason}:`);
+      for (const entry of entries) line(`  ${entry}`);
+    }
+    const hint = plan.project?.review?.printed
+      ? 'Bootstrap can review the files listed here; the existing .nitm/UPGRADE-REVIEW.md stays unchanged.'
+      : 'Bootstrap goes through the review in .nitm/UPGRADE-REVIEW.md.';
+    heading('Kept', keeps.length, 'file', `Nothing in these files changes now. ${hint}`);
+    const alongside = new Set(), present = new Set(), keptCommands = new Set();
+    for (const file of files.filter((file) => file.newName)) {
+      const globalPath = '~/.config/opencode/';
+      const inGlobal = file.path.startsWith(globalPath);
+      const key = inGlobal ? file.path.slice(globalPath.length) : file.path;
+      const next = inGlobal ? file.newPath.slice(globalPath.length) : file.newPath;
+      const root = inGlobal ? plan.root : cwd;
+      const edit = (inGlobal ? plan.writes : plan.project?.writes || []).find((w) => w.path === next && !w.backupOnly);
+      const after = finalBytes(root, next, edit);
+      if (file.newEntry ? !hasEntry(commandEntries(after), file.newEntry) : !after) continue;
+      present.add(file.path);
+      const entry = file.newEntry && edit?.commands?.[file.newEntry];
+      if (!(file.newEntry ? entry?.before === null && entry.after !== null : edit?.before === null)) continue;
+      let st;
+      try { st = pathState(root, key); } catch (_) { continue; }
+      const known = earlier.files[inGlobal ? `global:${key}` : key];
+      if (st.kind === 'file' && known && !known.includes(st.sha256) && !known.includes(crlfDigest(st.buf))) {
+        alongside.add(file.path);
+        keptCommands.add(`/${file.newName.slice(6)} (you changed it) stays; the new ${file.newName} is added next to it.`);
+      }
+    }
+    const details = (file) => {
+      const missing = plainRelevance(file.newNotInstalled);
+      const note = alongside.has(file.path) ? ''
+        : present.has(file.path) ? ` (replacement ${file.newName} is available)`
+        : missing ? ` (new command ${file.newName} not installed: ${missing})` : '';
+      return `${file.path}${note}${file.reason ? ` (${file.reason})` : ''}`;
+    };
+    keptCommands.forEach(line);
+    if (flags.verbose || plain.length <= 6) {
+      for (const file of files) if (!file.reason) line(details(file));
+      for (const skill of skills) {
+        const companions = (skill.files || []).filter((file) => file.path !== skill.path);
+        line(`Kept ${skill.kind} skill: ${skill.path} (${skill.bytes} bytes; ${companions.length} companion file(s)).`);
+        if (flags.verbose) companions.forEach((file) => line(details(file)));
+      }
+    } else {
+      list(plain.map((file) => ({ scope: file.path.startsWith('~/') ? 'Global' : 'Project', path: file.path.replace(/^~\/\.config\/opencode\//, '') })));
+      for (const file of files.filter((file) => file.newNotInstalled)) line(details(file));
+    }
+    if (managed) showManaged(managed);
+    const counts = { renamed: renames.size, merged: merges.size, updated: updated.length, added: added.length,
+      removed: removalCount, kept: keeps.length };
+    return `Upgrade totals: ${Object.values(counts).reduce((sum, n) => sum + n, 0)} items (${Object.entries(counts).map(([key, n]) => `${n} ${key}`).join(', ')}).`;
+  };
+  const describeTransaction = (plan, previewing) => {
+    if (migration) {
+      const summary = describeMigration(plan, previewing);
+      for (const note of plan.config?.notices || []) info(`Global ${plan.config.key}: ${note}`);
+      printKeptAgents(cwd, { ...flags, dryRun: previewing }, selection, plan.project?.writes);
+      if (plan.globalPlan !== 'none') info(`Global state: ${path.join(plan.dir, 'state.json')}`);
+      return summary;
+    }
     const summarize = (entries) => {
       entries = entries.filter((w) => !w.backupOnly);
       const kinds = { add: 0, replace: 0, remove: 0 }, folders = {};
@@ -2818,7 +3038,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (migration.global) {
       info(`Old global state stays at ${global.legacyState(true)?.dir}.`);
     }
-    info('Earlier toolkit upgrade. Restorable backups are kept until you delete them.');
+    info(`Earlier toolkit upgrade${flags.dryRun ? ' preview (nothing has been written)' : ''}. Restorable backups are kept until you delete them.`);
     if (!earlierAvailable) warn('Earlier template history is missing or unreadable; old files cannot be identified reliably and will be kept for review.');
     if (migration.project?.keepMarker) info(`${VERSION_KEY} could not be read safely and will be kept.`);
     else if (migration.project) {
@@ -2840,16 +3060,18 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
   const preliminary = global.preview(options);
   if (preliminary.operation === 'recovery') {
     if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
-    const summary = describeTransaction(preliminary);
+    const summary = !migration || flags.dryRun || canAsk(flags) ? describeTransaction(preliminary, true) : null;
     if (flags.dryRun) {
       if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
       info(`Review token: ${preliminary.token}`);
       info(summary);
-      finishSetup(cwd, engineState, true, command === 'install');
+      const done = finishSetup(cwd, engineState, true, command === 'install');
+      if (command === 'patch') printPatchOutcome(done, flags);
       return preliminary;
     }
     const expect = reviewedToken(preliminary, `An interrupted global change will be recovered first. ${summary}`);
     const applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
+    if (migration) info(describeTransaction(applied, false));
     finishReviewedSetup(applied);
     return applied;
   }
@@ -2865,12 +3087,8 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
       for (const file of Object.keys(unit.before)) {
         const relative = file ? `${key}/${file}` : key, root = global.locations().root;
         const record = earlierUpgrade.keptFile(relative, migration.global.version, Object.hasOwn(unit.incoming, file), root);
-        const replacement = renamedCommand(relative, type, path.join(root, preliminary.config?.key || 'opencode.jsonc'));
+        const replacement = renamedCommand(relative, type, earlierUpgrade.homePath(path.join(root, preliminary.config?.key || 'opencode.jsonc')));
         if (replacement) Object.assign(record, replacement);
-        const state = pathState(root, relative);
-        const size = /\/SKILL\.md$/.test(relative) && state.kind === 'file' ? `; ${state.buf.length} bytes` : '';
-        if (flags.verbose || !record.skill)
-          namedInfo(record.path, `Global ${record.path}: ${unit.review ? 'held for review; use global resolve after approval' : `${unit.classification}; kept`}${size}.`);
         keptFiles.push(record);
       }
     } else if (!migration?.global) {
@@ -2879,12 +3097,13 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     }
   }
   reportGlobalExclusions(cwd, selection, reportedUnits, !switchingBack);
-  info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}; config is not edited.`);
+  if (!migration || saved.denyRules?.length)
+    info(`Existing toolkit-added deny rules stay unchanged: ${JSON.stringify(saved.denyRules || [])}.`);
   const projectFilter = switchingBack ? undefined : globalProjectFilter(selection, availableAfterUpdate);
-  let writes, commandEdit;
   if (migration && !migration.project) writes = [];
   else if (command === 'patch' || switchingBack || fs.existsSync(path.join(cwd, CONFIG_KEY))) {
     const review = buildPatchReview(cwd, { ...flags, projectFilter, migrating: !!migration, keepMarker: migration?.project?.keepMarker }, type, engineState, plugin);
+    projectFacts = review.facts;
     if (review.conflicts.length) throw new Error('Project conflicts block the global transaction.');
     review.pluginNotes.forEach((note) => info(note));
     writes = review.writes.filter((w) => w.path !== CONFIG_KEY);
@@ -2892,8 +3111,8 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     for (const entry of review.plan) {
       if (entry.commandEdit && entry.action !== 'retired' && entry.action !== 'skipped')
         for (const note of openCodeCommands.notice(entry.commandEdit)) info(`Project ${entry.rel}: ${note}`);
-      if (entry.action === 'review' && (!migration || flags.verbose || !earlierUpgrade.keptFile(entry.rel).skill))
-        namedInfo(entry.rel, `Project ${entry.rel}: review required (${entry.reason})${/\/skills\/[^/]+\/SKILL\.md$/.test(`/${entry.rel}`) && entry.snap.buf ? `; ${entry.snap.buf.length} bytes` : ''}${migration ? `; compare with packaged src/${type}/${entry.rel}` : ''}.`);
+      if (entry.action === 'review' && !migration)
+        namedInfo(entry.rel, `Project ${entry.rel}: review required (${entry.reason})${/\/skills\/[^/]+\/SKILL\.md$/.test(`/${entry.rel}`) && entry.snap.buf ? `; ${entry.snap.buf.length} bytes` : ''}.`);
       if (entry.action === 'skip' && !entry.same) namedInfo(entry.rel, `Project ${entry.rel}: customized or unowned; kept.`);
     }
     if (migration) {
@@ -2922,12 +3141,9 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
             : review.plan.some((e) => e.rel === replacement.newPath && (e.snap.kind === 'file' || e.action === 'add'));
           if (!planned && relevant.status === 'irrelevant') record.newNotInstalled = relevant.reason;
         }
-        if (flags.verbose || !record.skill) namedInfo(key, `Keep obsolete or excluded file: ${key}${replacementNote(record)}`);
         keptFiles.push(record);
       }
       writes.unshift(...removals);
-      info(`${countActions(review.plan).review + Number(review.handoff.decision === 'keep')} need review`);
-      info(`${kept.length} obsolete or excluded files kept`);
       if (review.handoff.decision === 'keep')
         namedInfo(HANDOFF_KEY, `${HANDOFF_KEY}: unknown or customized; kept and included in the upgrade backup.`);
       else info(`${HANDOFF_KEY}: ${HANDOFF_TEXT[review.handoff.decision]}.`);
@@ -3050,14 +3266,13 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (report) {
       reviewOutput.backupId = sha256Text(canonicalJson({ preview: preliminary.token, report, before: digestOf(before),
         writes: writes.map((w) => [w.path, w.sha256, w.mode, digestOf(w.reviewed)]) }));
-      const backup = terminalData(global.receiptBackup(preliminary.dir, reviewOutput.backupId));
+      const backup = terminalData(earlierUpgrade.homePath(global.receiptBackup(preliminary.dir, reviewOutput.backupId)));
       report += `\nBackup directory: ${backup}\n\nSee \`restore.json\` in this directory to restore the files.`;
       if (undo) report += ` For OpenCode command changes, run \`${global.undoConfigCommand}\` using the backup directory above, then repeat with \`--expect <token>\`.`;
       if (keptFiles.some((file) => file.newName)) report += "\n\nFor a customized old command, carry the user's changes to `newPath` (to `newEntry` in that config when present), then remove the old command, only with the user's approval. If the new command is not installed, leave the old command alone unless the user asks to add the new one.\n";
       else report += '\n';
     }
-    if (managedText) { reviewOutput.managed = managedText; showManaged(managedText); }
-    if (report) showReview(report);
+    if (managedText) reviewOutput.managed = managedText;
     if (before.kind !== 'missing') {
       info(`Existing ${key} was kept.`);
       if (report) reviewOutput.printed = report;
@@ -3065,22 +3280,27 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
       const content = Buffer.from(report);
       const version = writes.findIndex((w) => w.path === VERSION_KEY);
       writes.splice(version < 0 ? writes.length : version, 0, { path: key, content, sha256: sha256(content), mode: 0o600, reviewed: before });
-      info(`Write ${key}.`);
     }
   }
   options.project = projectTransaction(cwd, writes, Object.keys(reviewOutput).length ? reviewOutput : null, commandEdit);
   const plan = global.preview(options);
-  const summary = describeTransaction(plan);
+  const summary = !migration || flags.dryRun || canAsk(flags) ? describeTransaction(plan, true) : null;
   if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
   if (flags.dryRun) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
     info(summary);
-    info(`Review token: ${plan.token}`);
-    previewRoadmapExit(finishSetup(cwd, engineState, true, command === 'install'));
+    if (!migration) info(`Review token: ${plan.token}`);
+    const done = finishSetup(cwd, engineState, true, command === 'install');
+    if (migration) info(`Review token: ${plan.token}`);
+    if (command === 'patch') printPatchOutcome(done, flags);
+    else if (roadmapConflict(done.roadmap)) warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
+    if (migration && !process.exitCode && !roadmapConflict(done.roadmap))
+      info('Review the changes, then rerun the same command with --expect <token> instead of --dry-run. Use --verbose to see every file.');
     return plan;
   }
   const expect = reviewedToken(plan, summary);
   const applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
+  if (migration) info(describeTransaction(applied, false));
   finishReviewedSetup(applied);
   return applied;
 }

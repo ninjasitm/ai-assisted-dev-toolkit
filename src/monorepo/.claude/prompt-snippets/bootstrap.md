@@ -58,6 +58,7 @@ Guided patch and upgrade load it once, before any change, and hold it through ap
 - **Verify what you changed:** syntax, frontmatter and links in changed files and the active files they link to or affect. No required `{{PLACEHOLDER}}` left live in changed files, or in the active files they link to or affect (runtime variables, examples, template literals and preserved legacy runtime text excepted).
 - **Statuses.** *Applied* means written. *Pending* means unwritten or waiting. *Reviewer-accepted* means an independent reviewer returned PASS on the current outcome, after verification. Guided patch and upgrade need the user's approval to write and answers to unresolved required questions, but no final human acceptance vote. Human approvals given during bootstrap are established. Name each blocked item's next action.
 - **Removals need explicit approval:** only unmodified toolkit-owned files, after a backup, separate approval and scoped reference cleanup. Never remove custom, modified, global, or unknown files.
+- **Project backups:** include `.nitm/backups/.gitignore` containing `*` when creating `.nitm/backups/` or if its ignore file is missing; never edit the root ignore file for this.
 - **Retirement is not removal.** Never install external skills or change permissions automatically.
 - npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list. Manual copies do not run it.
 
@@ -110,6 +111,7 @@ OpenCode: back up V1 first; never add `@dietrichgebert/ponytail` to project conf
 **Relevance:** keep what fits this monorepo and each app (no UI: offer to retire `design-system`). npm path: follow the plan from `node "$SOURCE_ROOT/bin/cli.js" patch --dry-run`; never hand-copy template files. Ask before retiring mismatched files or skills, then record them in `.nitm/retired.json`, never deleting to retire: a `retired` array of entries with `path` (a directory covers its files), `reason` and `date`, plus the optional `trackers` list.
 
 **Fill** placeholders in root, app and package instruction and skill files of confirmed harnesses. Agent files are filled in Step 5. Fill `AGENTS.md` Project Management and code patterns.
+On upgrade, use the kept assign-tasks command as evidence for `{{ISSUE_TRACKER}}`, and fill it in newly installed assign-tasks files once confirmed.
 
 **Monorepo:** give each app an `AGENTS.md` (from `apps/app-template/` if needed: framework patterns, structure, routes and components, state, API) and a `README.md`; each package a `README.md`. Point `.claude/rules/*.md` `paths:` at the real directories; global rules stay unscoped.
 

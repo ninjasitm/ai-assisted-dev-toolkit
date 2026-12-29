@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { brotliDecompressSync } = require('node:zlib');
 const { hostCommand } = require('./host-command.js');
-const { ownPaths } = require('./project-path.js');
+const { ownPaths, ignoredBackupDir } = require('./project-path.js');
 const { crlfDigest, preserveCRLF } = require('./template-origin.js');
 const { upgradeHandoff: RECORD, data } = require('./earlier-upgrade.js');
 
@@ -360,7 +360,7 @@ function prepare(root, type, cli) {
     const key = entry.path;
     const as = (kind, more) => ({ path: key, kind, ...more });
     const hand = (reason) => as('hand', { reason });
-    if (path.posix.isAbsolute(key) || path.win32.isAbsolute(key)) return hand('global file, outside this project');
+    if (key.startsWith('~/') || path.posix.isAbsolute(key) || path.win32.isAbsolute(key)) return hand('global file, outside this project');
     if (key.includes('\\') || key.split('/').some((part) => ['', '.', '..', '.git'].includes(part))) return hand('not a plain project path');
     if (entry.stillShipped === false || entry.newPath) return as('kept', { newPath: entry.newPath });
     if (entry.reason) return hand(entry.reason);
@@ -456,12 +456,10 @@ function backupRecord(root, folder, state) {
 
 // A new folder for this run's backups; an existing one is never reused.
 function backupFolder(root) {
-  const own = ownPaths(root);
-  if (!own('.nitm/backups')) throw new Error('.nitm/backups is linked or not this project\'s own. Nothing was written.');
-  fs.mkdirSync(path.join(root, '.nitm', 'backups'), { recursive: true });
+  const dir = ignoredBackupDir(root);
   const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
   for (let n = 1; ; n++) {
-    const key = `.nitm/backups/upgrade-review-${stamp}${n > 1 ? `-${n}` : ''}`;
+    const key = `${dir}/upgrade-review-${stamp}${n > 1 ? `-${n}` : ''}`;
     try {
       fs.mkdirSync(path.join(root, key));
       return key;
