@@ -164,7 +164,7 @@ function inline(ctx, job, ref) {
   let body;
   if (!doc) body = '<p class="quiet" role="status">Loading…</p>';
   else if (doc.kind === 'missing' || doc.kind === 'failed') {
-    body = `<div class="notice">${icon('unavailable')}<div><strong>“${esc(baseName(ref.name))}” couldn’t load</strong><p>${esc(doc.reason)}</p>${doc.kind === 'failed' ? actions(button('Retry', `data-retry="${esc(doc.id)}" data-focus="retry-${esc(doc.id)}"`)) : ''}</div></div>`;
+    body = `<div class="notice">${icon('unavailable')}<div><strong>“${esc(baseName(ref.name))}” couldn’t load</strong><p>${esc(doc.reason)}</p>${doc.kind === 'failed' ? actions(button('Retry', `data-retry="${esc(doc.id)}" data-focus="retry-${esc(doc.id)}"`, 'primary')) : ''}</div></div>`;
   } else body = slot(ctx, () => documentView(doc, null, 1).body);
   // The header card opens the file; the text under it stays selectable. A file that didn't load opens nothing.
   const open = doc?.kind === 'missing' || doc?.kind === 'failed' ? {} : { attrs: `data-doc="${esc(ref.id)}" data-focus="doc-${esc(ref.id)}"`, end: eye };
@@ -358,11 +358,15 @@ function jobFacts(ctx, job) {
   const current = !CLOSED.includes(job.stage) && clock(job.stageSince) ? (job.trackedStage ?? job.stage) : '';
   if (current && !(current in stages)) stages[current] = 0;
   const time = Object.entries(stages).filter(([stage, seconds]) => STAGES[stage] && Number.isFinite(seconds) && seconds >= 0)
-    .map(([stage, seconds]) => `${STAGES[stage]}: ${stage === current
+    .map(([stage, seconds]) => {
+      const value = stage === current
       ? `${seconds > 0 ? `${elapsedTime(seconds)} before, again ` : ''}since ${clock(job.stageSince)}`
-      : elapsedTime(seconds)}`).join(' · ');
-  add('Time per stage', time);
-  return facts(rows);
+      : elapsedTime(seconds);
+      const tone = stage.startsWith('awaiting-') ? 'need' : stage === 'needs-human' ? 'bad' : 'info';
+      return `<li class="chip" data-tone="${tone}">${esc(STAGES[stage])} <strong>${esc(value)}</strong></li>`;
+    }).join('');
+  if (time) rows.push(['Time per stage', `<ul class="stage-times">${time}</ul>`]);
+  return rows.length ? `<dl class="facts job-stats">${rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>` : '';
 }
 
 // What is behind the decision: the job's line, then its activity and its files. `html` is what is shown above.
@@ -425,13 +429,13 @@ export function panel(ctx, job, route) {
   if (!job) {
     const known = state.view?.jobs.some((j) => j.id === route.item);
     const gone = ctx.exercise ? ctx.exercise === 'over' : state.view && !known;
-    return done(frame(head(null, ui), `<h2 id="panel-title" tabindex="-1">${!gone ? 'Loading…' : ctx.exercise ? 'This exercise has ended' : 'This job isn’t available'}</h2>${gone ? `<p>${ctx.exercise ? 'Its decisions can no longer be opened.' : 'It may have been removed from this project.'}</p>` : state.error ? `<p>${esc(state.error.message)}</p>${actions(button('Retry', 'data-action="refresh" data-focus="retry"'))}` : ''}`));
+    return done(frame(head(null, ui), `<h2 id="panel-title" tabindex="-1">${!gone ? 'Loading…' : ctx.exercise ? 'This exercise has ended' : 'This job isn’t available'}</h2>${gone ? `<p>${ctx.exercise ? 'Its decisions can no longer be opened.' : 'It may have been removed from this project.'}</p>` : state.error ? `<p>${esc(state.error.message)}</p>${actions(button('Retry', 'data-action="refresh" data-focus="retry"', 'primary'))}` : ''}`));
   }
   const top = head(job, ui);
   if (route.doc) return done(frame(top, documentPage(ctx, job, route.doc)));
 
   const d = currentDecision(job, ui);
-  const stale = ctx.showStale ? `<p class="chips">${chip(state.checkedAt ? `Not updating since ${clock(state.checkedAt)}` : 'Not updating', 'warn')}<span>${esc(state.error?.message ?? '')} Answering is off until it reconnects.</span></p>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"'))}` : '';
+  const stale = ctx.showStale ? `<p class="chips">${chip(state.checkedAt ? `Not updating since ${clock(state.checkedAt)}` : 'Not updating', 'warn')}<span>${esc(state.error?.message ?? '')} Answering is off until it reconnects.</span></p>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}` : '';
   // `lead` is what the screen the job was opened from wants said first.
   const title = `<h2 id="panel-title" tabindex="-1">${esc(titleOf(job))}</h2>${stale}`;
   // Opened from Analytics, the job also shows where its time went, with a line near the top leading there.

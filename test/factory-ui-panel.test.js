@@ -263,6 +263,20 @@ describe('sending a fix to the chat', () => {
     }
   });
 
+  it('freezes and sends the same trimmed text, and refuses blank prompts', async () => {
+    const { double, transport, fix } = await open({ gaps: [{ ...gap, prompt: '  \nFill the blanks.\n  ' }] });
+    assert.equal(fix.prompt, 'Fill the blanks.');
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { sent: true });
+    assert.deepEqual(double.sends, [{ text: 'Fill the blanks.', send: true }]);
+    const text = transport.textFix('  \nResume this job.\n ');
+    assert.equal(text.prompt, 'Resume this job.');
+    assert.deepEqual(await transport.sendFix(text, 's1'), { sent: true });
+    const empty = transport.textFix('  \n ');
+    assert.equal(transport.chat(empty).why, 'empty');
+    assert.deepEqual(await transport.sendFix(empty, 's1'), { why: 'empty' });
+    assert.equal(double.sends.length, 2);
+  });
+
   it('turns a host refusal into a reason, and an unanswered send into an unknown one', async () => {
     const { double, transport, fix } = await open();
     for (const [code, why] of [['SESSION_BUSY', 'busy'], ['NO_SESSION', 'none'], ['NOT_GRANTED', 'denied'], ['UNSUPPORTED', 'unsupported'], ['HOST_REJECTED', 'failed'], ['HOST_TIMEOUT', 'unknown'], ['SOMETHING_NEW', 'unknown']]) {

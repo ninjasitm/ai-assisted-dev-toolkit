@@ -432,7 +432,7 @@ export function documentView(doc, view, zoom = 1) {
       el('h3', null, gone ? 'Artifact unavailable' : 'Couldn’t load this file'),
       el('p', null, el('code', null, doc.file)),
       el('p', null, doc.reason),
-      gone ? null : el('div', { class: 'acts' }, button('Retry', { 'data-retry': doc.id, 'data-focus': 'retry' })))];
+      gone ? null : el('div', { class: 'acts' }, button('Retry', { 'data-retry': doc.id, 'data-focus': 'retry' }, 'primary')))];
   } else body = [raw(doc.body, doc.file, ` ${doc.kind}`)];
   return { tools: fragment(...tools), body: fragment(...body) };
 }

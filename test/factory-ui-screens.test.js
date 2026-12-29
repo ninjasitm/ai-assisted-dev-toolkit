@@ -60,6 +60,23 @@ describe('delivery', () => {
     const entry = { kind: 'acceptance', delivery: 'saved', requiresPickup: true, selected: ['changes'] };
     assert.equal(ui.delivery(job('a', 'merged', { merged: true, delivery: { receiver: 'unknown' } }), entry).resume, undefined);
   });
+
+  it('puts the next decision after the last available copy action', () => {
+    const resume = decision.outcomeCard(job('a', 'plan', { delivery: { receiver: 'none' } }), { ...saved, status: 'recorded' }, 'b');
+    const follow = decision.outcomeCard(job('a', 'merged', { merged: true }), { kind: 'acceptance', status: 'recorded', selected: ['changes'], feedback: 'Fix it.' }, 'b');
+    const alone = decision.outcomeCard(job('a', 'plan'), { ...saved, status: 'recorded', delivery: 'picked_up' }, 'b');
+    for (const html of [resume, follow]) assert.match(html, /class="acts"(?:(?!<\/div>)[\s\S])*data-copy="[^"]+"(?:(?!<\/div>)[\s\S])*data-focus="next"/);
+    assert.match(alone, /class="acts"(?:(?!<\/div>)[\s\S])*data-focus="next"/);
+  });
+
+  it('marks only the forward action primary', () => {
+    assert.match(ui.copyBlock('x', 'text', 'help'), /class="btn primary"[^>]*data-copy=/);
+    assert.match(ui.copyBlock('x', 'text', 'help', 'Copy', ui.button('Next', '', 'primary')), /class="btn "[^>]*data-copy=/);
+    assert.match(ui.repairBlock(job('a', 'build'), { decisionID: 'd' }, 'text', { status: 'not_sent', deliverable: false }), /class="btn primary"[^>]*data-copy=/);
+    assert.match(decision.bar(job('a', 'build'), pending('question'), { selected: [], feedback: '' }, { changed: true }, false), /class="btn primary"[^>]*data-action="reviewed"/);
+    assert.equal((jobs.actionsMenu(false).match(/class="btn primary/g) ?? []).length, 2);
+    assert.match(jobs.cleanupDialog({ action: 'archive', all: false, busy: false, titles: new Map(), error: 'Try again' }), /class="btn primary"[^>]*data-action="cleanup-check"/);
+  });
 });
 
 describe('decision bar', () => {
@@ -224,6 +241,8 @@ describe('answered and accepted pages', () => {
     assert.match(html, /data-open="b"/);
     assert.match(html, /data-external="https:\/\/tracker\.example\/ticket"[^>]*aria-label="Issue/);
     assert.match(html, /data-external="https:\/\/tracker\.example\/1"/);
+    assert.match(html, /<dl class="facts job-stats">/);
+    assert.match(html, /<ul class="stage-times"><li class="chip" data-tone="info">Building <strong>2 h<\/strong><\/li><li class="chip" data-tone="need">Waiting for approval <strong>60 min<\/strong><\/li><\/ul>/);
     assert.doesNotMatch(html, /<Orders>|<No longer needed>/);
     const missing = page({ ...the, followsUp: 'gone' });
     assert.match(missing, /gone/);
@@ -237,10 +256,10 @@ describe('answered and accepted pages', () => {
     Date.now = () => Date.parse('2026-03-02T11:00:00Z');
     try {
       const the = job('a', 'build', { trackedStage: 'approach', stageSeconds: { approach: 600 }, stageSince: AT });
-      assert.match(page(the), /Reviewing the approach: 10 min before, again since /);
-      assert.match(page({ ...the, stage: 'merged' }), /Reviewing the approach: 10 min/);
-      assert.match(page({ ...the, stage: 'merged', stageSeconds: { build: 0 } }), /Building: less than a minute/);
-      assert.match(page({ ...the, stageSeconds: {} }), /Reviewing the approach: since /);
+      assert.match(page(the), /Reviewing the approach <strong>10 min before, again since /);
+      assert.match(page({ ...the, stage: 'merged' }), /Reviewing the approach <strong>10 min/);
+      assert.match(page({ ...the, stage: 'merged', stageSeconds: { build: 0 } }), /Building <strong>less than a minute/);
+      assert.match(page({ ...the, stageSeconds: {} }), /Reviewing the approach <strong>since /);
     } finally {
       Date.now = oldNow;
     }

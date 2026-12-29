@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- In the OpenChamber panel, review job follow-up and recovery text and the open chat before asking the host to send it, with Copy as a fallback. The browser app keeps Copy. Job stats use rows and stage-time chips; navigation uses a sidebar, inline bar or grouped phone menu by width, with forward actions highlighted.
+
 ## [7.0.0] - Unreleased
 
 ### Added

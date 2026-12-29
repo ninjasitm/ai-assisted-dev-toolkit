@@ -23,6 +23,7 @@ const OFFERED = ['analytics', 'evals'];
 // The app fills its frame (a window, or a chat tool's panel), so the frame's width is the app's width.
 // A scrollbar doesn't count against it.
 const NAVBAR = 1366; // and below: the sidebar becomes a navbar
+const HAMBURGER = 1024; // and below: views move into a full-screen menu
 const COMPACT = 832; // and below, a phone: stacked cards, a job fills the panel, larger text and icon filters
 // A phone keeps its own List or Board, a list until chosen there, so neither screen changes the other's.
 const PHONE = { view: 'phoneView', needsView: 'phoneNeedsView' };
@@ -97,6 +98,7 @@ export function start(client) {
   useStore(client.drafts);
   let narrow = window.innerWidth <= COMPACT;
   let bar = window.innerWidth <= NAVBAR;
+  let folded = window.innerWidth <= HAMBURGER;
   let state = client.getState();
   let route = parse();
   ui.pick = route.pick;
@@ -116,6 +118,7 @@ export function start(client) {
   let painted = '';
   let paintedPanel = '';
   let paintedPlace = '';
+  let canSendText = Boolean(client.canSendText?.());
   let focusOutcome = false;
   let hadView = false;
   let showStale = false;
@@ -190,6 +193,18 @@ export function start(client) {
     const scroll = container.querySelector('[data-scroll]')?.scrollTop;
     container.innerHTML = html;
     slots.forEach((node, i) => container.querySelector(`[data-slot="${i}"]`)?.replaceWith(node()));
+    if (canSendText) for (const el of container.querySelectorAll('[data-copy]')) {
+      const id = el.dataset.copy;
+      if (!/^copy-(tell-|resume$|followup$|adopt-)/.test(id)) continue;
+      el.dataset.sendText = id;
+      delete el.dataset.copy;
+      el.querySelector('span').textContent = 'Send to chat';
+      const help = el.closest('.command')?.querySelector('p');
+      if (help && /copy/i.test(help.textContent)) help.textContent = help.textContent
+        .replace('Your agent isn’t connected, so copy this to it.', 'Your agent isn’t connected. Send this to a chat in this project.')
+        .replace('Copy this to it.', 'Send this to it.')
+        .replace('copy all of this into your agent', 'send all of this to your agent');
+    }
     if (across) { const board = container.querySelector('.board'); if (board?.ariaLabel === scrolled) board.scrollLeft = across; }
     if (scroll) { const el = container.querySelector('[data-scroll]'); if (el) el.scrollTop = scroll; }
     if (key) {
@@ -441,38 +456,60 @@ export function start(client) {
     dialogEl.querySelector('[data-focus="cancel"]').focus();
     paintChat();
   }
+  function openText(el, from) {
+    const prompt = el.closest('.command')?.querySelector('pre')?.textContent;
+    if (prompt === undefined || !client.textFix) return;
+    const fix = client.textFix(prompt);
+    ask = { gap: { title: 'Send to chat', effect: 'Review the message before sending it.', prompt: fix.prompt }, fix, send: true, text: true, from, session: null, note: '', busy: false, checks };
+    dialogEl.innerHTML = fixDialog(ask);
+    dialogEl.showModal();
+    dialogEl.querySelector('[data-focus="cancel"]').focus();
+    paintChat();
+  }
   // Changed in place, so it is read out and focus and scrolling stay.
   function paintChat() {
     if (!ask?.send) return;
     const now = client.chat(ask.fix);
     ask.session = now.session;
-    const line = ask.note || (now.why ? CHAT_SAYS[now.why] : now.title ? `Goes to the chat “${now.title}”.` : 'Goes to the open chat.');
-    const status = dialogEl.querySelector('.dialog-status');
-    if (status.textContent !== line) status.textContent = line;
+    const line = now.title ? `Open chat: “${now.title}”.`
+      : now.why === 'loading' ? 'Checking which chat is open.'
+        : now.why === 'unnamed' ? 'The open chat has no name.' : 'No confirmed chat is available.';
+    const destination = dialogEl.querySelector('.dialog-destination');
+    if (destination.textContent !== line) destination.textContent = line;
+    const status = dialogEl.querySelector('.dialog-error');
+    const message = now.why && now.why !== 'loading' ? CHAT_SAYS[now.why] : ask.note;
+    if (status.textContent !== message) status.textContent = message;
     const run = dialogEl.querySelector('[data-focus="run"]');
+    dialogEl.querySelector('[data-focus="copy"]').hidden = !ask.failed && !['none', 'unsupported', 'long', 'loading', 'unconfirmed', 'elsewhere', 'busy', 'unnamed', 'empty'].includes(now.why);
     run.toggleAttribute('aria-disabled', false);
     if (now.why || ask.busy) run.setAttribute('aria-disabled', 'true');
     run.querySelector('span').textContent = ask.busy ? 'Sending…' : 'Send to chat';
   }
-  client.onChat?.(() => { if (ask?.send) { if (!ask.busy) ask.note = ''; paintChat(); } });
+  client.onChat?.(() => {
+    const next = Boolean(client.canSendText?.());
+    if (next !== canSendText) { canSendText = next; painted = ''; paintedPanel = ''; render(); renderPanel(); }
+    if (ask?.send) paintChat();
+  });
   // A new check result ends what "Sent to chat" said about the one before.
   const stamp = (report) => `${report?.checkedOn}|${report?.history?.at(-1)?.id}`;
   const sentNow = () => new Set([...checks.sent].filter(([, at]) => at === stamp(checks.load.report)).map(([id]) => id));
   async function sendFix() {
     const asked = ask;
     if (asked.busy || dialogEl.querySelector('[data-focus="run"]').hasAttribute('aria-disabled')) return;
+    const shown = asked.session;
     Object.assign(asked, { busy: true, note: '' });
     const at = stamp(asked.checks.load.report);
     paintChat();
-    const result = await client.sendFix(asked.fix, asked.session);
+    const result = await client.sendFix(asked.fix, shown);
     asked.busy = false;
     if (result.sent) {
-      asked.checks.sent.set(asked.gap.id, at);
+      if (!asked.text) asked.checks.sent.set(asked.gap.id, at);
       render();
       renderPanel();
       if (ask === asked) closeAsk();
       saidEl.textContent = 'Sent to chat';
     } else if (ask === asked) {
+      asked.failed = true;
       asked.note = CHAT_SAYS[result.why];
       paintChat();
     }
@@ -482,7 +519,7 @@ export function start(client) {
     let said = 'Copied';
     try { await client.copy(asked.gap.prompt); } catch { said = 'Couldn’t copy. Select the text.'; }
     if (ask !== asked) return;
-    const status = dialogEl.querySelector('.dialog-status');
+    const status = dialogEl.querySelector('.dialog-error');
     status.textContent = '';
     if (asked.send) asked.note = said;
     status.textContent = said;
@@ -779,22 +816,22 @@ export function start(client) {
       ${themeOpen ? `<div class="menu" role="menu" aria-label="Theme">${THEMES.map(([id, name]) => `<button type="button" role="menuitemradio" aria-checked="${id === themeId}" tabindex="-1" class="menu-item" data-theme-choice="${id}" data-focus="menu-theme-${id}"><span>${name}</span>${id === themeId ? icon('check') : ''}</button>`).join('')}</div>` : ''}</div>`;
     const news = note ? button(note.text, `data-open="${esc(note.item)}" data-focus="note"`, 'news') : '';
     const checked = state.checkedAt ? ` Last checked ${clock(state.checkedAt)}.` : '';
-    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"'))}</div>` : '';
+    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}</div>` : '';
     const unsaved = view && !state.writable ? '<p class="saving">Settings can’t be saved, so changes last until you close this.</p>' : '';
     let body;
     if (view) body = tab === 'analytics' ? statsPage() : tab === 'evals' ? checksPage() : tab === 'jobs' ? jobs(view, route.query, shown(), hidden, Boolean(menu) && menu !== 'theme', narrow) : needs(view, hidden, client, shown(), narrow);
-    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"'))}`;
+    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}`;
     else body = '<header class="view-head"><h1 tabindex="-1" id="view-title">Factory jobs</h1><p class="lead" role="status">Loading your jobs…</p></header>';
     // Behind the navbar the views are a full screen of their own; beside the page they are the sidebar's.
     const views = `<nav aria-label="Views"><ul>${nav}</ul></nav>`;
-    paintViews(bar ? `<button type="button" class="ext" data-action="views-close" data-focus="views-close" aria-label="Close menu" title="Close menu">${icon('close')}</button>${views}` : '');
-    const opener = bar ? `<button type="button" class="ext views-open" data-action="views" data-focus="views-open" aria-haspopup="dialog" aria-label="Menu${waiting ? `, ${waiting} waiting` : ''}">${icon('menu')}${waiting ? `<span class="badge" aria-hidden="true">${waiting}</span>` : ''}</button>` : '';
+    paintViews(folded ? `<button type="button" class="ext" data-action="views-close" data-focus="views-close" aria-label="Close menu" title="Close menu">${icon('close')}</button>${views}` : '');
+    const opener = folded ? `<button type="button" class="ext views-open" data-action="views" data-focus="views-open" aria-haspopup="dialog" aria-label="Menu${waiting ? `, ${waiting} waiting` : ''}">${icon('menu')}${waiting ? `<span class="badge" aria-hidden="true">${waiting}</span>` : ''}</button>` : '';
     return `<div class="layout">
       <header class="side"><div class="side-row">
         ${opener}
-        <div class="brand-row"><p class="brand">Factory jobs</p><div class="ext-links">${themeMenu}${extLinks}</div></div>
+        <div class="ext-links">${themeMenu}${extLinks}</div>
         <div class="project"><strong>${esc(view?.projectName ?? 'Factory jobs')}</strong></div>
-        ${bar ? '' : views}
+        ${folded ? '' : views}
         <div class="foot">${bar ? '' : news}${bar ? '' : unsaved}</div>
       </div></header>
       <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error><span>${esc(prefsError)}</span>${button('Dismiss', 'data-action="prefs-dismiss" data-focus="prefs-dismiss"', 'link')}</div>` : ''}</main></div>`;
@@ -1350,7 +1387,8 @@ export function start(client) {
       ui.zoom = data.zoom === 'fit' ? 1 : Math.min(3, Math.max(0.5, ui.zoom + (data.zoom === 'in' ? 0.5 : -0.5)));
       const image = panelEl.querySelector('.image-stage img');
       if (image) image.dataset.scale = ui.zoom * 100;
-    } else if (data.copy) copyText(el, data.copy);
+    } else if (data.sendText) openText(el, data.focus);
+    else if (data.copy) copyText(el, data.copy);
     else if (data.repair) sendRepair(el.dataset);
     else if (data.action === 'send') sendAnswer(el.closest('form'));
     else if (data.action === 'to-time') {
@@ -1621,8 +1659,9 @@ export function start(client) {
   window.addEventListener('resize', () => {
     const next = window.innerWidth <= COMPACT;
     const nextBar = window.innerWidth <= NAVBAR;
-    const closingViews = viewsEl.open && bar && !nextBar;
-    if (next !== narrow || nextBar !== bar) { narrow = next; bar = nextBar; render(); }
+    const nextFolded = window.innerWidth <= HAMBURGER;
+    const closingViews = viewsEl.open && folded && !nextFolded;
+    if (next !== narrow || nextBar !== bar || nextFolded !== folded) { narrow = next; bar = nextBar; folded = nextFolded; render(); }
     if (closingViews) appEl.querySelector('nav[aria-label="Views"] [aria-current]')?.focus({ preventScroll: true });
     measureBar();
     settle(true);
