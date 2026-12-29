@@ -22,7 +22,9 @@ const OFFERED = ['analytics', 'evals'];
 // The app fills its frame (a window, or a chat tool's panel), so the frame's width is the app's width.
 // A scrollbar doesn't count against it.
 const NAVBAR = 1366; // and below: the sidebar becomes a navbar
-const COMPACT = 832; // and below: stacked cards, and a job fills the panel
+const COMPACT = 832; // and below, a phone: stacked cards, a job fills the panel, larger text and icon filters
+// A phone keeps its own List or Board, a list until chosen there, so neither screen changes the other's.
+const PHONE = { view: 'phoneView', needsView: 'phoneNeedsView' };
 
 // Inside OpenChamber, "System" means the theme OpenChamber is showing. The panel entry tells us which.
 let hostTheme = null;
@@ -48,7 +50,10 @@ function reveal(field) {
   const panel = field.closest('#panel');
   // Only the navbar lies over the page: the desktop's sidebar is beside it.
   const head = panel ? panel.querySelector('.panel-head') : document.querySelector('html[data-bar]:not([data-tall-bar]) .side');
-  const above = Math.max(0, head?.getBoundingClientRect().bottom ?? 0);
+  // On a phone a row of filters can be stuck below the bar.
+  const stuck = panel ? null : document.querySelector('html[data-narrow] main .stick');
+  const row = stuck && getComputedStyle(stuck).position === 'sticky' ? stuck.getBoundingClientRect().bottom : 0;
+  const above = Math.max(0, head?.getBoundingClientRect().bottom ?? 0, row);
   const below = window.innerHeight - (parseFloat(document.documentElement.style.getPropertyValue('--keyboard')) || 0);
   const top = line - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight);
   if (bottom > below) (panel ?? window).scrollBy(0, bottom - below);
@@ -76,6 +81,13 @@ export function start(client) {
     dialogEl.id = 'cleanup';
     dialogEl.setAttribute('aria-labelledby', 'cleanup-title');
   }
+  let viewsEl = document.getElementById('views');
+  if (!viewsEl) {
+    viewsEl = document.body.appendChild(document.createElement('dialog'));
+    viewsEl.id = 'views';
+    viewsEl.setAttribute('aria-label', 'Menu');
+  }
+  let paintedViews = '';
   const root = document.documentElement;
   const ui = { full: false, view: null, zoom: 1, trail: [], trigger: null, scroll: {}, seen: null, pick: null,
     loaded: new Set(), tab: new Map(), feedback: new Set(), answered: new Set() };
@@ -114,13 +126,15 @@ export function start(client) {
   const docs = createDocs(client, () => renderPanel());
 
   const prefs = () => ({ ...state.preferences, ...local });
+  // What this screen shows. What is saved stays as each screen chose it.
+  const shown = () => (narrow ? { ...prefs(), view: prefs().phoneView ?? 'list', needsView: prefs().phoneNeedsView ?? 'list' } : prefs());
   function savePrefs(change) {
     Object.assign(local, change);
     render();
     // A settings file that can't be written is left alone; the change lasts until this is closed.
     if (!state.writable) return;
-    const { theme, view, showClosed, collapsed, needsView } = prefs();
-    client.savePreferences({ theme, view, showClosed, collapsed, needsView }).then(() => {
+    const { theme, view, showClosed, collapsed, needsView, phoneView, phoneNeedsView } = prefs();
+    client.savePreferences({ theme, view, showClosed, collapsed, needsView, phoneView, phoneNeedsView }).then(() => {
       for (const [key, value] of Object.entries(change)) if (local[key] === value) delete local[key];
       render();
     }, () => { /* kept on screen only; the file is left as it is */ });
@@ -694,8 +708,9 @@ export function start(client) {
     const { view } = state;
     const theme = prefs().theme;
     const tab = current();
+    const waiting = needsCount(view, hidden);
     const nav = Object.entries(VIEWS).filter(([id]) => !OFFERED.includes(id) || view?.[id]).map(([id, item]) => {
-      const count = id === 'needs' ? needsCount(view, hidden) : 0;
+      const count = id === 'needs' ? waiting : 0;
       return `<li><button type="button" class="nav-item" data-nav="${id}" data-focus="nav-${id}" ${tab === id ? 'aria-current="page"' : ''}>${icon(item.icon)}<span>${item.name}</span>${count ? `<span class="nav-count">${count}<span class="sr"> waiting</span></span>` : ''}</button></li>`;
     }).join('');
     // One button showing the current choice, opening the same kind of menu as Actions.
@@ -708,29 +723,71 @@ export function start(client) {
     const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"'))}</div>` : '';
     const unsaved = view && !state.writable ? '<p class="saving">Settings can’t be saved, so changes last until you close this.</p>' : '';
     let body;
-    if (view) body = tab === 'analytics' ? statsPage() : tab === 'evals' ? checksPage() : tab === 'jobs' ? jobs(view, route.query, prefs(), hidden, Boolean(menu) && menu !== 'theme') : needs(view, hidden, client, prefs());
+    if (view) body = tab === 'analytics' ? statsPage() : tab === 'evals' ? checksPage() : tab === 'jobs' ? jobs(view, route.query, shown(), hidden, Boolean(menu) && menu !== 'theme', narrow) : needs(view, hidden, client, shown(), narrow);
     else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"'))}`;
     else body = '<header class="view-head"><h1 tabindex="-1" id="view-title">Factory jobs</h1><p class="lead" role="status">Loading your jobs…</p></header>';
+    // Behind the navbar the views are a full screen of their own; beside the page they are the sidebar's.
+    const views = `<nav aria-label="Views"><ul>${nav}</ul></nav>`;
+    paintViews(bar ? `<button type="button" class="ext" data-action="views-close" data-focus="views-close" aria-label="Close menu" title="Close menu">${icon('close')}</button>${views}` : '');
+    const opener = bar ? `<button type="button" class="ext views-open" data-action="views" data-focus="views-open" aria-haspopup="dialog" aria-label="Menu${waiting ? `, ${waiting} waiting` : ''}">${icon('menu')}${waiting ? `<span class="badge" aria-hidden="true">${waiting}</span>` : ''}</button>` : '';
     return `<div class="layout">
       <header class="side"><div class="side-row">
+        ${opener}
         <div class="brand-row"><p class="brand">Factory jobs</p><div class="ext-links">${themeMenu}${extLinks}</div></div>
         <div class="project"><strong>${esc(view?.projectName ?? 'Factory jobs')}</strong></div>
-        <nav aria-label="Views"><ul>${nav}</ul></nav>
+        ${bar ? '' : views}
         <div class="foot">${bar ? '' : news}${bar ? '' : unsaved}</div>
       </div></header>
       <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}</main></div>`;
   }
 
+  function paintViews(html) {
+    if (!html && viewsEl.open) viewsEl.close();
+    if (html !== paintedViews) { paintedViews = html; paint(viewsEl, html); }
+  }
+  // Opening it is a step in the history, so the browser's Back closes it.
+  function openViews() {
+    closeMenu(false);
+    history.pushState({ views: true }, '');
+    viewsEl.showModal();
+    viewsEl.querySelector('[aria-current], [data-nav]')?.focus();
+  }
+  const toOpener = () => appEl.querySelector('[data-focus="views-open"]')?.focus({ preventScroll: true });
+  // Closing takes its step out of the history, once. Choosing a view replaces that step instead.
+  let leaving = false;
+  const closeViews = () => {
+    viewsEl.close();
+    if (leaving || !history.state?.views) return;
+    leaving = true;
+    history.back();
+    toOpener();
+  };
+  viewsEl.addEventListener('cancel', (event) => { event.preventDefault(); closeViews(); });
+  // The browser can shut it by itself: a second Escape, or a window too wide for it.
+  viewsEl.addEventListener('close', () => { if (!viewsEl.open) closeViews(); });
+  window.addEventListener('popstate', () => { leaving = false; if (viewsEl.open && !history.state?.views) { viewsEl.close(); toOpener(); } });
+  // Focus goes round inside it, and doesn't leave for the browser's own controls.
+  viewsEl.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return;
+    const all = [...viewsEl.querySelectorAll('button')];
+    const edge = event.shiftKey ? all[0] : all.at(-1);
+    if (document.activeElement === edge) { event.preventDefault(); all.at(event.shiftKey ? -1 : 0).focus(); }
+  });
+  function choose(view) {
+    const target = { view, query: new URLSearchParams(view === 'analytics' ? stats.last : '') };
+    if (!viewsEl.open) return go(target);
+    if (view === current()) return closeViews();
+    viewsEl.close();
+    history.replaceState(null, '', hashFor(target));
+    return window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }
+
   // Keeps anything scrolled into view, by keyboard too, below the navbar.
   function measureBar() {
-    // Tighter only while the views wrap: always measured from normal, so it can't flip back and forth.
-    root.removeAttribute?.('data-tight');
-    const wraps = () => new Set([...(appEl.querySelectorAll?.('.side nav li') ?? [])].map((el) => el.offsetTop)).size > 1;
-    for (let step = 1; bar && step <= 2 && wraps(); step += 1) root.setAttribute('data-tight', step);
     const height = bar ? appEl.querySelector('.side')?.offsetHeight ?? 0 : 0;
-    // Very large text on a phone, or an open keyboard: a bar that would take over a quarter of the room left
+    // Very large text on a phone, or an open keyboard: a bar that would take over a fifth of the room left
     // scrolls away with the page.
-    const tall = height > (window.innerHeight - (parseFloat(root.style.getPropertyValue?.('--keyboard')) || 0)) / 4;
+    const tall = height > (window.innerHeight - (parseFloat(root.style.getPropertyValue?.('--keyboard')) || 0)) / 5;
     root.toggleAttribute?.('data-tall-bar', tall);
     root.style.setProperty('--nav-h', `${tall ? 0 : height}px`);
     root.style.setProperty('--foot-h', `${appEl.querySelector('.ex-dock')?.offsetHeight ?? 0}px`);
@@ -1184,7 +1241,7 @@ export function start(client) {
     else if (data.action === 'cleanup-check') previewCleanup('');
     else if (data.themeChoice) { closeMenu(true); savePrefs({ theme: data.themeChoice }); }
     else if (data.retry) docs.retry(data.retry);
-    else if (data.layout) savePrefs({ [data.pref]: data.layout });
+    else if (data.layout) savePrefs({ [narrow ? PHONE[data.pref] : data.pref]: data.layout });
     else if (data.action === 'closed') savePrefs({ showClosed: !prefs().showClosed });
     else if (data.column) {
       const keys = data.keys.split(' ');
@@ -1199,7 +1256,9 @@ export function start(client) {
       if (!route.item) ui.trigger = data.focus;
       else if (route.item !== data.open) ui.trail.push(route.item);
       go({ item: data.open, pick: data.decision, ...(current() === 'evals' ? { query: queryWith({ x: checks.load.report?.exercise?.current?.id }) } : {}) });
-    } else if (data.nav) go({ view: data.nav, query: new URLSearchParams(data.nav === 'analytics' ? stats.last : '') });
+    } else if (data.nav) choose(data.nav);
+    else if (data.action === 'views') openViews();
+    else if (data.action === 'views-close') closeViews();
     else if (data.doc) go({ item: route.item, pick: route.pick, doc: data.doc });
     else if (data.pick) go({ item: route.item, pick: data.pick });
     else if (data.external) client.external(data.external).catch?.(() => { saidEl.textContent = 'Couldn’t open the link.'; });
@@ -1295,7 +1354,7 @@ export function start(client) {
       if (event.target.value) query.set(event.target.dataset.filter, event.target.value); else query.delete(event.target.dataset.filter);
       route = { ...route, query };
       history.replaceState(null, '', hashFor());
-      document.getElementById('results').innerHTML = jobResults(state.view, query, prefs(), hidden);
+      document.getElementById('results').innerHTML = jobResults(state.view, query, shown(), hidden);
       painted = '';
     }
   });
@@ -1501,7 +1560,7 @@ export function start(client) {
     const probe = document.body.appendChild(document.createElement('span'));
     probe.className = 'probe';
     probe.setAttribute('aria-hidden', 'true');
-    probe.textContent = 'Needs you Jobs Analytics Evals';
+    probe.textContent = 'Factory jobs';
     new window.ResizeObserver(measureBar).observe(probe);
   }
   client.subscribe(() => {

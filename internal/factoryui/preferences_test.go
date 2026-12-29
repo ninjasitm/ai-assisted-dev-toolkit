@@ -131,9 +131,25 @@ func TestPreferencesWithoutNeedsView(t *testing.T) {
 	}
 }
 
+// A phone's own List or Board is kept beside the desktop's, and only once chosen.
+func TestPreferencesKeepThePhonesChoiceApart(t *testing.T) {
+	main := prefsSpaced(t)
+	sent := strings.TrimSuffix(prefsChanged, "}") + `,"phoneView":"list","phoneNeedsView":"board"}`
+	want := `{"writable":true,"preferences":` + sent + `}`
+	if code, body := prefsPut(t, main, sent); code != 200 || body != want {
+		t.Fatal(code, body)
+	}
+	if code, body := prefsCall(t, main, http.MethodGet, "", ""); code != 200 || body != want {
+		t.Fatal(code, body)
+	}
+}
+
 var prefsBad = map[string]string{
 	"bad needs view":  `{"theme":"dark","view":"board","showClosed":true,"collapsed":[],"needsView":"grid"}`,
 	"null needs view": `{"theme":"dark","view":"board","showClosed":true,"collapsed":[],"needsView":null}`,
+	"bad phone view":  `{"theme":"dark","view":"board","showClosed":true,"collapsed":[],"phoneView":"grid"}`,
+	"empty phone":     `{"theme":"dark","view":"board","showClosed":true,"collapsed":[],"phoneNeedsView":""}`,
+	"phone for other": `{"theme":"dark","view":"board","showClosed":true,"phoneView":"list"}`,
 	"needs for other": `{"theme":"dark","view":"board","showClosed":true,"needsView":"list"}`,
 	"not json":        `theme: dark`,
 	"empty":           ``,

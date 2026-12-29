@@ -31,6 +31,9 @@ type preferences struct {
 	Collapsed  []string `json:"collapsed"`
 	// NeedsView came later: a file or a request without it means a list.
 	NeedsView string `json:"needsView"`
+	// A phone's own List or Board, there only once chosen on one.
+	PhoneView      string `json:"phoneView,omitempty"`
+	PhoneNeedsView string `json:"phoneNeedsView,omitempty"`
 }
 
 type preferencesResponse struct {
@@ -55,7 +58,7 @@ func defaultPreferences() preferences {
 }
 
 // parsePreferences accepts exactly one object holding the four keys, and
-// needsView or not.
+// needsView, phoneView and phoneNeedsView or not.
 func parsePreferences(data []byte) (preferences, error) {
 	p := preferences{NeedsView: "list"}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -82,6 +85,10 @@ func parsePreferences(data []byte) (preferences, error) {
 			err = json.Unmarshal(raw, &p.Collapsed)
 		case "needsView":
 			err = json.Unmarshal(raw, &p.NeedsView)
+		case "phoneView":
+			err = json.Unmarshal(raw, &p.PhoneView)
+		case "phoneNeedsView":
+			err = json.Unmarshal(raw, &p.PhoneNeedsView)
 		default:
 			return p, errPrefs
 		}
@@ -93,13 +100,18 @@ func parsePreferences(data []byte) (preferences, error) {
 		return p, errPrefs
 	}
 	required := len(seen)
-	if seen["needsView"] {
+	for key, value := range map[string]string{"needsView": p.NeedsView, "phoneView": p.PhoneView, "phoneNeedsView": p.PhoneNeedsView} {
+		if !seen[key] {
+			continue
+		}
 		required--
+		if value != "list" && value != "board" {
+			return p, errPrefs
+		}
 	}
 	if _, err := d.Token(); err != io.EOF || required != 4 ||
 		!slices.Contains([]string{"system", "light", "dark"}, p.Theme) ||
-		!slices.Contains([]string{"list", "board"}, p.View) ||
-		!slices.Contains([]string{"list", "board"}, p.NeedsView) {
+		!slices.Contains([]string{"list", "board"}, p.View) {
 		return p, errPrefs
 	}
 	used := map[string]bool{}

@@ -91,16 +91,16 @@ export function jobResults(view, query, prefs, hidden) {
 
 const note = (label, body) => `<div class="notice">${icon('info')}<div><p>${chip(label, 'warn')}</p>${body}</div></div>`;
 
-export function jobs(view, query, prefs, hidden, menu) {
+export function jobs(view, query, prefs, hidden, menu, narrow) {
   const problems = (view.problems ?? []).map((problem) => note('Can’t be read', `<p>${esc(problem)}</p><p>Ask your agent to repair it. The other jobs are unaffected.</p>`)).join('');
   const filesOnly = (view.unadopted ?? []).map((job) => note('Not listed yet', job.toolkit7
     ? copyBlock(`adopt-${job.id}`, `/nitm:factory start ${job.id}`, `${job.id} exists only as a file in this project. Check the file, then run this in your agent to bring it in. Nothing is brought in by itself.`)
     : `<p><code>${esc(job.id)}</code> was made by an older version. It is left as it is.</p>`)).join('');
   const closed = prefs.showClosed;
   return `<header class="view-head"><div class="title-row page-title"><h1 tabindex="-1" id="view-title">Jobs</h1>${actionsMenu(menu)}</div></header>${problems}${filesOnly}
-    <div class="filters" role="search"><label class="filter"><span>Search title or job name</span><input type="search" data-filter="q" data-focus="filter-q" value="${esc(query.get('q') ?? '')}" autocomplete="off"></label>
-    ${button(closed ? 'Hide closed' : 'Show closed', `data-action="closed" data-focus="toggle-closed" aria-pressed="${closed}"`)}
-    ${viewSwitch(prefs.view, 'view')}</div>
+    <div class="filters stick" role="search"><div class="filter"><input type="search" aria-label="Search title or job name" placeholder="${narrow ? 'Search jobs' : 'Search title or job name'}" data-filter="q" data-focus="filter-q" value="${esc(query.get('q') ?? '')}" autocomplete="off"></div>
+    ${button(closed ? 'Hide closed' : 'Show closed', `data-action="closed" data-focus="toggle-closed" aria-pressed="${closed}"${narrow ? ` title="${closed ? 'Hide' : 'Show'} closed"` : ''}`, 'iconic', 'view')}
+    ${viewSwitch(prefs.view, 'view', narrow)}</div>
     <div id="results">${jobResults(view, query, prefs, hidden)}</div>`;
 }
 

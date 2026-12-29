@@ -4,8 +4,9 @@ import { esc, button, cards } from '../ui.js';
 import { icon } from '../icons.js';
 
 // `pref` is the setting the choice is kept in: each page has its own.
-export const viewSwitch = (value, pref) => `<div class="segmented" role="group" aria-label="View">${[['list', 'List'], ['board', 'Board']]
-  .map(([name, label]) => button(label, `data-layout="${name}" data-pref="${pref}" data-focus="layout-${name}" aria-pressed="${(value ?? 'list') === name}"`)).join('')}</div>`;
+// On a phone (`narrow`) the two are icons; their words stay as names.
+export const viewSwitch = (value, pref, narrow) => `<div class="segmented" role="group" aria-label="View">${[['list', 'List'], ['board', 'Board']]
+  .map(([name, label]) => button(label, `data-layout="${name}" data-pref="${pref}" data-focus="layout-${name}" aria-pressed="${(value ?? 'list') === name}"${narrow ? ` title="${label}"` : ''}`, 'iconic', name)).join('')}</div>`;
 
 export const isFolded = (prefs, keys) => keys.every((key) => (prefs.collapsed ?? []).includes(key));
 

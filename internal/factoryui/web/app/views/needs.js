@@ -20,7 +20,7 @@ function nextStep(d) {
   return 'Lets the agent take the next merge step for this exact work';
 }
 
-export function needs(view, hidden, client, prefs = {}) {
+export function needs(view, hidden, client, prefs = {}, narrow = false) {
   const byWait = (a, b) => Date.parse(a.d.publishedAt) - Date.parse(b.d.publishedAt);
   const pending = pendingDecisions(view.jobs, hidden).sort(byWait);
   const resume = view.jobs.map((job) => ({ job, entry: toResume(job) })).filter((item) => item.entry);
@@ -66,7 +66,7 @@ export function needs(view, hidden, client, prefs = {}) {
   const refused = view.jobs.flatMap((job) => refusals(job, shown).map((why) => `<p class="why" role="alert">${esc(`${titleOf(job)}: ${why}`)}</p>`)).join('');
   const lead = count ? `<p class="lead">${count} ${count === 1 ? 'thing is' : 'things are'} waiting for you. Longest waiting first.</p>` : '';
   const onBoard = prefs.needsView === 'board';
-  let html = `<header class="view-head"><div class="title-row page-title"><h1 tabindex="-1" id="view-title">Needs you</h1>${viewSwitch(prefs.needsView, 'needsView')}</div>${lead}</header>${refused}`;
+  let html = `<header class="view-head"><div class="title-row page-title stick"><h1 tabindex="-1" id="view-title">Needs you</h1>${viewSwitch(prefs.needsView, 'needsView', narrow)}</div>${lead}</header>${refused}`;
   if (!view.jobs.length) return `${html}<div class="empty"><h2>This project has no jobs yet</h2><p>Jobs appear here as soon as one is started from your agent.</p></div>`;
   // On the board the first column says it, so it isn't said twice.
   if (onBoard) {
