@@ -1,5 +1,5 @@
 // Shell, routing and events. Knows nothing about where data comes from: it is given a client.
-import { esc, button, clock, counted, pendingDecisions, needsCount, titleOf, kindOf, toResume, WAITING, actions, repairSends, repairKey } from './ui.js';
+import { esc, button, clock, counted, pendingDecisions, needsCount, titleOf, kindOf, toResume, WAITING, STAGES, actions, repairSends, repairKey } from './ui.js';
 import { icon, logo } from './icons.js';
 import * as drafts from './drafts.js';
 import { sync, isOptional, useStore, noteMerge } from './decision.js';
@@ -128,13 +128,12 @@ export function start(client) {
   const prefs = () => ({ ...state.preferences, ...local });
   // What this screen shows. What is saved stays as each screen chose it.
   const shown = () => (narrow ? { ...prefs(), view: prefs().phoneView ?? 'list', needsView: prefs().phoneNeedsView ?? 'list' } : prefs());
-  function savePrefs(change) {
+  function savePrefs(change, request = change) {
     Object.assign(local, change);
     render();
     // A settings file that can't be written is left alone; the change lasts until this is closed.
     if (!state.writable) return;
-    const { theme, view, showClosed, collapsed, needsView, phoneView, phoneNeedsView } = prefs();
-    client.savePreferences({ theme, view, showClosed, collapsed, needsView, phoneView, phoneNeedsView }).then(() => {
+    client.savePreferences(request).then(() => {
       for (const [key, value] of Object.entries(change)) if (local[key] === value) delete local[key];
       render();
     }, () => { /* kept on screen only; the file is left as it is */ });
@@ -750,7 +749,7 @@ export function start(client) {
     closeMenu(false);
     history.pushState({ views: true }, '');
     viewsEl.showModal();
-    viewsEl.querySelector('[aria-current], [data-nav]')?.focus();
+    (viewsEl.querySelector('[aria-current]') ?? viewsEl.querySelector('[data-nav]'))?.focus();
   }
   const toOpener = () => appEl.querySelector('[data-focus="views-open"]')?.focus({ preventScroll: true });
   // Closing takes its step out of the history, once. Choosing a view replaces that step instead.
@@ -1247,10 +1246,12 @@ export function start(client) {
       const keys = data.keys.split(' ');
       const { collapsed } = prefs();
       const folded = keys.every((key) => collapsed.includes(key));
-      savePrefs({ collapsed: folded ? collapsed.filter((key) => !keys.includes(key)) : [...new Set([...collapsed, ...keys])] });
+      savePrefs({ collapsed: folded ? collapsed.filter((key) => !keys.includes(key)) : [...new Set([...collapsed, ...keys])] },
+        { fold: Object.fromEntries(keys.map((key) => [key, !folded])) });
     } else if (data.action === 'expand-all') {
       // Needs you's folded columns are its own.
-      savePrefs({ collapsed: prefs().collapsed.filter((key) => key.startsWith('needs-')) });
+      savePrefs({ collapsed: prefs().collapsed.filter((key) => key.startsWith('needs-')) },
+        { fold: Object.fromEntries(Object.keys(STAGES).map((key) => [key, false])) });
       appEl.querySelector('[data-column]')?.focus();
     } else if (data.open) {
       if (!route.item) ui.trigger = data.focus;
@@ -1538,7 +1539,9 @@ export function start(client) {
   window.addEventListener('resize', () => {
     const next = window.innerWidth <= COMPACT;
     const nextBar = window.innerWidth <= NAVBAR;
+    const closingViews = viewsEl.open && bar && !nextBar;
     if (next !== narrow || nextBar !== bar) { narrow = next; bar = nextBar; render(); }
+    if (closingViews) appEl.querySelector('nav[aria-label="Views"] [aria-current]')?.focus({ preventScroll: true });
     measureBar();
     settle(true);
     placeMenu();

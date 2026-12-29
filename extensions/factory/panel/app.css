@@ -496,6 +496,9 @@ html[data-narrow] .period-dates { margin-bottom: 1rem; }
 }
 /* A short phone window, above all with the keyboard up: the dialog's title and buttons leave its content the room. */
 @media (max-height: 30rem) {
+  html[data-narrow][data-bar] .side { position: static; }
+  html[data-narrow] main .stick { position: sticky; top: 0; z-index: 4; margin-inline: calc(-1 * clamp(.75rem, 3vw, 2.5rem)); padding: .375rem clamp(.75rem, 3vw, 2.5rem); background: var(--bg); }
+  html[data-narrow]:has(main .stick) { scroll-padding-top: 4rem; }
   html[data-narrow] #cleanup h2 { padding: .375rem .75rem .125rem; }
   html[data-narrow] .dialog-body { padding-inline: .75rem; }
   html[data-narrow] .dialog-actions { flex-wrap: nowrap; padding: .25rem .75rem; }

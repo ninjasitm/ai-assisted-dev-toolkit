@@ -1,6 +1,7 @@
 package factoryui
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,11 +15,13 @@ import (
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
 const (
 	prefsDefaultReply = `{"writable":true,"preferences":{"theme":"system","view":"list","showClosed":false,"collapsed":[],"needsView":"list"}}`
 	prefsChanged      = `{"theme":"dark","view":"board","showClosed":true,"collapsed":["review","approach","needs-cant"],"needsView":"board"}`
+	prefsChangedPatch = `{"theme":"dark","view":"board","showClosed":true,"fold":{"review":true,"approach":true,"needs-cant":true},"needsView":"board"}`
 )
 
 func prefsCall(t *testing.T, main, method, contentType, body string) (int, string) {
@@ -81,10 +84,10 @@ func TestPreferencesDefaultsNeverWrite(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	// Asking for what is already shown changes nothing.
-	if code, body := prefsPut(t, main, `{"theme":"system","view":"list","showClosed":false,"collapsed":[]}`); code != 200 || body != prefsDefaultReply {
+	if code, body := prefsPut(t, main, `{"theme":"system"}`); code != 200 || body != prefsDefaultReply {
 		t.Fatal(code, body)
 	}
-	if got := prefsTree(t, main); !slices.Equal(got, []string{"."}) {
+	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.lock"}) {
 		t.Fatal("wrote", got)
 	}
 }
@@ -92,13 +95,13 @@ func TestPreferencesDefaultsNeverWrite(t *testing.T) {
 func TestPreferencesRoundTripWritesOneFile(t *testing.T) {
 	main := prefsSpaced(t)
 	want := `{"writable":true,"preferences":` + prefsChanged + `}`
-	if code, body := prefsPut(t, main, prefsChanged); code != 200 || body != want {
+	if code, body := prefsPut(t, main, prefsChangedPatch); code != 200 || body != want {
 		t.Fatal(code, body)
 	}
 	if _, body := prefsCall(t, main, http.MethodGet, "", ""); body != want {
 		t.Fatal(body)
 	}
-	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.json"}) {
+	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.json", ".nitm/factory-ui.lock"}) {
 		t.Fatal("wrote", got)
 	}
 	path := filepath.Join(main, ".nitm", "factory-ui.json")
@@ -109,13 +112,13 @@ func TestPreferencesRoundTripWritesOneFile(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	prefsPut(t, main, prefsChanged)
+	prefsPut(t, main, prefsChangedPatch)
 	if info, _ := os.Stat(path); !info.ModTime().Equal(old) {
 		t.Fatal("rewrote unchanged settings")
 	}
 	// The last write wins, over an existing file.
 	next := `{"theme":"light","view":"list","showClosed":false,"collapsed":[],"needsView":"list"}`
-	if code, _ := prefsPut(t, main, next); code != 200 {
+	if code, _ := prefsPut(t, main, `{"theme":"light","view":"list","showClosed":false,"fold":{"review":false,"approach":false,"needs-cant":false},"needsView":"list"}`); code != 200 {
 		t.Fatal(code)
 	}
 	if data, _ := os.ReadFile(path); string(data) != next+"\n" {
@@ -136,11 +139,189 @@ func TestPreferencesKeepThePhonesChoiceApart(t *testing.T) {
 	main := prefsSpaced(t)
 	sent := strings.TrimSuffix(prefsChanged, "}") + `,"phoneView":"list","phoneNeedsView":"board"}`
 	want := `{"writable":true,"preferences":` + sent + `}`
-	if code, body := prefsPut(t, main, sent); code != 200 || body != want {
+	patch := strings.TrimSuffix(prefsChangedPatch, "}") + `,"phoneView":"list","phoneNeedsView":"board"}`
+	if code, body := prefsPut(t, main, patch); code != 200 || body != want {
 		t.Fatal(code, body)
 	}
 	if code, body := prefsCall(t, main, http.MethodGet, "", ""); code != 200 || body != want {
 		t.Fatal(code, body)
+	}
+}
+
+func TestPreferencesIndependentClientsMergeChanges(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		t.Run(fmt.Sprint(reverse), func(t *testing.T) {
+			main := prefsSpaced(t)
+			prefsCall(t, main, http.MethodGet, "", "")
+			prefsCall(t, main, http.MethodGet, "", "")
+			desktop := `{"view":"board","fold":{"review":true}}`
+			phone := `{"phoneView":"board","fold":{"build":true}}`
+			if reverse {
+				desktop, phone = phone, desktop
+			}
+			for _, change := range []string{desktop, phone} {
+				if code, body := prefsPut(t, main, change); code != 200 {
+					t.Fatal(code, body)
+				}
+			}
+			_, body := prefsCall(t, main, http.MethodGet, "", "")
+			for _, want := range []string{`"view":"board"`, `"phoneView":"board"`, `"review"`, `"build"`} {
+				if !strings.Contains(body, want) {
+					t.Fatalf("missing %s: %s", want, body)
+				}
+			}
+			if code, body := prefsPut(t, main, `{"fold":{"review":false}}`); code != 200 || !strings.Contains(body, `"build"`) || strings.Contains(body, `"review"`) {
+				t.Fatal(code, body)
+			}
+		})
+	}
+}
+
+func TestPreferencesProcessHelper(t *testing.T) {
+	main := os.Getenv("NITM_PREF_TEST_MAIN")
+	if main == "" {
+		return
+	}
+	start := os.Getenv("NITM_PREF_TEST_START")
+	for until := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if _, err := os.Stat(start); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("start signal did not arrive")
+		}
+	}
+	for i := 0; i < 30; i++ {
+		if code, body := prefsPut(t, main, os.Getenv("NITM_PREF_TEST_PATCH")); code != 200 {
+			t.Fatal(code, body)
+		}
+	}
+}
+
+func TestPreferencesHeldLockHelper(t *testing.T) {
+	main := os.Getenv("NITM_PREF_HOLD_MAIN")
+	if main == "" {
+		return
+	}
+	release, err := holdPreferences(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	prefsWrite(t, os.Getenv("NITM_PREF_HOLD_READY"), "ready")
+	time.Sleep(time.Minute)
+}
+
+func TestPreferencesLockReleasedAfterCrash(t *testing.T) {
+	main, ready := prefsSpaced(t), filepath.Join(t.TempDir(), "ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPreferencesHeldLockHelper$")
+	cmd.Env = append(os.Environ(), "NITM_PREF_HOLD_MAIN="+main, "NITM_PREF_HOLD_READY="+ready)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	for until := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("child never acquired the lock")
+		}
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("child did not crash")
+	}
+	if code, body := prefsPut(t, main, `{"view":"board"}`); code != 200 {
+		t.Fatal(code, body)
+	}
+}
+
+func TestPreferencesSeparateProcessesMerge(t *testing.T) {
+	main, barrier := prefsSpaced(t), filepath.Join(t.TempDir(), "start")
+	patches := []string{`{"view":"board","fold":{"review":true}}`, `{"phoneView":"board","fold":{"build":true}}`}
+	children := make([]*exec.Cmd, 0, len(patches))
+	for _, patch := range patches {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestPreferencesProcessHelper$")
+		cmd.Env = append(os.Environ(), "NITM_PREF_TEST_MAIN="+main, "NITM_PREF_TEST_START="+barrier, "NITM_PREF_TEST_PATCH="+patch)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		children = append(children, cmd)
+	}
+	prefsWrite(t, barrier, "go")
+	for _, cmd := range children {
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, got := prefsCall(t, main, http.MethodGet, "", "")
+	for _, want := range []string{`"view":"board"`, `"phoneView":"board"`, `"review"`, `"build"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("lost %s: %s", want, got)
+		}
+	}
+}
+
+func TestPreferencesBusyLockDoesNotWrite(t *testing.T) {
+	main := prefsSpaced(t)
+	dir := filepath.Join(main, prefsDir)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "factory-ui.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if ok, err := state.TryFileLock(file); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if code, _ := prefsPut(t, main, `{"view":"board"}`); code == 200 {
+		t.Fatal("saved while the lock was held")
+	}
+	if _, err := os.Stat(filepath.Join(dir, prefsFile)); !os.IsNotExist(err) {
+		t.Fatal("wrote while the lock was held")
+	}
+}
+
+func TestPreferencesLockFileSafety(t *testing.T) {
+	t.Run("leftover", func(t *testing.T) {
+		main := prefsSpaced(t)
+		prefsWrite(t, filepath.Join(main, prefsDir, prefsLockFile), "")
+		if code, body := prefsPut(t, main, `{"view":"board"}`); code != 200 {
+			t.Fatal(code, body)
+		}
+	})
+	for _, link := range []string{"symbolic", "hard"} {
+		t.Run(link, func(t *testing.T) {
+			main, outside := prefsSpaced(t), filepath.Join(t.TempDir(), "outside")
+			prefsWrite(t, outside, "unchanged")
+			dir := filepath.Join(main, prefsDir)
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if link == "symbolic" {
+				err = os.Symlink(outside, filepath.Join(dir, prefsLockFile))
+			} else {
+				if runtime.GOOS == "windows" {
+					t.Skip("link count is not reported on Windows")
+				}
+				err = os.Link(outside, filepath.Join(dir, prefsLockFile))
+			}
+			if err != nil {
+				t.Skip(err)
+			}
+			if code, _ := prefsPut(t, main, `{"view":"board"}`); code != 409 {
+				t.Fatal("unsafe lock accepted", code)
+			}
+			if b, err := os.ReadFile(outside); err != nil || string(b) != "unchanged" {
+				t.Fatal("changed linked file", err)
+			}
+		})
 	}
 }
 
@@ -185,7 +366,7 @@ func TestPreferencesLeaveUnknownFilesAlone(t *testing.T) {
 		if code, body := prefsCall(t, main, http.MethodGet, "", ""); code != 200 || body != want {
 			t.Fatal(name, code, body)
 		}
-		if code, body := prefsPut(t, main, prefsChanged); code != 409 || !strings.Contains(body, `"code":"changed"`) || strings.Contains(body, main) {
+		if code, body := prefsPut(t, main, prefsChangedPatch); code != 409 || !strings.Contains(body, `"code":"changed"`) || strings.Contains(body, main) {
 			t.Fatal(name, code, body)
 		}
 		if data, _ := os.ReadFile(path); string(data) != content {
@@ -248,8 +429,12 @@ func TestPreferencesNeverThroughLinks(t *testing.T) {
 			if code, body := prefsCall(t, main, http.MethodGet, "", ""); code != 200 || !strings.HasPrefix(body, `{"writable":false,"preferences":{"theme":"system"`) {
 				t.Fatal(code, body)
 			}
-			if code, body := prefsPut(t, main, `{"theme":"light","view":"list","showClosed":false,"collapsed":[]}`); code != 409 {
+			if code, body := prefsPut(t, main, `{"theme":"light"}`); code != 409 {
 				t.Fatal(code, body)
+			}
+			if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+				before = append(before, ".nitm/factory-ui.lock")
+				slices.Sort(before)
 			}
 			if got := prefsTree(t, main); !slices.Equal(got, before) {
 				t.Fatal("changed", got)
@@ -269,8 +454,19 @@ func TestPreferencesNeverThroughLinks(t *testing.T) {
 func TestPreferencesRefuseBadRequests(t *testing.T) {
 	main := prefsSpaced(t)
 	for name, body := range prefsBad {
+		if name == "phone for other" || name == "needs for other" || name == "missing key" {
+			continue // Partial updates are valid; these remain invalid as files.
+		}
 		if code, reply := prefsPut(t, main, body); code != 400 || !strings.Contains(reply, "invalid_request") {
 			t.Fatal(name, code, reply)
+		}
+	}
+	for _, body := range []string{`{}`, `{"fold":{}}`, `{"fold":[]}`, `{"fold":{"bad":true}}`, `{"fold":{"build":null}}`,
+		`{"fold":{"build":true,"build":false}}`, `{"fold":{"build":1}}`, `{"view":"board","view":"list"}`,
+		`{"theme":"blue"}`, `{"view":"grid"}`, `{"needsView":"grid"}`, `{"phoneView":""}`,
+		`{"phoneNeedsView":"grid"}`, `{"showClosed":"yes"}`, `{"showClosed":null}`, `{"unknown":true}`} {
+		if code, _ := prefsPut(t, main, body); code != 400 {
+			t.Fatalf("invalid patch %s: %d", body, code)
 		}
 	}
 	if code, _ := prefsPut(t, main, prefsChanged+strings.Repeat(" ", maxPreferenceBytes)); code != 400 {
@@ -316,7 +512,7 @@ func TestPreferencesLiveInTheMainCheckout(t *testing.T) {
 		t.Fatal(found, err)
 	}
 	before := prefsTree(t, linked)
-	if code, body := prefsPut(t, found, prefsChanged); code != 200 {
+	if code, body := prefsPut(t, found, prefsChangedPatch); code != 200 {
 		t.Fatal(code, body)
 	}
 	if _, err := os.Stat(filepath.Join(main, ".nitm", "factory-ui.json")); err != nil {

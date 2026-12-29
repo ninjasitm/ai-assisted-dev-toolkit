@@ -74,7 +74,14 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job], unadopted: [], problems: [] };
     if (url.pathname === '/api/pair') return json({ token: 'test' });
     if (url.pathname === '/api/preferences') {
-      if (request.method === 'PUT') { world.preferences = JSON.parse(body); world.saved.push(world.preferences); }
+      if (request.method === 'PUT') {
+        const change = JSON.parse(body);
+        world.saved.push(change);
+        const { fold, ...fields } = change;
+        const collapsed = new Set(world.preferences?.collapsed ?? []);
+        for (const [key, value] of Object.entries(fold ?? {})) { if (value) collapsed.add(key); else collapsed.delete(key); }
+        world.preferences = { ...world.preferences, ...fields, collapsed: [...collapsed] };
+      }
       return json({ preferences: world.preferences ?? { theme: 'system', view: 'list', showClosed: false, collapsed: [] }, writable: Boolean(world.preferences) });
     }
     if (url.pathname === '/api/jobs') return api('list', view);
@@ -1898,7 +1905,9 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }
     // The box's first line stays in sight while its foot is moved out: editing there moves nothing.
     await run(`(() => { const el = document.querySelector('${selector}'); el.setSelectionRange(0, 0); el.scrollTop = 0;
-      const panel = el.closest('#panel'); const above = (panel ? panel.querySelector('.panel-head') : document.querySelector('.side')).getBoundingClientRect().bottom;
+      const panel = el.closest('#panel'); const head = (panel ? panel.querySelector('.panel-head') : document.querySelector('.side')).getBoundingClientRect().bottom;
+      const sticky = panel ? null : document.querySelector('html[data-narrow] main .stick');
+      const above = Math.max(head, sticky && getComputedStyle(sticky).position === 'sticky' ? sticky.getBoundingClientRect().bottom : 0);
       const r = el.getBoundingClientRect(); (panel ?? window).scrollBy(0, r.top - Math.max(Math.max(above, 0) + 24, innerHeight - ${px} + 40 - r.height)); })()`);
     await frames();
     const before = await where();
@@ -2083,6 +2092,16 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.ok(!(await menuOpen()));
   }));
 
+  it('focuses the current view on opening and when resizing to desktop', () => device(390, 844, true, async () => {
+    await open();
+    await go('jobs');
+    await until(() => has('input[type="search"]'), 'Jobs');
+    await openMenu();
+    assert.equal(await focusKey(), 'nav-jobs');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await until(async () => !(await menuOpen()) && (await focusKey()) === 'nav-jobs', 'desktop current view focused');
+  }));
+
   it('spares a moving menu where less motion is asked for', () => device(390, 844, true, async () => {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     try {
@@ -2135,7 +2154,16 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }));
   }
 
-  for (const [width, height, touch] of [[360, 440, true], [740, 360, true], [900, 900, false], [1440, 900, false]]) {
+  for (const [width, height] of [[360, 440], [740, 360]]) {
+    it(`sticks the filters at the top on a short window ${width}x${height}`, () => device(width, height, true, async () => {
+      long(); await open(); await go('jobs'); await until(() => has('input[type="search"]'), 'Jobs');
+      await run(`document.querySelector('main').style.minHeight = '3000px'; scrollTo(0, 900)`);
+      await frames();
+      assert.ok(Math.abs((await rect('.filters')).top) < 1);
+      assert.ok((await rect('.side')).bottom <= 0);
+    }));
+  }
+  for (const [width, height, touch] of [[900, 900, false], [1440, 900, false]]) {
     it(`sticks no filters at ${width}x${height}`, () => device(width, height, touch, async () => {
       long();
       await open();
@@ -2178,14 +2206,14 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await go('jobs');
       await until(() => has('input[type="search"]'), 'Jobs');
       assert.equal(await chosen(), 'list');
-      // Saving something else writes the desktop's choice back as it was.
+      // Saving something else leaves the desktop's choice alone.
       await click('[data-focus="toggle-closed"]');
       await until(() => world.saved.length === 1, 'a save');
-      assert.deepEqual([world.saved[0].view, world.saved[0].needsView, world.saved[0].phoneView], ['board', 'board', undefined]);
+      assert.deepEqual(world.saved[0], { showClosed: true });
       await click('[data-focus="layout-board"]');
       await until(() => has('.board'), 'the board');
       await until(() => world.saved.length === 2, 'the choice saved');
-      assert.deepEqual([world.saved[1].view, world.saved[1].phoneView, world.saved[1].phoneNeedsView], ['board', 'board', undefined]);
+      assert.deepEqual(world.saved[1], { phoneView: 'board' });
       await open();
       await go('jobs');
       await until(() => has('.board'), 'the phone’s board, remembered');

@@ -400,7 +400,7 @@ describe('factory extension service with the real engine', { skip: !hasGo && 'Go
     assert.equal(list.status, 200);
     assert.deepEqual(list.value.jobs, []);
     const settings = { theme: 'dark', view: 'board', showClosed: true, collapsed: [] };
-    assert.equal((await call(service, '/api/preferences', { directory: dir, method: 'PUT', body: JSON.stringify(settings) })).status, 200);
+    assert.equal((await call(service, '/api/preferences', { directory: dir, method: 'PUT', body: JSON.stringify({ theme: settings.theme, view: settings.view, showClosed: settings.showClosed }) })).status, 200);
     assert.deepEqual((await call(service, '/api/preferences', { directory: dir })).value.preferences, { ...settings, needsView: 'list' });
     assert.equal((await call(service, '/api/jobs/001-none', { directory: dir })).status, 404);
     assert.equal(service.engines().length, 1);
