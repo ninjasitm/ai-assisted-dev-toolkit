@@ -4,6 +4,7 @@ This project has no shell. Where the toolkit's instructions give one of these co
 
 | Command in the instructions | Operation |
 | --- | --- |
+| `date` | `practice_date` (UTC) |
 | The project's test command, `node --test test.js` | `practice_run_tests` |
 | `nitm factory transition <<'JSON' … JSON` | `practice_factory_transition` with the JSON as `request` |
 | `nitm factory wait <job>` | `practice_factory_wait`. It returns `timeout` after 45 seconds: wait again, as for any `timeout` |

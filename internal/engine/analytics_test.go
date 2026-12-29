@@ -205,7 +205,7 @@ func TestAnalyticsStopsAbandonedAndAdopted(t *testing.T) {
 	if len(got.Now.Open) != 1 || len(got.Now.Stopped) != 1 || len(got.Now.Pending) != 1 || got.Now.Pending[0][1] != "stuck" {
 		t.Fatalf("%+v", got.Now)
 	}
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	has(t, sums(r.analytics()), map[string]float64{"abandoned ": 1})
 	if _, ok := sums(r.analytics())["lead "]; ok {
 		t.Fatal("an abandoned job has no time to merge")

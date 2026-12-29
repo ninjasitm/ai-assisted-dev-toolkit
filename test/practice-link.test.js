@@ -8,6 +8,32 @@ const path = require('node:path');
 const contain = require('../bin/practice/contain.js');
 const { createPractice } = require('../bin/practice-link.js');
 
+test('practice exposes a read-only clock for the intake date', { skip: process.platform !== 'linux' }, (t) => {
+  const { spawnSync } = require('node:child_process');
+  const profile = require('../bin/practice/profile.js');
+  const repo = require('../bin/practice/git.js');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'practice-date-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const project = path.join(root, 'project'), state = path.join(root, 'state');
+  fs.mkdirSync(project); fs.mkdirSync(state);
+  fs.writeFileSync(path.join(project, 'README.md'), 'practice\n');
+  repo.createRepository(project);
+  const calls = [
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'date', arguments: {} } },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'date', arguments: { command: 'anything' } } },
+  ];
+  const child = spawnSync(process.execPath, [path.join(__dirname, '../bin/practice/tools.js'), project, state, process.execPath, process.execPath, '--already-contained'],
+    { input: `${calls.map(JSON.stringify).join('\n')}\n`, encoding: 'utf8', timeout: 10000 });
+  assert.equal(child.status, 0, child.stderr);
+  const replies = Object.fromEntries(child.stdout.trim().split('\n').map((line) => { const value = JSON.parse(line); return [value.id, value]; }));
+  assert.ok(replies[1].result.tools.some((tool) => tool.name === 'date'));
+  assert.match(replies[2].result.content[0].text, /^exit 0\n\d{4}-\d\d-\d\dT/);
+  assert.equal(replies[3].result.isError, true);
+  assert.ok(profile.OPERATIONS.includes('practice_date'));
+  assert.match(fs.readFileSync(profile.INSTRUCTIONS, 'utf8'), /`date`.*`practice_date`/);
+});
+
 test('practice disables titles and exposes only the announced model to subagents', () => {
   const { globalConfig } = require('../bin/practice/profile.js');
   for (const [provider, model] of [

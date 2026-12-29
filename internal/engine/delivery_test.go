@@ -345,7 +345,7 @@ func TestDeliveryNothingForClosedOrAccepted(t *testing.T) {
 	q := r.question("q1", nil)
 	r.own(q, "ses_a")
 	r.answerFromBrowser("r2", q, "a", "")
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	if got := r.claim("ses_a"); got["status"] != "none" {
 		t.Fatal("abandoned:", got)
 	}

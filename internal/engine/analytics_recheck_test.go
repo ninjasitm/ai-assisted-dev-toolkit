@@ -86,7 +86,7 @@ func TestAnalyticsRevisionsKeepTheirGeneration(t *testing.T) {
 	r.cli("analytics off", "", contract.ExitOK)
 	r.set(map[string]any{"round": 3})
 	r.cli("analytics on", "", contract.ExitOK)
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	got := sums(r.analytics())
 	has(t, got, map[string]float64{"request spec_confirmation": 1, "abandoned ": 1})
 	if len(got) != 2 {

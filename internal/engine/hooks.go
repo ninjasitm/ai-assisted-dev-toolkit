@@ -214,7 +214,7 @@ func gate(root, stateDir string, data []byte) (gateReply, contract.ExitCode) {
 	if f.stateDir, err = factoryStateDir(f.repo, stateDir); err != nil {
 		return gateSays(gateError, gateLost)
 	}
-	if f.store, err = state.OpenExisting(f.stateDir, state.Options{}); err != nil {
+	if f.store, err = state.OpenExisting(f.stateDir, state.Options{PrepareJob: trackStages}); err != nil {
 		if !errors.Is(err, state.ErrNotFound) {
 			return gateSays(gateError, gateLost)
 		}

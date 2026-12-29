@@ -31,12 +31,14 @@ A feature the user **supplied** that no roadmap initiative covers is not `full_f
 
 **Intake gate** (rows 6 to 9 when you asked questions, propose plan-only, or an outcome needs confirming, which rows 7 to 9 always do): show answers, route and why; ask: 1 continue, 2 change, 3 use the spec route (when proposing plan-only). For a route that needs a PRD, the gate shows the outcome, scope and what's out, users, and success measures, and asks once. That answer confirms the outcome and the intent to write a PRD; an existing approved PRD is confirmed here by reference.
 
+In the outcome summary (intake gate), show due date, type, priority, parent and follow-up, marking your proposals; no extra stop. The user's values win; otherwise run `date`, propose a realistic due date, and use priority `normal`. `parent` is the existing roadmap feature, PRD story or tracker epic this job belongs to, never its own ticket; if none, omit it. A ticket's key and URL come from the user or tracker, never guess; omit an unknown URL. In an autonomous run your values stand.
+
 ## Create the job
 
 1. Feature folder: reuse the matching `<root>/<KEY>-<slug>/` or `<root>/<slug>/`; several matches: ask. New ones go to the first root without `*`, or into the one app a `*` root matches (say which). `<KEY>` is a ticket key like `ABC-12`.
 2. If an open job already has this `feature_dir`, resume it; do not create a second.
 3. Id `<NNN>-<slug>`: one above the highest number in `factory/jobs/` and `factory/archive/`.
-4. `create` (on `job_exists`, take the next number) with `record`: `route`, `stage` (`plan` for plan-only, else `spec`), `spec_route` (`plan-only` or `spec`), `feature_dir`, `issue_key` (or `null`), `size` `unclear`, `tracking` `none`, `worktree` (`false` for in-place), `worktree_path` `null`; `retro`/`learn` `true` only if asked. A `full_feature` with an approved PRD already also gets `outcome` `{"prd":"<its path>"}` (plus `initiative` where there is a roadmap); the engine refuses the Spec without it.
+4. `create` (on `job_exists`, take the next number) with `record`: `dueDate` (`YYYY-MM-DD`), `type` (`feature`, `fix`, `improvement`, `upkeep`), `priority` (`high`, `normal`, `low`), `route`, `stage` (`plan` for plan-only, else `spec`), `spec_route` (`plan-only` or `spec`), `feature_dir`, `issue_key` and `issue_url` when known, `parent` and `followsUp` when known, `size` `unclear`, `tracking` `none`, `worktree` (`false` for in-place), `worktree_path` `null`; `retro`/`learn` `true` only if asked. A `full_feature` with an approved PRD already also gets `outcome` `{"prd":"<its path>"}` (plus `initiative` where there is a roadmap); the engine refuses the Spec without it.
 5. Write `factory/jobs/<id>/intake.md`: the request verbatim under `## Original request` (only if the user typed it), questions and answers, `## Route` with its reason.
 
 ## PRD (only `full_feature` or multi-phase work, with no approved one)

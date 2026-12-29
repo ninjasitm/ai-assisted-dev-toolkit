@@ -57,7 +57,7 @@ func TestAnalyticsEraseIsFinal(t *testing.T) {
 	r.cli("analytics erase", "", contract.ExitOK)
 	r.cli("analytics on", "", contract.ExitOK)
 	// The step ends now, but it began before the erase.
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	got := r.analytics()
 	has(t, sums(got), map[string]float64{"abandoned ": 1})
 	for k := range sums(got) {

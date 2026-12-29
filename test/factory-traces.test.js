@@ -50,6 +50,10 @@ test('plan-only trace: the job starts at stage plan and never reads or copies sp
   const create = t.events.find((e) => e.step === 'create-job');
   assert.equal(create.stage, 'plan', 'a confirmed plan-only job starts at stage plan');
   assert.equal(create.spec_route, 'plan-only');
+  assert.match(create.dueDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(create.type, 'feature');
+  assert.equal(create.priority, 'normal');
+  assert.ok(t.events.find((e) => e.step === 'plan-gate').estimateMinutes > 0);
   assert.equal(t.events.findIndex((e) => e.step === 'create-job'), t.events.findIndex((e) => e.step === 'intake-gate') + 1, 'job is created right after the intake gate');
   for (const e of t.events) {
     assert.ok(!(e.stage === 'spec' || e.stage === 'awaiting-spec'), 'no spec stage in ' + e.step);
