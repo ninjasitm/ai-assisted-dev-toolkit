@@ -10,9 +10,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const yaml = require('yaml');
-const { triggers } = require('../scripts/v7-promote');
-const { evalProof, mergedPull } = require('./helpers/eval-proof.js');
-const signing = { skip: process.platform === 'win32' && 'The release signer needs the Linux bubblewrap sandbox' };
+const { sign, contentTree, triggers } = require('../scripts/v7-promote');
+const { issuer, suiteReport, comparisonReport, mergedPull } = require('./helpers/eval-proof.js');
+const signing = { skip: process.platform !== 'linux' && 'The release signer needs the Linux bubblewrap sandbox' };
 
 const script = path.join(__dirname, '../scripts/v7-promote.js');
 const workflow = yaml.parse(fs.readFileSync(path.join(__dirname, '../.github/workflows/publish.yml'), 'utf8'));
@@ -40,9 +40,22 @@ function fixture(t, fault = {}) {
   git(dir, 'config', 'user.name', 'Test');
   git(dir, 'config', 'user.email', 'test@example.invalid');
   write(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
-  git(dir, 'add', 'package.json');
+  const { scratch, key } = issuer(dir);
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const qualification = { qualified: true, codeSha256: 'a'.repeat(64), reviewSha256: 'b'.repeat(64) };
+  write(path.join(dir, 'evals/live/baseline/qualify.js'), `exports.qualification = () => (${JSON.stringify(qualification)});`);
+  git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'evaluated');
-  evalProof(dir);
+  const evaluated = git(dir, 'rev-parse', 'HEAD');
+  const tree = contentTree(dir, evaluated, version);
+  const report = path.join(scratch, 'paid.md'), scripted = path.join(scratch, 'scripted.md'), comparison = path.join(scratch, 'comparison.json');
+  const suite = { commit: evaluated, tree, version, evidence: scratch };
+  write(report, suiteReport(suite));
+  write(scripted, suiteReport({ ...suite, kind: 'scripted' }));
+  write(comparison, JSON.stringify({ ...comparisonReport(evaluated, version, scratch), ...qualification }));
+  sign({ cwd: dir, report, scripted, comparison, commit: evaluated, key, evidence: scratch });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'eval proof');
   const c = git(dir, 'rev-parse', 'HEAD');
 
   const packed = {

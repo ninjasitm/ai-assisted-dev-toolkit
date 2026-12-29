@@ -7,6 +7,7 @@ package engine
 // and a folder holding a checkout is left alone.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -675,6 +677,14 @@ func (f *factoryRun) pruneOne(job CleanupJob, opts CleanupOptions) (unsure []str
 	files := append(f.privateFiles(job), f.journalPath(job.Incarnation, "jobs"), f.journalPath(job.Incarnation, "archive"))
 	if err := errors.Join(f.private(files...), f.analyticsPlain()); err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "windows" {
+		p := filepath.Join(waiterDir(f.stateDir, job.ID), waiterFile)
+		want := waiterRecord(job.Incarnation)
+		if data, err := readPrivate(f.stateDir, p, int64(len(want))); !errors.Is(err, fs.ErrNotExist) &&
+			(err != nil || !bytes.Equal(data, want)) {
+			return nil, &refusal{skipChanged, p}
+		}
 	}
 	// A copied store retains the same incarnation and shares the original index.
 	index := indexPath(f.stateDir, job.Incarnation)

@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const PREFIX = 'nitm-t-';
-const tmp = os.tmpdir();
+const tmp = fs.realpathSync(os.tmpdir());
 const nested = process.env.NITM_TEST_ROOT === tmp && /^nitm-t-\d+-\w+$/.test(path.basename(tmp));
 const unset = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'OPENCODE_CONFIG', 'OPENCODE_CONFIG_DIR'];
 let root = tmp;

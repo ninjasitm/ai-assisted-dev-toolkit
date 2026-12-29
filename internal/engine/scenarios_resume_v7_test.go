@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,9 @@ import (
 func scenarioEngine(t *testing.T) string {
 	t.Helper()
 	binary := filepath.Join(t.TempDir(), "nitm")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-o", binary, "../../cmd/nitm").CombinedOutput(); err != nil {
 		t.Fatalf("build nitm: %v: %s", err, out)
 	}

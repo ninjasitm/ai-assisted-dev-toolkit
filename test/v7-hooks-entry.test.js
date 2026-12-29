@@ -44,6 +44,11 @@ test('linked worktrees inherit only a verified main checkout record', (t) => {
   put(path.join(gitdir, 'gitdir'), `${path.join(work, '.git')}\n`);
   put(record, '{"hooks":true}');
   assert.equal(hooksEnabled(nested), true);
+  if (process.platform === 'darwin' && /^\/private\/(?:var|tmp)\//.test(work)) {
+    put(path.join(gitdir, 'gitdir'), `${path.join(work, '.git').slice('/private'.length)}\n`);
+    assert.equal(hooksEnabled(nested), true, 'Git can record a macOS system alias');
+    put(path.join(gitdir, 'gitdir'), `${path.join(work, '.git')}\n`);
+  }
   if (process.platform === 'win32') {
     const alias = path.join(base, 'WORK', '.git');
     if (fs.existsSync(alias)) {

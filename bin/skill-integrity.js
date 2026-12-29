@@ -108,6 +108,9 @@ function discoverRoots(pkgRoot) {
         problems.push(`${show(dotRel)}: non-canonical dot-directory name (must be lowercase, no trailing dot or space)`);
         continue;
       }
+      // A case-folding lookup can open `Skills` using `skills`. Only the
+      // actual directory entry establishes a root; scanNames rejects aliases.
+      if (!fs.readdirSync(path.join(pkgRoot, dotRel)).includes(SKILLS_DIR)) continue;
       const rootRel = `${dotRel}/${SKILLS_DIR}`;
       const st = lstatOrNull(path.join(pkgRoot, rootRel));
       if (!st) continue;

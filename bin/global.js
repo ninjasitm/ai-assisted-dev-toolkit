@@ -8,6 +8,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { createReader, MAX_FILE_BYTES } = require('./doctor-reader.js');
 const { ownPaths } = require('./project-path.js');
+const { systemPath } = require('./engine.js');
 const { isShippedTemplate, crlfDigest, preserveCRLF } = require('./template-origin.js');
 const commands = require('./opencode-commands.js');
 const inventory = require('./global-inventory.json');
@@ -32,12 +33,12 @@ function checkKey(s) {
   return s;
 }
 function locations({ home = os.homedir(), root, xdg = process.env.XDG_CONFIG_HOME, projectState } = {}) {
-  home = path.resolve(home);
+  home = systemPath(home);
   const state = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
   // Config originals may contain API keys; project transactions never store them in the checkout.
   if (projectState) return { root: projectState, state: path.join(`${state}-projects`, hash(projectState)) };
   const config = path.join(home, '.config');
-  if (xdg && path.resolve(xdg) !== config) throw new Error('XDG_CONFIG_HOME differs from ~/.config; global mode is unavailable.');
+  if (xdg && systemPath(xdg) !== config) throw new Error('XDG_CONFIG_HOME differs from ~/.config; global mode is unavailable.');
   return { root: path.resolve(root || path.join(config, 'opencode')), state };
 }
 

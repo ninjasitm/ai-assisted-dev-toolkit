@@ -20,7 +20,7 @@ const ROOT = path.join(__dirname, '..');
 const PKG = require('../package.json');
 const [BIN] = Object.keys(PKG.bin);
 const skip = !hostTarget() && 'no engine target for this host';
-const noPractice = process.platform === 'win32' && 'In-app exercise preparation is supported on Linux/WSL2 only';
+const noPractice = process.platform !== 'linux' && 'In-app exercise preparation is supported on Linux/WSL2 only (macOS: #53)';
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm panel test ')));
@@ -383,7 +383,7 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
       const doctorCwd = type === 'monorepo' ? path.join(project, 'orders') : project;
       const callDoctor = `let lines=[];console.log=(...a)=>lines.push(a.join(' '));const r=require(${JSON.stringify(path.join(pkg, 'bin/cli.js'))}).cmdDoctor(${JSON.stringify(doctorCwd)},{});process.stdout.write(JSON.stringify({report:r.engine.setup,output:lines.join('\\n')}))`;
       const doctor = spawnSync(process.execPath, ['-e', callDoctor], { cwd: project, env: ENV, encoding: 'utf8', timeout: 60000 });
-      assert.equal(doctor.status, 0, doctor.stderr);
+      assert.equal(doctor.status, 0, `${type}/${stage} doctor: ${doctor.error || doctor.signal || ''}\n${doctor.stderr}`);
       const doctorOutput = JSON.parse(doctor.stdout);
       const doctorResult = doctorOutput.report;
       if (type === 'monorepo') assert.ok(doctorOutput.output.includes(project), 'doctor names the checkout root');

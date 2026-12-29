@@ -480,8 +480,13 @@ func (r *frig) waiting(ctx context.Context, decisionID string, timeout time.Dura
 		out, _, _ := waitFor(ctx, r.wt, r.storeDir, fjob, decisionID, timeout, 10*time.Millisecond)
 		done <- out
 	}()
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		for n := 0; !waiterHeld(waiterDir(r.storeDir, fjob)); n++ {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		dir := waiterDir(r.storeDir, fjob)
+		cell := ""
+		if decisionID != "" {
+			cell = (&factoryRun{stateDir: r.storeDir}).cellDir(r.job(), decisionID)
+		}
+		for n := 0; !waiterHeld(dir) || (cell != "" && !waiterHeld(cell)); n++ {
 			if n > 500 {
 				r.t.Fatal("no waiter appeared")
 			}
@@ -551,7 +556,7 @@ func TestWait(t *testing.T) {
 	}
 	// Of two waiters one gets the answer; neither writes.
 	first, second := r.waiting(ctx, "", time.Minute), r.waiting(ctx, d.DecisionID, time.Minute)
-	if v := r.read().Jobs[0].Delivery; (runtime.GOOS == "linux") != (v.Receiver == "waiting") {
+	if v := r.read().Jobs[0].Delivery; (runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "windows") != (v.Receiver == "waiting") {
 		t.Fatalf("%+v", v)
 	}
 	r.answerFromBrowser("r1", d, "approve", "")

@@ -38,26 +38,35 @@ func unlinkKind(parent *os.File, name string, info os.FileInfo) error {
 	var handle syscall.Handle
 	var statusBlock [2]uintptr
 	const (
-		deleteAccess        = 0x10000
-		nonDirectoryFile    = 0x40
-		directoryFile       = 1
-		openReparsePoint    = 0x200000
-		fileDispositionInfo = 4
+		deleteAccess          = 0x10000
+		readAttributes        = 0x80
+		nonDirectoryFile      = 0x40
+		directoryFile         = 1
+		openReparsePoint      = 0x200000
+		fileDispositionInfoEx = 21
+		deleteFile            = 1
+		posixUnlink           = 2
 	)
 	options := uintptr(nonDirectoryFile)
 	if data := info.Sys().(*syscall.Win32FileAttributeData); data.FileAttributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0 {
 		options = directoryFile
 	}
 	const share = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
-	status, _, _ := ntOpenFile.Call(uintptr(unsafe.Pointer(&handle)), deleteAccess,
+	status, _, _ := ntOpenFile.Call(uintptr(unsafe.Pointer(&handle)), deleteAccess|readAttributes,
 		uintptr(unsafe.Pointer(&attr)), uintptr(unsafe.Pointer(&statusBlock[0])), share, options|openReparsePoint)
 	if int32(status) < 0 {
 		code, _, _ := ntToDOS.Call(status)
 		return syscall.Errno(code)
 	}
-	defer syscall.CloseHandle(handle)
-	remove := byte(1)
-	if ok, _, err := setFileInfo.Call(uintptr(handle), fileDispositionInfo, uintptr(unsafe.Pointer(&remove)), 1); ok == 0 {
+	opened := os.NewFile(uintptr(handle), name)
+	defer opened.Close()
+	if current, err := opened.Stat(); err != nil || !os.SameFile(info, current) || Redirects(info) != Redirects(current) {
+		return ErrUnsafePath
+	}
+	// Legacy disposition leaves the name pending until all open handles
+	// close; cleanup and analytics need it unlinked before removing its parent.
+	remove := uint32(deleteFile | posixUnlink)
+	if ok, _, err := setFileInfo.Call(uintptr(handle), fileDispositionInfoEx, uintptr(unsafe.Pointer(&remove)), unsafe.Sizeof(remove)); ok == 0 {
 		return err
 	}
 	return nil

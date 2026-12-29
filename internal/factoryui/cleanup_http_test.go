@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,19 @@ func TestCleanupActsOnExactlyTheListedJobs(t *testing.T) {
 	r.abandon("004-four", four)
 	before = r.snapshot()
 	r.want(r.confirm(stale), 409, "changed")
+	// On Windows the first confirm leaves an empty serialization lock.
+	if runtime.GOOS == "windows" {
+		config, _ := os.UserConfigDir()
+		paths, err := filepath.Glob(filepath.Join(config, "nitm", "factory", "*", "cleanup.lock"))
+		if err != nil || len(paths) != 1 {
+			t.Fatalf("cleanup lock: %v %v", paths, err)
+		}
+		p := paths[0]
+		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			t.Fatalf("cleanup lock was not an empty file: %v %v", info, err)
+		}
+		before[p] = r.snapshot()[p]
+	}
 	r.unchanged(before)
 
 	plan, ids := r.preview("archive", true)

@@ -49,7 +49,15 @@ function commit(dir, message) {
 }
 
 // E is the evaluated commit: content, issuer and policy, no proof yet.
-function evaluated(t, required, requiredScripted) {
+const qualified = { qualified: true, codeSha256: 'a'.repeat(64), reviewSha256: 'b'.repeat(64) };
+const qualifier = `exports.qualification = ({root, state, pairs, suiteVerified}) => {
+  if (root !== require('path').resolve(__dirname, '../../..')) throw Error('wrong root');
+  if (!suiteVerified || pairs.length !== 24 || !require('fs').existsSync(require('path').join(state, 'runs', pairs[0].v6.run)))
+    throw Error('wrong qualification inputs');
+  return ${JSON.stringify(qualified)};
+};`;
+
+function evaluated(t, required, requiredScripted, source = qualifier) {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-scenario-12-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const dir = path.join(top, 'repo');
@@ -61,6 +69,7 @@ function evaluated(t, required, requiredScripted) {
   write(path.join(dir, 'content.txt'), 'content\n');
   const { scratch, key } = issuer(dir, required, requiredScripted);
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  if (source !== false) write(path.join(dir, 'evals/live/baseline/qualify.js'), source);
   const e = commit(dir, 'content');
   const tree = contentTree(dir, e, version);
   const reports = path.join(top, 'reports');
@@ -70,7 +79,7 @@ function evaluated(t, required, requiredScripted) {
   const evidence = path.join(top, 'state');
   fs.cpSync(path.join(reportFixtures, 'state'), evidence, { recursive: true });
   const comparison = path.join(reports, 'comparison.json');
-  fs.writeFileSync(comparison, JSON.stringify(comparisonReport(e, version, evidence)));
+  fs.writeFileSync(comparison, JSON.stringify({ ...comparisonReport(e, version, evidence), ...qualified }));
   const fixture = (over = {}) => suiteReport({ commit: e, tree, version, evidence, ...over });
   const signExisting = (over = {}) => sign({ cwd: dir, report, scripted, comparison, commit: e, key, evidence, ...over });
   const signIt = (over = {}, overScripted = {}) => {
@@ -97,7 +106,7 @@ const editProof = (f, edit) => {
   commit(f.dir, 'edit proof');
 };
 
-const signing = { skip: process.platform === 'win32' && 'The release signer needs the Linux bubblewrap sandbox' };
+const signing = { skip: process.platform !== 'linux' && 'The release signer needs the Linux bubblewrap sandbox' };
 test('12.1 a passing local run is bound to the exact content and issuer', signing, t => {
   const f = proven(t);
   const proof = check(f);
@@ -105,6 +114,7 @@ test('12.1 a passing local run is bound to the exact content and issuer', signin
   assert.deepEqual(proof.cells, [...cells].sort());
   assert.equal(proof.reportSha256, sha256(fs.readFileSync(f.report)));
   assert.equal(proof.scriptedSha256, sha256(fs.readFileSync(f.scripted)));
+  assert.equal(proof.comparisonSha256, sha256(fs.readFileSync(f.comparison)));
   assert.match(proof.audit.paid, /^[a-f0-9]{64}$/);
   assert.match(proof.audit.scripted, /^[a-f0-9]{64}$/);
   // The record written after the candidate does not change what was evaluated.
@@ -196,7 +206,8 @@ for (const mode of ['paid', 'scripted']) {
 }
 
 test('12.1 signing needs private evidence and checks both suite roots', signing, t => {
-  const f = proven(t);
+  const f = evaluated(t);
+  f.signIt();
   assert.throws(() => f.signExisting({ evidence: undefined }), /Supply --evidence/);
   const copy = path.join(f.top, 'second');
   fs.cpSync(f.evidence, copy, { recursive: true });
@@ -211,6 +222,8 @@ test('signing requires a passing comparison for this commit and every comparison
   f.signIt();
   const original = JSON.parse(fs.readFileSync(f.comparison));
   for (const change of [
+    x => { x.qualified = false; },
+    x => { x.reviewSha256 = 'invalid'; },
     x => { x.verdict = 'FAIL'; },
     x => { x.commit = 'a'.repeat(40); },
     x => { x.cells = []; },
@@ -222,6 +235,24 @@ test('signing requires a passing comparison for this commit and every comparison
     assert.throws(() => f.signExisting(), /comparison/i);
   }
   assert.throws(() => f.signExisting({ comparison: undefined }), /--comparison/);
+});
+
+for (const [label, source, expected] of [
+  ['missing', false, /missing.*qualify\.js/i],
+  ['digest mismatch', `exports.qualification = () => (${JSON.stringify({ ...qualified, codeSha256: 'c'.repeat(64) })})`, /qualification.*digest/i],
+  ['throws', `exports.qualification = () => { throw Error('failed') }`, /qualification could not run/i],
+  ['report claims qualified but review refuses', `exports.qualification = () => ({
+    qualified: false, reasons: ['missing\\x1b review', 'second', 'third', 'fourth']
+  })`, /not qualified.*missing review.*second.*third$/s],
+]) test(`signing refuses comparison qualification: ${label}`, signing, t => {
+  const f = evaluated(t, undefined, undefined, source);
+  assert.throws(() => f.signIt(), expected);
+});
+
+test('signing refuses to load an edited comparison qualifier', signing, t => {
+  const f = evaluated(t);
+  write(path.join(f.dir, 'evals/live/baseline/qualify.js'), 'throw new Error("must not load");');
+  assert.throws(() => f.signIt(), /no uncommitted changes/);
 });
 
 test('a comparison without sealed baseline evidence cannot be signed', signing, t => {

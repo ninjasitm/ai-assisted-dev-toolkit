@@ -1,12 +1,15 @@
 package engine
 
-// nitm factory wait blocks until a published decision is answered. It only
-// reads; the pickup is recorded by the resume or respond that follows.
+// nitm factory wait blocks until a published decision is answered. It records
+// no pickup; the resume or respond that follows does that.
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -31,9 +34,36 @@ var holdWaiterLock = holdWaiter
 
 func waiterHeld(dir string) bool { return waiterState(dir) == lockHeld }
 
-// waiterDir is what a live waiter holds a shared lock on: the record's own
-// job directory, so nothing has to be written.
+// waiterDir is the record directory; Windows locks a file in it instead.
 func waiterDir(stateDir, job string) string { return filepath.Join(stateDir, "jobs", job) }
+
+const waiterFile = "waiter.lock"
+
+func waiterRecord(incarnation string) []byte { return []byte("nitm waiter " + incarnation + "\n") }
+
+func (f *factoryRun) holdJobWaiter(j state.Job) (release func(), err error) {
+	dir := waiterDir(f.stateDir, j.ID)
+	if runtime.GOOS != "windows" {
+		return holdWaiterLock(dir)
+	}
+	// Windows needs a file to lock. Identify it as this job's so prune
+	// need not accept an unrelated empty file in the record directory.
+	err = f.privately(j, func() error {
+		p, want := filepath.Join(dir, waiterFile), waiterRecord(j.Incarnation)
+		got, err := readPrivate(f.stateDir, p, int64(len(want)))
+		if errors.Is(err, fs.ErrNotExist) {
+			if err := createPrivate(f.stateDir, p, want); err != nil {
+				return err
+			}
+		} else if err != nil || !bytes.Equal(got, want) {
+			return state.ErrUnsafePath
+		}
+		var lockErr error
+		release, lockErr = holdWaiterLock(dir)
+		return lockErr
+	})
+	return release, err
+}
 
 func waitResult(exit contract.ExitCode, code, message string) (factoryResult, contract.ExitCode, error) {
 	return factoryResult{SchemaVersion: contract.SchemaVersion, Outcome: exit.Outcome(), Code: code, Error: message}, exit, nil
@@ -90,7 +120,7 @@ func waitFor(ctx context.Context, root, stateDir, job, decisionID string, timeou
 		for _, id := range append(slices.Clone(watched), "") {
 			var release func()
 			if id == "" {
-				release, err = holdWaiterLock(waiterDir(f.stateDir, job))
+				release, err = f.holdJobWaiter(j)
 			} else {
 				release, err = f.holdDecision(j, id)
 			}

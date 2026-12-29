@@ -273,7 +273,7 @@ func (f *factoryRun) removeOwnedFolder(p string, saved *journal, record bool) er
 			if err != nil || key != keys[filepath.Dir(at)] || !sameFolder(filepath.Dir(f.stateDir), p, saved.Root) {
 				return &refusal{skipChanged, p}
 			}
-			if record && (e.Kind != "file" || state.CheckJobRevision(dir, name, saved.ID, saved.Incarnation) != nil) {
+			if record && !recordEntry(dir, e, saved) {
 				return &refusal{skipChanged, at}
 			}
 			return removeEntry(dir, name, e)

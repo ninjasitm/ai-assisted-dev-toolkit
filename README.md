@@ -34,6 +34,8 @@ For manual copying instead, see [Usage](#usage). For installer options and exist
 
 The npm installer requires Node 18 or newer. The standalone `nitm` engine runs without Node or Go. Release packages contain Linux, macOS (13 or newer) and Windows (10 or newer, Server 2016 or newer) builds for amd64 and arm64; WSL needs version 2. Native validation is pending outside Linux amd64.
 
+On Windows, `nitm tracker sync --local` and the protected host policy don't work yet: the engine refuses them because it can't check who may read or change their files. Factory and Analytics files have the same permissions as the folder they're in, normally your user profile. The in-app exercises need Linux or WSL 2.
+
 Install, patch and upgrade place the verified engine outside the project and print its absolute path and SHA-256. Project installs use `~/.nitm/engines/`; global OpenCode installs use `~/.config/opencode/nitm/engines/`. Each version, target and digest has its own directory. In the examples, substitute that verified path for `nitm` (`nitm.exe` on Windows). Setup leaves `PATH` unchanged.
 
 Automatic installation requires hard links so setup can publish a verified executable without overwriting an existing file. On Linux and macOS, your home and the directories down to the engine must belong to you and deny group and public writes. For a fresh global install, use a private umask such as `077` before running OpenCode or the installer. If setup reports an unsafe path or digest mismatch, inspect the reported location before retrying. Setup leaves conflicting files and permissions intact.

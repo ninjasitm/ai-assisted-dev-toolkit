@@ -132,7 +132,8 @@ function remove(dir) {
 function toolkitCopy() {
   const archive = path.join(__dirname, 'toolkit.json.gz');
   if (!fs.existsSync(archive)) return null;
-  const target = path.join(os.tmpdir(), `${COPY_PREFIX}${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
+  const temporary = fs.realpathSync(os.tmpdir());
+  const target = path.join(temporary, `${COPY_PREFIX}${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
   const extension = path.resolve(__dirname, '..');
   let inventory;
   let paths;
@@ -232,7 +233,7 @@ function toolkitCopy() {
     if (fs.existsSync(target)) {
       repair(target);
     } else {
-      const temp = fs.mkdtempSync(path.join(os.tmpdir(), `${COPY_PREFIX}${process.pid}-`));
+      const temp = fs.mkdtempSync(path.join(temporary, `${COPY_PREFIX}${process.pid}-`));
       try { repair(temp); fs.renameSync(temp, target); } finally { remove(temp); }
     }
     return path.join(target, 'bin/setup-facts-link.js');

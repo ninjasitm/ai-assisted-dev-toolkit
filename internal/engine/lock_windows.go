@@ -17,7 +17,6 @@ const (
 	lockFailImmediately = 1
 	lockExclusive       = 2
 	errLockViolation    = syscall.Errno(33)
-	waiterFile          = "waiter.lock"
 )
 
 func lockByte(f *os.File, flags uintptr) error {

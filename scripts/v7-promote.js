@@ -379,10 +379,12 @@ function suiteRuns(file, mode, version, commit, tree, state) {
 }
 
 function checkComparison(result, version, commit, paid, state) {
-  keys(result, ['schema', 'kind', 'version', 'commit', 'verdict', 'baseline', 'cells'], 'Comparison report');
+  keys(result, ['schema', 'kind', 'version', 'commit', 'verdict', 'baseline', 'cells', 'qualified', 'codeSha256', 'reviewSha256'], 'Comparison report');
   need(result.schema === 1 && result.kind === 'v6-v7-comparison' && result.version === version &&
     result.commit === commit && result.verdict === 'PASS' && Array.isArray(result.cells),
   'Comparison report must be PASS for this version and commit.');
+  need(result.qualified === true && hex(result.codeSha256, 64) && hex(result.reviewSha256, 64),
+    'Comparison report must be qualified and include code and review SHA-256 digests.');
   keys(result.baseline, ['version', 'commit', 'digest'], 'Comparison baseline');
   need(result.baseline.version === '6.0.0' && result.baseline.commit === baselineCommit && hex(result.baseline.digest, 64),
     'Comparison baseline identity is invalid.');
@@ -409,6 +411,30 @@ function checkComparison(result, version, commit, paid, state) {
     cells.push(item.cell);
   }
   return cells;
+}
+
+function checkQualification(root, git, commit, state, report) {
+  const file = 'evals/live/baseline/qualify.js';
+  need(/^100(?:644|755) blob [0-9a-f]+\t/.test(git('ls-tree', commit, '--', file)),
+    `Missing committed comparison qualifier: ${file}.`);
+  let result;
+  try {
+    // Start with an empty module cache so all comparison code comes from this checkout.
+    result = JSON.parse(execFileSync(process.execPath, ['-e', `
+      const { qualification } = require(process.argv[1]);
+      process.stdout.write(JSON.stringify(qualification(JSON.parse(require('node:fs').readFileSync(0, 'utf8')))));
+    `, path.join(root, file)], {
+      cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+      input: JSON.stringify({ root, state, pairs: report.cells, suiteVerified: true }),
+    }));
+  } catch {
+    throw new Error('Comparison qualification could not run. Check the committed qualifier and its dependencies.');
+  }
+  const reasons = Array.isArray(result?.reasons) ? result.reasons.filter(reason => typeof reason === 'string').slice(0, 3)
+    .map(reason => reason.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, 180)).filter(Boolean) : [];
+  need(result?.qualified === true, `Comparison is not qualified${reasons.length ? `: ${reasons.join('; ')}` : '.'}`);
+  need(result.codeSha256 === report.codeSha256 && result.reviewSha256 === report.reviewSha256,
+    'Comparison qualification digests differ from the report.');
 }
 
 function evalEnvironment(cwd, env = process.env) {
@@ -480,8 +506,10 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
   }
 
   // The eval tooling's own tests run here and nowhere in CI, on the content being signed.
-  need(contentTree(cwd, 'HEAD', version) === tree && git('status', '--porcelain', '--untracked-files=no').trim() === '',
+  need(git('rev-parse', 'HEAD').trim() === commit && git('status', '--porcelain', '--untracked-files=no').trim() === '' &&
+    git('status', '--porcelain', '--untracked-files=all', '--', 'evals').trim() === '',
     'Check out the evaluated commit, with no uncommitted changes, before signing');
+  checkQualification(path.resolve(cwd), git, commit, paidState, comparisonReport);
   const env = evalEnvironment(cwd);
   withEvalTmp(tmp => {
     const testEnv = { ...env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };

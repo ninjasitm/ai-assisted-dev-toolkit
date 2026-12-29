@@ -258,7 +258,7 @@ test('a killed command leaves no engine process and, off Windows, no copy', { sk
   if (!WINDOWS) nothingLeft(run);
 });
 
-test('a command killed during startup leaves no process, port or, off Windows, copy', { skip }, async (t) => {
+test('a command killed during startup closes its port and leaves no running engine; the next launch sweeps any copy', { skip }, async (t) => {
   // Right after spawn: the engine may not even have run yet.
   const early = start(t, { mode: 'slow', killAtSpawn: true });
   await until(() => early.code !== undefined || early.child.signalCode, 'the command was not killed');
@@ -274,7 +274,12 @@ test('a command killed during startup leaves no process, port or, off Windows, c
   await until(() => !alive(run.enginePid()) && run.closed, 'the engine outlived its parent', 2000);
   assert.equal(await closed(port), true);
   assert.equal(run.out, '');
-  if (!WINDOWS) nothingLeft(run);
+  // On macOS the child can listen before spawn returns and the launcher unlinks its copy.
+  if (process.platform === 'darwin') {
+    const next = start(t, { mode: 'error', tmp: run.tmp });
+    assert.equal(await next.ended(), 1);
+    nothingLeft(next);
+  } else if (!WINDOWS) nothingLeft(run);
 });
 
 test('the command stops when the process that started it is killed', { skip }, async (t) => {

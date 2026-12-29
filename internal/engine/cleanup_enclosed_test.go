@@ -5,6 +5,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,9 +79,9 @@ func TestCleanupRefusesAnEnclosingCheckout(t *testing.T) {
 				if planned(p) != "" || len(p.Skipped) != 1 || p.Skipped[0].Reason != skipCheckout || p.Skipped[0].Path == "" {
 					t.Fatalf("%+v", p)
 				}
-				before := len(r.tree())
+				before := r.tree()
 				r.clean(c.o)
-				if len(r.tree()) != before {
+				if !maps.Equal(r.tree(), before) {
 					t.Error("something changed")
 				}
 			})

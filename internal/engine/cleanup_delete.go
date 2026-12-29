@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -737,12 +738,22 @@ func (f *factoryRun) checkRecord(p string, jr *journal) error {
 			return &refusal{skipChanged, p}
 		}
 		for _, e := range jr.Entries {
-			if e.Kind != "file" || state.CheckJobRevision(dir, e.Path, jr.ID, jr.Incarnation) != nil {
+			if !recordEntry(dir, e, jr) {
 				return &refusal{skipChanged, filepath.Join(p, filepath.FromSlash(e.Path))}
 			}
 		}
 		return nil
 	})
+}
+
+func recordEntry(dir *os.Root, e entry, jr *journal) bool {
+	if e.Kind != "file" {
+		return false
+	}
+	if runtime.GOOS == "windows" && e.Path == waiterFile {
+		return e.Sum == fmt.Sprintf("%x", sha256.Sum256(waiterRecord(jr.Incarnation)))
+	}
+	return state.CheckJobRevision(dir, e.Path, jr.ID, jr.Incarnation) == nil
 }
 
 // privateFiles are what a prune of job writes or removes in the store.

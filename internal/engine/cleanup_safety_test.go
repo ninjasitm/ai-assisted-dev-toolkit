@@ -6,9 +6,40 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestCleanupRecordAfterAWaiter(t *testing.T) {
+	for _, foreign := range []bool{false, true} {
+		r := newFactory(t)
+		j := r.jobNamed("merged", "merged")
+		job := waiterDir(r.storeDir, "merged")
+		release, err := (&factoryRun{stateDir: r.storeDir, store: r.store()}).holdJobWaiter(j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release()
+		mine := filepath.Join(job, "waiter.lock")
+		if foreign {
+			write(t, mine, "mine")
+		}
+		before := r.tree()
+		result := r.clean(pruneAll)
+		if foreign {
+			kept(t, mine, "mine")
+			if len(result.Done) != 0 || len(result.Failed) != 1 || result.Failed[0].Path != mine {
+				t.Fatal(result)
+			}
+			if runtime.GOOS == "windows" && !maps.Equal(before, r.tree()) {
+				t.Fatal("refusing a foreign waiter file changed the job")
+			}
+		} else if len(result.Done) != 1 || exists(job) {
+			t.Fatalf("%s: ended waiter kept its record: %+v", runtime.GOOS, result)
+		}
+	}
+}
 
 func stepHook(t *testing.T, at string, call func()) {
 	t.Helper()
@@ -58,14 +89,14 @@ func TestCleanupKeepsOriginalJobWhenPruningCopiedStore(t *testing.T) {
 	if p := copied.preview(pruneAll); planned(p) != j.ID {
 		t.Fatalf("copy was not eligible: %+v", p)
 	}
-	before := r.tree()
+	before := copied.tree()
 	at := indexPath(r.storeDir, j.Incarnation)
 	got := copied.clean(pruneAll)
 	want := CleanupFailure{ID: j.ID, Reason: "index_other_owner", Path: at}
 	if len(got.Done) != 0 || len(got.Failed) != 1 || got.Failed[0] != want {
 		t.Errorf("want a reason that identifies the original owner: %+v", got)
 	}
-	if released(r.storeDir, j.Incarnation) || !maps.Equal(before, r.tree()) {
+	if released(r.storeDir, j.Incarnation) || !maps.Equal(before, copied.tree()) {
 		t.Error("pruning the copy changed the original job, sessions, answers, or the copy itself")
 	}
 }
@@ -308,7 +339,7 @@ func TestCleanupRefusesACheckoutInside(t *testing.T) {
 				}
 				before := r.tree()
 				r.clean(o)
-				if len(r.tree()) != len(before) {
+				if !maps.Equal(r.tree(), before) {
 					t.Error("something changed")
 				}
 			})

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -327,7 +328,7 @@ func TestAnalyticsBatch(t *testing.T) {
 	_ = filepath.WalkDir(filepath.Join(r.storeDir, "analytics"), func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			data, _ := os.ReadFile(p)
-			if info, _ := d.Info(); info.Mode().Perm()&0o077 != 0 {
+			if info, _ := d.Info(); runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 				t.Errorf("%s is %v", p, info.Mode())
 			}
 			if strings.Contains(string(data), "ses_child") || strings.Contains(string(data), "passwd") || strings.Contains(p, "ses_") {

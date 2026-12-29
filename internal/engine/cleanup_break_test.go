@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -279,9 +280,9 @@ func TestCleanupChangedAfterPreview(t *testing.T) {
 			r.jobNamed("merged", "merged")
 			digest := r.preview(o).Digest
 			write(t, filepath.Join(r.main, "factory/jobs/merged", change), name)
-			before := len(r.tree())
+			before := r.tree()
 			_, err := RunFactoryCleanup(context.Background(), r.main, r.storeDir, o, digest)
-			if !errors.Is(err, ErrCleanupChanged) || len(r.tree()) != before {
+			if !errors.Is(err, ErrCleanupChanged) || !maps.Equal(r.tree(), before) {
 				t.Fatal(name, o.Action, err)
 			}
 		}
@@ -292,7 +293,23 @@ func TestCleanupChangedAfterPreview(t *testing.T) {
 func TestCleanupCaseOnlyNames(t *testing.T) {
 	r := newFactory(t)
 	r.jobNamed("merged", "merged")
-	write(t, filepath.Join(r.main, "factory/jobs/MERGED/mine.txt"), "other case\n")
+	jobs := filepath.Join(r.main, "factory/jobs")
+	upper := filepath.Join(jobs, "MERGED")
+	if err := os.Mkdir(upper, 0700); errors.Is(err, fs.ErrExist) {
+		// This volume cannot hold both names. Present only the counterpart's
+		// spelling; a lowercase lookup must still not prune it.
+		original := filepath.Join(jobs, "merged")
+		temp := filepath.Join(jobs, "renaming")
+		if err := os.Rename(original, temp); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(temp, upper); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(upper, "mine.txt"), "other case\n")
 	r.clean(pruneAll)
 	if !r.bytesUnder()["other case\n"] {
 		t.Fatal("lost")

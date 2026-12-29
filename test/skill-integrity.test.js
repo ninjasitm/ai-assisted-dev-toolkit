@@ -205,8 +205,13 @@ test('case-folded aliases of reserved names and harness dirs are rejected (wrong
     ['src/repo/.AGENTS/skills/alpha/ref.md', /non-canonical dot-directory name/],
   ];
   for (const [rel, expected] of cases) {
-    await t.test(rel, { skip: process.platform === 'win32' && rel !== 'src/repo/Skill.md' && 'Windows aliases existing names or strips trailing dots' }, () => {
+    await t.test(rel, { skip: process.platform === 'win32' && rel.endsWith('.') && 'Windows strips trailing dots' }, () => {
       const root = makePkg();
+      // Ensure this actually creates a name with the wrong spelling on a folding volume.
+      const canonical = rel === 'src/repo/Skill.md' ? null : rel.replace('/.AGENTS/', '/.agents/').replace('/Skills/', '/skills/').replace('/skill.md', '/SKILL.md');
+      if (canonical && canonical !== rel) fs.rmSync(path.join(root, canonical), { force: true });
+      if (rel.includes('/.AGENTS/')) fs.rmSync(path.join(root, 'src/repo/.agents'), { recursive: true });
+      if (rel.includes('/Skills/')) fs.rmSync(path.join(root, 'src/repo/.agents/skills'), { recursive: true });
       write(root, rel, '---\nname: x\ndescription: y\n---\n');
       const { problems } = si.collect(root);
       assert.ok(problems.some((p) => expected.test(p)), `expected rejection of ${rel}:\n${problems.join('\n')}`);
@@ -214,19 +219,43 @@ test('case-folded aliases of reserved names and harness dirs are rejected (wrong
   }
 });
 
+test('a case-insensitive lookup must not turn a wrong-case directory into a skill root', t => {
+  const root = makePkg();
+  const canonical = path.join(root, 'src/repo/.agents/skills');
+  const wrong = `${canonical}-wrong`;
+  fs.renameSync(canonical, wrong);
+  const alias = path.join(path.dirname(canonical), 'Skills');
+  fs.renameSync(wrong, alias);
+  const lstat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (file, ...args) => lstat(file === canonical ? alias : file, ...args));
+  const { files, problems } = si.collect(root);
+  assert.ok(problems.some(p => p.includes('/Skills: wrong-case')));
+  assert.ok(Object.keys(files).every(p => !p.startsWith('src/repo/.agents/skills/')));
+});
+
 test('case-folded collisions in a directory that holds or sits inside a skill root are rejected', async (t) => {
   const cases = [
-    ['alpha file collision', (root) => write(root, 'src/repo/.agents/skills/alpha/REF.md', 'x'), /alpha: case-folded name collision/],
-    ['sibling dir collision', (root) => fs.mkdirSync(path.join(root, 'src/repo/.agents/Skills'), { recursive: true }), /case-folded name collision/],
-    ['NFC vs NFD', (root) => {
-      write(root, `src/repo/.agents/skills/alpha/caf${NFC_E_ACUTE}.md`, 'x');
-      write(root, `src/repo/.agents/skills/alpha/cafe${COMBINING_ACUTE}.md`, 'x');
-    }, /alpha: case-folded name collision/],
+    ['alpha file collision', 'src/repo/.agents/skills/alpha', 'ref.md', 'REF.md', /alpha: case-folded name collision/],
+    ['sibling dir collision', 'src/repo/.agents', 'skills', 'Skills', /case-folded name collision/],
+    ['NFC vs NFD', 'src/repo/.agents/skills/alpha', `caf${NFC_E_ACUTE}.md`, `cafe${COMBINING_ACUTE}.md`, /alpha: case-folded name collision/],
   ];
-  for (const [label, mutate, expected] of cases) {
-    await t.test(label, { skip: process.platform === 'win32' && label !== 'NFC vs NFD' && 'Windows filesystem folds filename case' }, () => {
+  for (const [label, parent, first, second, expected] of cases) {
+    await t.test(label, sub => {
       const root = makePkg();
-      mutate(root);
+      const dir = path.join(root, parent), read = fs.readdirSync;
+      if (first === 'skills') fs.mkdirSync(path.join(dir, second), { recursive: true });
+      else for (const name of [first, second]) write(root, `${parent}/${name}`, 'x');
+      const names = read(dir);
+      // Preserve the collision assertion when the host cannot store both spellings.
+      if (!names.includes(first) || !names.includes(second)) {
+        const listed = names.find(n => n === first || n === second);
+        const missing = listed === first ? second : first;
+        sub.mock.method(fs, 'readdirSync', (p, options) => {
+          const entries = read(p, options);
+          if (p !== dir || !options?.withFileTypes) return entries;
+          return [...entries, Object.create(entries.find(e => e.name === listed), { name: { value: missing } })];
+        });
+      }
       const { problems } = si.collect(root);
       assert.ok(problems.some((p) => expected.test(p)), `expected ${label}:\n${problems.join('\n')}`);
     });

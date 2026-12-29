@@ -17,6 +17,17 @@ func Run(run func() int) int {
 }
 
 func isolated(run func() int) (code int, err error) {
+	// macOS exposes its temporary directory through /var; fixtures test strict
+	// link checks on their own paths, not aliases chosen by the operating system.
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		return 1, err
+	}
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		if err := os.Setenv(name, tmp); err != nil {
+			return 1, err
+		}
+	}
 	// A killed helper's home is still removed by its parent test binary.
 	home, err := os.MkdirTemp(os.Getenv("NITM_GO_TEST_HOME"), "nitm-go-home-")
 	if err != nil {

@@ -20,7 +20,13 @@ const scratch = (fn) => {
 // Extract only our freshly packed draft. Published archives are read by exact member, not unpacked or run.
 function snapshot(archive) {
   return scratch((dir) => {
-    tar('-xzf', archive, '-C', dir, '--wildcards', 'package/src/*', 'package/package.json');
+    // Select exact members from the freshly packed draft; BSD tar has no --wildcards.
+    const members = tar('-tzf', archive).toString('utf8').split(/\r?\n/)
+      .filter((name) => name === 'package/package.json' || name.startsWith('package/src/'));
+    if (!members.includes('package/package.json')) throw new Error('Packed package.json is missing.');
+    const list = path.join(dir, 'members');
+    fs.writeFileSync(list, members.join('\n') + '\n', { mode: 0o600 });
+    tar('-xzf', archive, '-C', dir, '-T', list);
     const src = path.join(dir, 'package/src'), catalog = new Map();
     const add = (key, bytes) => {
       if (!catalog.has(key)) catalog.set(key, new Set());

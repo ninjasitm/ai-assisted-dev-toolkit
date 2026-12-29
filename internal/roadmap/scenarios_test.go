@@ -2,6 +2,7 @@ package roadmap
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestScenario13CrossAppMove(t *testing.T) {
 	}
 	after := snapshot(t, r.Root)
 	for path, v := range after {
-		if before[path] != v && path != JSONPath && path != MarkdownPath {
+		if before[path] != v && filepath.ToSlash(path) != JSONPath && filepath.ToSlash(path) != MarkdownPath {
 			t.Fatalf("unrelated path changed: %s", path)
 		}
 	}

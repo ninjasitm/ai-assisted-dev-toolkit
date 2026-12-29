@@ -50,6 +50,12 @@ const realGitPath = process.platform === 'win32' ? fs.realpathSync.native : fs.r
 
 function matchesBacklink(backlink, own) {
   if (backlink === own) return true;
+  // This plugin also runs without an installed engine. Accept only Apple's
+  // system alias here, not a link introduced inside the worktree's path.
+  if (process.platform === 'darwin' && own === `/private${backlink}`) {
+    const alias = /^\/(?:var|tmp)(?=\/)/.exec(backlink)?.[0];
+    return Boolean(alias && realGitPath(alias) === `/private${alias}`);
+  }
   if (process.platform !== 'win32' ||
       path.parse(backlink).root.toLowerCase() !== path.parse(own).root.toLowerCase() ||
       !fs.lstatSync(backlink).isFile()) return false;

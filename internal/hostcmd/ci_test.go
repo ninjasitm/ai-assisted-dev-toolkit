@@ -121,6 +121,13 @@ func TestCIProviderAuthorityAndUncertainOutcomes(t *testing.T) {
 	}
 	facts.Now = now.Add(-365 * 24 * time.Hour)
 	current, err := h.Current(context.Background(), intent)
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		// The protected policy reader has no owner/ACL verifier here.
+		if !errors.Is(err, authority.ErrRefused) {
+			t.Fatalf("unsupported policy reader did not refuse: %v", err)
+		}
+		t.Skip("protected policy ownership verification is implemented only on Linux and macOS")
+	}
 	if err != nil || time.Since(current.Now) > time.Minute || current.Now.Location() != time.UTC {
 		t.Fatalf("broker clock was not replaced: %v %v", current.Now, err)
 	}

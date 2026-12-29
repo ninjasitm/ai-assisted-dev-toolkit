@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -375,6 +376,16 @@ func TestLocalTrackerSyncReportOnly(t *testing.T) {
 		}
 		return code, result
 	}
+	if runtime.GOOS == "windows" {
+		if code, _ := run(payload(true, false, false)); code != contract.ExitRefused {
+			t.Fatalf("local tracker sync did not refuse unverified Windows state: %d", code)
+		}
+		if _, err := os.Lstat(h.State); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("refused sync touched state: %v", err)
+		}
+		sameTree(t, before, tree(t, h.Root))
+		return
+	}
 	for i := 0; i < 2; i++ {
 		code, r := run(payload(true, false, false))
 		if code != contract.ExitOK || len(r.Pending) != 1 || len(r.Unrecorded) != 0 {
@@ -405,6 +416,9 @@ func TestLocalTrackerSyncReportOnly(t *testing.T) {
 }
 
 func TestLocalTrackerSourceConflictNeverClaimedSaved(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local tracker writes require private state ACL verification on Windows")
+	}
 	h, _, _ := trackerFixture(t)
 	s, err := state.Open(h.State, state.Options{})
 	if err != nil {
@@ -428,6 +442,9 @@ func TestLocalTrackerSourceConflictNeverClaimedSaved(t *testing.T) {
 }
 
 func TestLocalSyncReusesOnlyVerifiedRoadmapDisposition(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("local tracker writes require private state ACL verification on Windows")
+	}
 	for _, tc := range []struct {
 		name                                             string
 		operational, pending, offline, conflict, missing bool

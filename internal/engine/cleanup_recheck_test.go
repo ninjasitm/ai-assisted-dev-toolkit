@@ -19,7 +19,11 @@ func (r *frig) job1() (dir string) {
 
 func TestCleanupWorktreeWithANewlineAndNoDotGit(t *testing.T) {
 	r := newFactory(t)
-	wt := filepath.Join(r.job1(), "nested\nwt")
+	name := "nested\nwt"
+	if runtime.GOOS == "windows" {
+		name = "nested wt" // Windows cannot name a directory with a newline.
+	}
+	wt := filepath.Join(r.job1(), name)
 	git(t, r.main, "worktree", "add", "-q", "--detach", wt)
 	if err := os.Remove(filepath.Join(wt, ".git")); err != nil {
 		t.Fatal(err)

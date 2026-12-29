@@ -2,10 +2,47 @@ package state
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestRootedRemoveOpenEntry(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "owner", "batch")
+	if err := os.Mkdir(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("owned"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parent, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	owner, err := parent.OpenRoot("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	f, err := OpenRegular(owner, "batch", os.O_RDONLY)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	if err := RemoveFile(owner, "batch"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveDir(parent, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parent.Lstat("owner"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("owner remains visible: %v", err)
+	}
+}
 
 // A folder of the store that becomes a link after it was looked at is not written
 // to or deleted from, whether the link leaves the store or not.

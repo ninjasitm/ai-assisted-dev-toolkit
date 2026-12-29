@@ -96,6 +96,7 @@ function user(t) {
   fs.mkdirSync(host);
   toolStub(host, 'opencode', "console.log('2.4.3');"); // global mode asks its version
   const config = path.join(home, '.config');
+  const engineConfig = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : config;
   const run = (args, cwd, from = bin) => spawnSync(process.execPath, [path.join(from, 'cli.js'), ...args], {
     cwd, encoding: 'utf8', timeout: 120000,
     env: { ...process.env, PATH: host + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home, APPDATA: config,
@@ -107,7 +108,7 @@ function user(t) {
     return r.stdout.split('\n').filter((l) => l.includes('Usage statistics')).map((l) => l.replace(/^.*?Usage/, 'Usage'));
   };
   const files = () => {
-    const dir = path.join(config, 'nitm', 'factory');
+    const dir = path.join(engineConfig, 'nitm', 'factory');
     if (!fs.existsSync(dir)) return {};
     return Object.fromEntries(fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
       .map((e) => path.join(e.parentPath || e.path, e.name)).map((p) => [p, fs.readFileSync(p, 'utf8')]));

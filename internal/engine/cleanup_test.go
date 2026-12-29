@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -92,6 +94,7 @@ func (r *frig) tree() map[string]string {
 			return err
 		}
 		rel, _ := filepath.Rel(base, p)
+		rel = filepath.ToSlash(rel)
 		switch {
 		case d.Type()&fs.ModeSymlink != 0:
 			out[rel], err = os.Readlink(p)
@@ -100,6 +103,10 @@ func (r *frig) tree() map[string]string {
 		default:
 			var data []byte
 			data, err = os.ReadFile(p)
+			// Windows retains the empty lock file even when a run refuses.
+			if runtime.GOOS == "windows" && p == filepath.Join(r.storeDir, "cleanup.lock") && err == nil && len(data) == 0 {
+				return nil
+			}
 			out[rel] = string(data)
 		}
 		return err
@@ -300,7 +307,7 @@ func TestCleanupAfterLocalMerge(t *testing.T) {
 					}
 					later(t, 30*24*time.Hour)
 					AutoArchive(context.Background(), r.main, r.storeDir)
-					if got := r.clean(o); len(got.Done) != 0 || len(r.tree()) != len(before) {
+					if got := r.clean(o); len(got.Done) != 0 || !maps.Equal(r.tree(), before) {
 						t.Fatalf("touched: %+v", got)
 					}
 					return
@@ -391,7 +398,7 @@ func TestCleanupRefusesLinksAndStrangers(t *testing.T) {
 				}
 				before := r.tree()
 				r.clean(o)
-				if len(r.tree()) != len(before) {
+				if !maps.Equal(r.tree(), before) {
 					t.Error("something changed")
 				}
 			})
@@ -455,7 +462,7 @@ func TestCleanupChangedSincePreview(t *testing.T) {
 			if !errors.Is(err, ErrCleanupChanged) {
 				t.Fatal(err)
 			}
-			if len(r.tree()) != len(before) {
+			if !maps.Equal(r.tree(), before) {
 				t.Error("something changed")
 			}
 		})
@@ -639,7 +646,7 @@ func TestCleanupAnswerNotPickedUp(t *testing.T) {
 			t.Fatalf("%+v", p)
 		}
 		before := r.tree()
-		if got := r.clean(o); len(got.Done) != 0 || len(r.tree()) != len(before) {
+		if got := r.clean(o); len(got.Done) != 0 || !maps.Equal(r.tree(), before) {
 			t.Fatalf("touched: %+v", got)
 		}
 	}

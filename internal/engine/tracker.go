@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/authority"
@@ -65,6 +66,12 @@ func localTrackerSync(root, dir string, data []byte) (any, contract.ExitCode, er
 	_, dir, err = (TrackerHost{Root: root, State: abs}).paths()
 	if err != nil {
 		return nil, contract.ExitFailure, err
+	}
+	if runtime.GOOS == "windows" {
+		// Unix mode bits cannot verify private Windows state. Do not even
+		// create the store until there is an ACL check for this command.
+		return map[string]any{"schemaVersion": contract.SchemaVersion, "outcome": contract.OutcomeRefused,
+			"error": "local tracker sync cannot verify private state permissions on Windows"}, contract.ExitRefused, nil
 	}
 	if info, err := os.Stat(dir); err == nil && info.Mode().Perm()&0o077 != 0 {
 		return nil, contract.ExitFailure, errors.New("state is not private")

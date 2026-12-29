@@ -16,6 +16,32 @@ const ROOT = path.join(__dirname, '..');
 const TREES = ['repo', 'monorepo'];
 const SHA = 'a'.repeat(64);
 
+test('macOS system aliases normalize without resolving other home components', t => {
+  const real = t.mock.method(fs, 'realpathSync', p => {
+    assert.equal(p, '/var');
+    return '/private/var';
+  });
+  assert.equal(engine.systemPath('/var/folders/symlink/home', 'darwin'), '/private/var/folders/symlink/home');
+  assert.equal(engine.systemPath('/Users/symlink/home', 'darwin'), '/Users/symlink/home');
+  assert.equal(engine.systemPath('/var/folders/home', 'linux'), path.resolve('/var/folders/home'));
+  assert.equal(real.mock.callCount(), 1);
+});
+
+test('the engine puts its private copy under the real temporary directory', t => {
+  const root = tmpDir(t, 'nitm-copy-');
+  const base = path.join(root, 'temp');
+  const alias = path.join(root, 'alias');
+  fs.mkdirSync(base);
+  if (!require('./helpers/symlink.js')(t, base, alias, 'dir')) return;
+  const file = path.join(root, 'artifact');
+  fs.writeFileSync(file, 'verified fixture');
+  const sha256 = require('node:crypto').createHash('sha256').update('verified fixture').digest('hex');
+  t.mock.method(os, 'tmpdir', () => alias);
+  const copy = engine.materialize({ status: 'verified', file, sha256 });
+  t.after(copy.cleanup);
+  assert.equal(path.dirname(path.dirname(copy.file)), fs.realpathSync(base));
+});
+
 const snippet = (tree, name = 'bootstrap') => fs.readFileSync(path.join(ROOT, 'src', tree, '.claude', 'prompt-snippets', `${name}.md`), 'utf8');
 const ENGINE_FILES = ['engine', 'manual', 'fallback', 'roadmap', 'tracker', 'runner'].map((n) => `bootstrap-${n}`);
 

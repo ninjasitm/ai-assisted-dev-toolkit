@@ -21,7 +21,7 @@ async function runFiles(files, { args = [], timeoutMs, concurrency = 4, write = 
       const file = files[next++];
       const deadline = timeoutMs ?? fileTimeout(file);
       const result = await new Promise(resolve => {
-        const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-test-file-'));
+        const temporary = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nitm-test-file-'));
         const env = { ...process.env };
         delete env.NODE_TEST_CONTEXT;
         delete env.GITHUB_STEP_SUMMARY;

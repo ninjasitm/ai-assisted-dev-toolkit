@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -727,7 +728,11 @@ func TestExerciseReportIncludesEmptyLeftovers(t *testing.T) {
 
 func TestExerciseReportsRelayAndEngineLeftovers(t *testing.T) {
 	p := newPractice(t)
-	first := filepath.Join(t.TempDir(), "<first>, folder")
+	name := "<first>, folder"
+	if runtime.GOOS == "windows" {
+		name = "first, folder"
+	}
+	first := filepath.Join(t.TempDir(), name)
 	second := filepath.Join(t.TempDir(), "second")
 	for _, dir := range []string{first, second} {
 		if err := os.Mkdir(dir, 0700); err != nil {

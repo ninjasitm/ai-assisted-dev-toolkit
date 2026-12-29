@@ -23,6 +23,15 @@ const ARCH_NAMES = { x64: 'amd64', arm64: 'arm64' };
 
 const digest = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
+// macOS exposes two system directories through aliases. Do not resolve any
+// user-controlled components below them: installation still checks each one.
+function systemPath(input, platform = process.platform) {
+  const absolute = (platform === 'darwin' ? path.posix : path).resolve(input);
+  const alias = platform === 'darwin' && /^\/(?:tmp|var)(?=\/|$)/.exec(absolute)?.[0];
+  if (alias && fs.realpathSync(alias) === `/private${alias}`) return `/private${absolute}`;
+  return absolute;
+}
+
 class EngineIntegrityError extends Error {}
 const refuse = (why) => new EngineIntegrityError(`Engine integrity check failed: ${why}. Nothing was written; reinstall the package from the registry.`);
 
@@ -106,7 +115,7 @@ function materialize(engine) {
   if (!engine || engine.status !== 'verified') throw new Error('No verified engine for this host.');
   const bytes = readRegular(engine.file, path.basename(engine.file));
   if (digest(bytes) !== engine.sha256) throw refuse(`artifact changed after verification: ${path.basename(engine.file)}`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-engine-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nitm-engine-'));
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
   try {
     const file = path.join(dir, path.basename(engine.file));
@@ -168,7 +177,7 @@ function installedPlan(engine, version, projectRoot, mode = 'project', home = os
   if (!/^[0-9A-Za-z][0-9A-Za-z.+-]*$/.test(version) ||
       !/^[a-z]+-(amd64|arm64)$/.test(engine.target) || !/^[a-f0-9]{64}$/.test(engine.sha256))
     throw new Error('Invalid engine installation identity.');
-  home = path.resolve(home);
+  home = systemPath(home);
   const root = mode === 'global' ? path.join(home, '.config', 'opencode', 'nitm', 'engines')
     : path.join(home, '.nitm', 'engines');
   const file = path.join(root, version, engine.target, engine.sha256,
@@ -209,7 +218,7 @@ function recoveryStage(file, target) {
 }
 
 function inspectInstalled(plan, home = os.homedir()) {
-  const absoluteHome = path.resolve(home);
+  const absoluteHome = systemPath(home);
   const relative = path.relative(absoluteHome, plan.file);
   if (!relative || relative.startsWith(`..${path.sep}`) || relative === '..' || path.isAbsolute(relative))
     throw new Error('Unsafe engine installation path.');
@@ -262,7 +271,7 @@ function installVerified(engine, plan, home = os.homedir(), { recovering = false
   const bytes = readRegular(engine.file, path.basename(engine.file));
   if (digest(bytes) !== plan.sha256 || engine.sha256 !== plan.sha256)
     throw refuse('artifact changed after verification');
-  const base = path.resolve(home);
+  const base = systemPath(home);
   let dir = base;
   for (const part of path.relative(base, path.dirname(plan.file)).split(path.sep)) {
     dir = path.join(dir, part);
@@ -294,6 +303,6 @@ function installVerified(engine, plan, home = os.homedir(), { recovering = false
 
 module.exports = {
   DIST, BUNDLE_DIR, PIN_FILE, EngineIntegrityError,
-  hostTarget, verifyBundle, resolveEngine, identity, materialize, runEngine, extract,
+  hostTarget, verifyBundle, resolveEngine, identity, materialize, runEngine, extract, systemPath,
   installedPlan, inspectInstalled, installVerified,
 };

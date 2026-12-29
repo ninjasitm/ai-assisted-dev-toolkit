@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -12,10 +13,17 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
+
+func windowsRenameDenied(err error) bool {
+	const sharingViolation = syscall.Errno(32)
+	return runtime.GOOS == "windows" && (errors.Is(err, os.ErrPermission) || errors.Is(err, sharingViolation))
+}
 
 // storeFolders are the folders the engine keeps for a job, by name.
 func (r *frig) storeFolders(incarnation string) map[string]string {
@@ -41,6 +49,9 @@ func linkAway(t *testing.T, dir, elsewhere string) {
 			t.Fatal(err)
 		}
 	} else if err != nil {
+		if windowsRenameDenied(err) {
+			t.Skipf("Windows prevents renaming the open directory: %v", err)
+		}
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(elsewhere, "mine.txt"), "mine")
@@ -242,6 +253,9 @@ func TestAFolderSwappedAfterItWasOpenedIsLeftAlone(t *testing.T) {
 			write(t, filepath.Join(decoy, "mine.txt"), "mine")
 			before = treeOf(t, decoy)
 			if err := os.Rename(dir, dir+".aside"); err != nil {
+				if windowsRenameDenied(err) {
+					t.Skipf("Windows prevents renaming the open directory: %v", err)
+				}
 				t.Fatal(err)
 			}
 			if err := os.Symlink(decoy, dir); err != nil {
@@ -353,6 +367,7 @@ func TestOnlyThisFileTouchesTheStore(t *testing.T) {
 	names = append(names, stores...)
 	used := map[string]bool{}
 	for _, name := range names {
+		name = filepath.ToSlash(name)
 		if name == "../state/rooted.go" || strings.HasPrefix(name, "../state/analytics") {
 			continue // InFolder itself; the statistics have their own checks
 		}

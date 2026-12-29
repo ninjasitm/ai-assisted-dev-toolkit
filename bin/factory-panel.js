@@ -156,7 +156,7 @@ function cmdFactoryPanel({ link = false, out } = {}) {
     if (engine.status !== 'verified') return fail(`factory panel needs the packaged engine, which is ${engine.status}: ${engine.reason}.`);
     const bytes = archive(engine);
     if (out === undefined) {
-      made = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-factory-panel-'));
+      made = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nitm-factory-panel-'));
       file = path.join(made, `factory-panel-${require('../package.json').version}-${engine.target}.zip`);
     } else {
       file = path.resolve(out);

@@ -57,6 +57,8 @@ Until both exist, every pull request into `main` and every promotion is refused.
 2. With that commit checked out and unchanged: `node scripts/v7-promote.js sign --report <paid suite report> --scripted <scripted suite report> --comparison <comparison.json> --commit <that commit> --key <private path> --evidence <state directory>`. Supply `--evidence` once for a shared state directory, or twice, paid first and scripted second. Signing checks the private evidence and audit marks, comparison verdict and digest, runs `npm run test:evals`, and requires both local and toolkit coverage checks to pass without skips.
 3. Commit only the written `release/qualification/<version>.evals.json`. Any other change, including one that arrives from `main`, needs new evals.
 
+Keep `comparison-review.json` in the paid evidence state. Before signing, the evaluated checkout rechecks comparison qualification against that review and the sealed runs; both the code and review digests must match the comparison report.
+
 A FAIL report for the same content in the report directory blocks signing. That only holds while the reports are kept there; whoever holds the key is trusted.
 
 Known limit: until the runner retains matcher-gap rerun approvals in evidence, a suite containing a replaced NOT_RUN cannot be signed; repeat it as a new suite.

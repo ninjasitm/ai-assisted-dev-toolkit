@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -215,7 +216,11 @@ func (r *rig) snapshot() map[string]string {
 		if err != nil {
 			return err
 		}
-		out[p] = fmt.Sprint(info.Mode(), info.ModTime().UnixNano())
+		out[p] = info.Mode().String()
+		// Windows directory listings need not report fresh directory metadata.
+		if runtime.GOOS != "windows" || !info.IsDir() {
+			out[p] += fmt.Sprint(info.ModTime().UnixNano())
+		}
 		if info.Mode().IsRegular() {
 			data, err := os.ReadFile(p)
 			if err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,8 +126,12 @@ func TestCleanupJournalTooLargeIsRefusedFirst(t *testing.T) {
 	r := newFactory(t)
 	dir := r.job1()
 	// Each target is six times as long in the journal.
-	target := strings.Repeat("<", 4000)
-	for i := range 2850 {
+	target, links := strings.Repeat("<", 4000), 2850
+	if runtime.GOOS == "darwin" {
+		// Darwin's symlink target limit is shorter; keep the journal over 64 MiB.
+		target, links = strings.Repeat("<", 1000), 11200
+	}
+	for i := range links {
 		if err := os.Symlink(target, filepath.Join(dir, "l"+strconv.Itoa(i))); err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +144,7 @@ func TestCleanupJournalTooLargeIsRefusedFirst(t *testing.T) {
 	if j, err := r.store().GetJob("merged"); err != nil || cleaned(j) {
 		t.Fatal("marked", err)
 	}
-	if names, err := os.ReadDir(dir); err != nil || len(names) != 2851 {
+	if names, err := os.ReadDir(dir); err != nil || len(names) != links+1 {
 		t.Fatal(len(names), err)
 	}
 	// Archive writes no journal and is as before.
