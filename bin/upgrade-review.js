@@ -105,7 +105,7 @@ function readProject(root, key, cli, own) {
 const lineOf = (parts) => new RegExp(`^${parts.map((part, i) => (i % 2 ? '(.+?)' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`);
 
 // Which project lines fill the old template's placeholder lines, and every value they show.
-function match(key, old, mine, values, unsure) {
+function match(key, old, mine, values, unsure, places) {
   const template = new Set(old.split('\n'));
   const theirs = mine.split('\n');
   const found = new Map();
@@ -122,6 +122,8 @@ function match(key, old, mine, values, unsure) {
       hit.slice(1).forEach((value, i) => {
         const name = parts[i * 2 + 1];
         if (value.includes('{{') || !value.trim()) return;
+        const seen = `${name}\0${value}`;
+        places.set(seen, (places.get(seen) || new Set()).add(`${key}:${at + 1}`));
         if (!values.has(name)) values.set(name, new Map());
         if (!values.get(name).has(value)) values.get(name).set(value, `${key}:${at + 1}`);
       });
@@ -181,15 +183,27 @@ function counts(text) {
   return out;
 }
 const times = (map, line) => map.get(line) || 0;
+// Where every occurrence went, counted: each list holds a line once for each of its occurrences.
 function compare(file) {
   const [template, old, neu, mine, draft] = [file.template, file.old, file.neu, file.mine, file.draft].map(counts);
-  return {
+  const found = { cut: [], dropped: [], returned: [], notTaken: [], wrote: [], removed: 0 };
+  const note = (list, line, n) => { for (; n > 0; n--) found[list].push(line); };
+  for (const line of new Set([mine, neu, draft, old, template].flatMap((map) => [...map.keys()]))) {
+    const [t, o, n, m, d] = [template, old, neu, mine, draft].map((map) => times(map, line));
+    const cut = Math.max(0, Math.min(n, m) - d); // both the project and the release have it
+    const missing = Math.max(0, m - d) - cut;
     // Theirs is whatever the old template does not have as it stands, the lines they filled in included.
-    dropped: [...mine.keys()].filter((l) => Math.min(times(mine, l) - times(template, l), times(mine, l) - times(draft, l)) > 0),
-    returned: [...old.keys()].filter((l) => Math.min(times(old, l), times(draft, l)) > times(mine, l)),
-    notTaken: [...neu.keys()].filter((l) => times(neu, l) > Math.max(times(old, l), times(draft, l))),
-    removed: [...template.keys()].reduce((sum, l) => sum + Math.max(0, Math.min(times(template, l), times(mine, l)) - times(draft, l)), 0),
-  };
+    const theirs = Math.min(missing, Math.max(0, m - t));
+    const left = Math.max(0, n - Math.max(o, d) - cut);
+    note('cut', line, cut);
+    note('dropped', line, theirs);
+    note('notTaken', line, left);
+    note('returned', line, Math.min(Math.max(o, t), d) - m);
+    note('wrote', line, d - Math.max(m, n, o, t));
+    // The rest is the old release's own text: taken out of the file, or deleted earlier and still out.
+    found.removed += missing - theirs + Math.max(0, n - Math.max(m, d) - left);
+  }
+  return found;
 }
 function rewritten(old, mine) {
   // Fences and rules match anything, so only lines with words say what was kept.
@@ -203,23 +217,16 @@ function rewritten(old, mine) {
 // Enough of a value to recognise it; the diffs have all of it.
 const brief = (value) => (value.length > 60 ? `${value.slice(0, 60).trimEnd()}…` : value);
 
-// A heading that only names its section. One that reads like a rule is listed with the rest.
-const titleOnly = (line) => /^#{1,6}\s/.test(line.trim()) && line.trim().split(/\s+/).length <= 7 &&
-  !/\b(must|never|always|only|no|not|don't|require[ds]?|mandatory|approv\w*|ask|before|after|forbidden|avoid)\b|[.!]|\{\{/i.test(line);
-
 // The project's lines that are certainly an old toolkit line with only its values filled in, with those values.
-// Anything less certain counts as written by the user. `seen` are all the project's distinct lines.
-function filledIn(file, seen) {
+// Certain: the line has words of its own and each value shows under the same placeholder somewhere else too.
+function filledIn(file, places) {
   const out = new Map();
   const old = file.old.split('\n');
   file.template.split('\n').forEach((line, i) => {
     const parts = line.split(PLACEHOLDER);
-    // Without words of its own, a template line proves nothing about who wrote the text.
     if (old[i] === line || (parts.filter((_, j) => !(j % 2)).join('').match(/[\p{L}\p{N}]/gu) || []).length < 3) return;
     const values = lineOf(parts).exec(old[i])?.slice(1);
-    // A placeholder at the end takes any added words too: a long value must be found on another line as well.
-    const value = (text) => text.trim().split(/\s+/).length <= 4 || seen.filter((other) => other.includes(text)).length > 1;
-    if (values?.every(value)) out.set(old[i], values);
+    if (values?.every((value, j) => places.get(`${parts[2 * j + 1]}\0${value}`)?.size > 1)) out.set(old[i], values);
   });
   return out;
 }
@@ -240,7 +247,7 @@ function folders(list) {
     .map(([folder, names]) => `- ${folder === '.' ? '(top)' : `${folder}/`}: ${names.sort().join(', ')}`);
 }
 
-function summarize(state, files) {
+function summarize(state, files, places) {
   const of = (kind) => files.filter((file) => file.kind === kind).sort((a, b) => byRule(a.path, b.path));
   const out = [];
   const section = (title, rows, count = rows.length) => {
@@ -248,9 +255,8 @@ function summarize(state, files) {
   };
 
   const merged = [...of('merged'), ...of('same'), ...of('declined')].sort((a, b) => byRule(a.path, b.path));
-  const seen = [...new Set(merged.flatMap((file) => file.mine.split('\n')))];
   // Each maps a file to its lines.
-  const own = new Map(), gone = new Map(), still = new Map(), returned = new Map(), notTaken = new Map(), wrote = new Map();
+  const cut = new Map(), own = new Map(), gone = new Map(), still = new Map(), returned = new Map(), notTaken = new Map(), wrote = new Map();
   const values = new Map(), unfilled = new Map();
   const add = (map, key, item) => map.set(key, (map.get(key) || new Set()).add(item));
   const list = (map, file, line) => map.set(file, [...(map.get(file) || []), line]);
@@ -258,22 +264,24 @@ function summarize(state, files) {
   for (const file of merged) {
     const found = compare(file);
     removed += found.removed;
-    const filled = filledIn(file, seen);
+    const filled = filledIn(file, places);
+    for (const line of found.cut) list(cut, file.path, line);
     for (const line of found.dropped) {
       const used = filled.get(line);
       list(!used ? own : used.every((value) => file.draft.includes(value)) ? still : gone, file.path, line);
     }
     for (const line of found.returned) list(returned, file.path, line);
-    for (const line of found.notTaken) if (!titleOnly(line)) list(notTaken, file.path, line);
-    const draft = counts(file.draft), mine = counts(file.mine), old = counts(file.old), neu = counts(file.neu);
-    for (const line of draft.keys()) if (![mine, old, neu].some((known) => known.has(line))) list(wrote, file.path, line);
+    for (const line of found.notTaken) list(notTaken, file.path, line);
+    for (const line of found.wrote) list(wrote, file.path, line);
+    const draft = counts(file.draft), mine = counts(file.mine);
     for (const use of file.inserted)
       if (times(draft, use.line) > times(mine, use.line)) add(values, `${use.name} = ${brief(use.value)} (from ${use.source})`, file.path);
     for (const [, name] of file.draft.matchAll(PLACEHOLDER)) if (!file.mine.includes(`{{${name}}}`)) add(unfilled, name, file.path);
   }
   const rows = (map) => [...map].map(([key, files]) => `- ${key.trim()} — ${[...files].join(', ')}`);
   const lineSection = (title, map) => section(title, byFile(map), total(map));
-  lineSection('Lines you wrote that the drafts drop', own);
+  lineSection('Lines the new release still has, but the draft lost', cut);
+  lineSection('Lines you wrote or filled in that the drafts drop', own);
   const filledCount = total(gone) + total(still);
   section('Toolkit lines you had filled in, removed or reworded by the release', [
     ...(gone.size ? ['Their value no longer appears in the file:', ...byFile(gone)] : []),
@@ -284,7 +292,7 @@ function summarize(state, files) {
   lineSection('Lines your agent wrote', wrote);
   section('Placeholders left unfilled', [...unfilled].map(([name, list]) => `- {{${name}}} in ${[...list].join(', ')}`));
   section('Values inserted', rows(values));
-  out.push(`Old toolkit lines removed: ${removed} (old release text that the merged files no longer have).`, '');
+  out.push(`Old toolkit lines removed: ${removed} (old release text that the merged files do not have, including lines you had deleted).`, '');
 
   const names = (title, list) => section(title, folders(list), list.length);
   names('Merged', of('merged'));
@@ -299,10 +307,11 @@ function summarize(state, files) {
   section('Kept, not reviewed', kept.length ? ["Approving keeps these as they are; edits in an old command file don't reach its new one.", ...kept] : [], kept.length);
 
   const change = of('merged').length, stay = ['same', 'declined', 'keep', 'kept'].reduce((sum, kind) => sum + of(kind).length, 0);
-  const open = of('conflict').length, hand = of('hand').length, dropped = total(own);
+  const open = of('conflict').length, hand = of('hand').length, dropped = total(own), lost = total(cut);
   const opening = [`${change} file${change === 1 ? ' changes' : 's change'} and ${stay} stay${stay === 1 ? 's as it is' : ' as they are'}.`,
     hand || open ? `${[hand && `${hand} need${hand === 1 ? 's' : ''} a proposal by hand`, open && `${open} still ha${open === 1 ? 's a conflict' : 've conflicts'}`].filter(Boolean).join(' and ')}.` : '',
-    dropped ? `${dropped} of the lines you wrote ${dropped === 1 ? 'is' : 'are'} dropped, listed directly below.` : 'None of the lines you wrote are dropped.',
+    lost ? `${lost} line${lost === 1 ? '' : 's'} the new release still has ${lost === 1 ? 'is' : 'are'} lost from the drafts, listed first.` : '',
+    dropped ? `${dropped} line${dropped === 1 ? '' : 's'} you wrote or filled in ${dropped === 1 ? 'is' : 'are'} dropped, listed directly below.` : 'No lines you wrote are dropped.',
     filledCount ? `${filledCount} toolkit line${filledCount === 1 ? ' you had filled in is' : 's you had filled in are'} removed or reworded by the release.` : ''];
   return `${[`# Upgrade review to ${state.to} (${state.layout})`, '', opening.filter(Boolean).join(' '), '', ...out].join('\n').trim()}\n`;
 }
@@ -328,14 +337,14 @@ function prepare(root, type, cli) {
   let previous = new Map();
   try { previous = new Map(JSON.parse(readOwn(path.join(dir, 'state.json'))).files.map((file) => [file.path, file])); } catch (_) { /* first run */ }
 
-  const values = new Map(), unsure = new Set(), sources = new Map();
+  const values = new Map(), unsure = new Set(), places = new Map(), sources = new Map();
   // Every old file the project still has tells what its values are.
   const source = (version, key) => {
     const id = `${version}:${key}`;
     if (!sources.has(id)) {
       const project = readProject(root, key, cli, own);
       const old = lf(archive.blobs[archive.versions[version][type][key]]);
-      sources.set(id, { ...project, old, found: project.reason ? new Map() : match(key, old, project.text, values, unsure) });
+      sources.set(id, { ...project, old, found: project.reason ? new Map() : match(key, old, project.text, values, unsure, places) });
     }
     return sources.get(id);
   };
@@ -358,7 +367,8 @@ function prepare(root, type, cli) {
     const release = lf(fs.readFileSync(shipped.get(key), 'utf8'));
     const mine = project.text, before = project.state.sha256;
     // Values found elsewhere may change between runs; that alone must not discard resolved work.
-    const inputs = sha(JSON.stringify([before, entry.version, project.old, release]));
+    const basis = sha(JSON.stringify([entry.version, project.old, release]));
+    const inputs = sha(JSON.stringify([before, basis]));
     const last = previous.get(key);
     const edited = last?.inputs === inputs ? readOwn(path.join(dir, 'drafts', key)) : null;
     const filled = (edited && last.filled) || fill({ ...project, neu: release }, values, unsure);
@@ -367,7 +377,7 @@ function prepare(root, type, cli) {
     if (edited) {
       draft = lf(edited.toString('utf8'));
       keep = last.keep;
-    } else if (last?.draft === before) {
+    } else if (last?.draft === before && last.basis === basis) {
       draft = mine; // already applied
     } else {
       const result = merge(dir, mine, old, neu);
@@ -383,7 +393,7 @@ function prepare(root, type, cli) {
       try { JSON.parse(draft); } catch (_) { [kind, reason] = ['hand', 'merged JSON does not parse']; }
     }
     put(dir, `drafts/${key}`, bytes);
-    return as(kind, { reason, before, mode: project.state.mode, draft: sha(bytes), inputs, keep, filled, text });
+    return as(kind, { reason, before, mode: project.state.mode, draft: sha(bytes), basis, inputs, keep, filled, text });
   });
 
   fs.rmSync(path.join(dir, 'diffs'), { recursive: true, force: true });
@@ -400,11 +410,12 @@ function prepare(root, type, cli) {
   }
   fs.rmSync(path.join(dir, 'release'), { recursive: true, force: true });
 
-  const state = { schema: 1, root, layout: type, to: cli.packageVersion(), record: record.parsed.files,
+  // Every review is its own: an earlier token, whatever it was applied with, ends here.
+  const state = { schema: 1, review: crypto.randomBytes(16).toString('hex'), root, layout: type, to: cli.packageVersion(), record: record.parsed.files,
     files: files.map(({ text, ...file }) => file) };
   const open = files.filter((file) => file.kind === 'conflict');
   if (!open.length) state.token = tokenOf(state);
-  const summary = summarize(state, files.map(({ text, ...file }) => ({ ...file, ...text })));
+  const summary = summarize(state, files.map(({ text, ...file }) => ({ ...file, ...text })), places);
   put(dir, 'summary.md', summary);
   put(dir, 'state.json', JSON.stringify(state));
   console.log(summary);
@@ -433,13 +444,10 @@ function replace(root, key, reviewed, content, cli) {
   }
 }
 
-// Removes the emptied list, with a copy among the backups. Skills still listed keep it.
-function removeRecord(root, record, state, backups, cli, copy = state.buf) {
-  if (record.skills?.length) return;
-  const backup = path.join(root, backups || backupFolder(root), ...RECORD.split('/'));
-  fs.mkdirSync(path.dirname(backup), { recursive: true });
-  fs.writeFileSync(backup, copy, { flag: 'wx', mode: state.mode });
-  cli.unlinkReviewed(root, RECORD, state);
+function backupRecord(root, folder, state) {
+  const copy = path.join(root, folder, ...RECORD.split('/'));
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  fs.writeFileSync(copy, state.buf, { flag: 'wx', mode: state.mode });
 }
 
 // A new folder for this run's backups; an existing one is never reused.
@@ -464,13 +472,13 @@ function apply(root, flags, type, cli) {
   try { state = JSON.parse(readOwn(path.join(dir, 'state.json'))); } catch (_) { /* refused below */ }
   if (!record?.parsed.files.length) {
     // An apply interrupted after its last entry still has its token here.
-    if (record && state?.token === flags.expect) removeRecord(root, record.parsed, record.state, null, cli);
+    if (record && !record.parsed.skills?.length && state?.token === flags.expect) cli.unlinkReviewed(root, RECORD, record.state);
     discard(dir);
     return console.log(`No files left in ${RECORD}: nothing to apply.`);
   }
   if (!state || state.token !== flags.expect || tokenOf(state) !== flags.expect || state.root !== root ||
       state.layout !== type || state.to !== cli.packageVersion())
-    throw new Error('The token does not match the last review. Run upgrade-review again; nothing was written.');
+    throw new Error('This token does not match the last review; an earlier one ends with every new review. Run upgrade-review again; nothing was written.');
   const named = (list, key) => list.some((name) => key === name || key.startsWith(`${name}/`));
   const skip = flags.skipPath || [], keep = flags.keep || [];
   for (const name of [...skip, ...keep])
@@ -505,7 +513,9 @@ function apply(root, flags, type, cli) {
   }
 
   put(dir, 'state.json', JSON.stringify({ ...state, choices })); // before the first write, for a retry
-  const backups = work.some((item) => item.bytes) ? backupFolder(root) : null;
+  // The list as it is goes into this run's backups before its first change; an earlier copy stays.
+  const backups = work.length ? backupFolder(root) : null;
+  if (backups) backupRecord(root, backups, record.state);
   const files = [...record.parsed.files];
   let current = record.state, wrote = 0;
   for (const { file, now, bytes } of work) {
@@ -523,7 +533,7 @@ function apply(root, flags, type, cli) {
   console.log(`Wrote ${wrote} files${backups ? `; backups in ${backups}` : ''}. Removed ${work.length} from the list.`);
   for (const entry of files) console.log(`Still listed: ${clean(entry.path)}`);
   if (files.length) return;
-  removeRecord(root, record.parsed, current, backups, cli, record.state.buf); // the copy is the list as it was
+  if (!record.parsed.skills?.length) cli.unlinkReviewed(root, RECORD, current); // skills still listed keep it
   discard(dir);
 }
 
@@ -540,4 +550,4 @@ function cmdUpgradeReview(cwd, flags) {
   return flags.expect === undefined ? prepare(root, type, cli) : apply(root, flags, type, cli);
 }
 
-module.exports = { cmdUpgradeReview };
+module.exports = { cmdUpgradeReview, summarize };
