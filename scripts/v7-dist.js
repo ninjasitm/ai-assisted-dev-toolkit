@@ -32,13 +32,19 @@ function build({ source, output, goVersion, revision }) {
   const env = { ...process.env, GOTOOLCHAIN: 'local', GOPROXY: 'off', GOWORK: 'off', GOFLAGS: '', CGO_ENABLED: '0' };
   const actual = execFileSync('go', ['env', 'GOVERSION'], { cwd: source, env, encoding: 'utf8' }).trim();
   if (actual !== goVersion) throw new Error(`Go version mismatch: expected ${goVersion}, got ${actual}`);
+  let version;
+  try { version = JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')).version; }
+  catch (_) { /* an unstamped engine records no toolkit version */ }
+  // Only pass a bounded, inert value to the linker; the engine checks exact version syntax.
+  const stamp = typeof version === 'string' && version.length > 0 && version.length <= 64 && !/[^0-9A-Za-z.+-]/.test(version)
+    ? ` -X github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine.toolkitVersion=${version}` : '';
   // Revision must be established by the release process against its reviewed checkout.
   fs.mkdirSync(output, { recursive: false });
   const artifacts = [];
   for (const target of targets) {
     const [GOOS, GOARCH] = target.split('-');
     const name = filename(target);
-    execFileSync('go', ['build', '-trimpath', '-buildvcs=false', '-ldflags=-buildid=', '-o', path.resolve(output, name), './cmd/nitm'], {
+    execFileSync('go', ['build', '-trimpath', '-buildvcs=false', `-ldflags=-buildid=${stamp}`, '-o', path.resolve(output, name), './cmd/nitm'], {
       cwd: source, env: { ...env, GOOS, GOARCH }, stdio: 'inherit'
     });
     artifacts.push({ target, file: name, sha256: digest(fs.readFileSync(path.join(output, name))) });

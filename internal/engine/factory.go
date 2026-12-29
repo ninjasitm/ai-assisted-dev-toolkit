@@ -17,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,6 +36,17 @@ const (
 	docsUpdated       = "updated"
 	docsNotApplicable = "not_applicable"
 )
+
+// Stamped by the distribution build; an unstamped engine has no known version.
+var toolkitVersion string
+
+const (
+	versionNumber     = `(0|[1-9][0-9]*)`
+	versionPrerelease = `(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`
+)
+
+var exactToolkitVersion = regexp.MustCompile(`^` + versionNumber + `\.` + versionNumber + `\.` + versionNumber +
+	`(-` + versionPrerelease + `(\.` + versionPrerelease + `)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
 
 type factoryRequest struct {
 	SchemaVersion    int                        `json:"schemaVersion"`
@@ -112,7 +124,7 @@ func refuse(code, text string) error  { return &factoryError{contract.ExitRefuse
 func invalid(code, text string) error { return &factoryError{contract.ExitFailure, code, text} }
 func waiting(code, text string) error { return &factoryError{contract.ExitWaiting, code, text} }
 
-// Fields a request may set. toolkit, id, createdAt and updatedAt are
+// Fields a request may set. toolkit, toolkitVersion, id, createdAt and updatedAt are
 // engine-set, evidence has its own operation, and acceptance belongs to the
 // decision operation; adoption preserves whatever the old record held.
 var factoryFields = setOf("feature feature_dir route spec_route outcome size branch worktree worktree_path " +
@@ -490,6 +502,9 @@ func (f *factoryRun) start() (state.Job, error) {
 			j.Factory[k] = v
 		}
 		j.Factory["toolkit"], j.Factory["id"] = json.RawMessage("7"), quoted(j.ID)
+		if len(toolkitVersion) <= 64 && exactToolkitVersion.MatchString(toolkitVersion) {
+			j.Factory["toolkitVersion"] = quoted(toolkitVersion)
+		}
 		j.Factory["createdAt"], j.Factory["updatedAt"] = quoted(now), quoted(now)
 	} else {
 		if existing == nil {
@@ -505,6 +520,7 @@ func (f *factoryRun) start() (state.Job, error) {
 		if text(doc, "id") != j.ID {
 			return state.Job{}, invalid("invalid_record", "job.json names another job")
 		}
+		delete(doc, "toolkitVersion") // A mirror cannot establish which engine started the job.
 		for _, k := range append([]string{autoApprovalKey, approachKey, roundGrantKey, stopCountKey, oracleRetryKey, publicationKey}, engineKeys...) {
 			delete(doc, k)
 		}

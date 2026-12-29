@@ -201,6 +201,67 @@ func (r *frig) complete() string {
 	return head
 }
 
+func TestFactoryToolkitVersionAtCreation(t *testing.T) {
+	for _, tt := range []struct{ name, stamp, want string }{
+		{"release", "7.0.0-rc.1+tested", "7.0.0-rc.1+tested"},
+		{"unknown", "", ""},
+		{"malformed", "7.0.0-rc..1", ""},
+		{"leading zero", "7.0.0-rc.01", ""},
+		{"too long", "7.0.0-" + strings.Repeat("a", 100), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := toolkitVersion
+			t.Cleanup(func() { toolkitVersion = before })
+			toolkitVersion = tt.stamp
+			r := newFactory(t)
+			write(t, filepath.Join(r.main, ".toolkit-version"), "7.9.9\n")
+			r.create("spec")
+			check := func() {
+				t.Helper()
+				j, doc := r.job(), r.mirror()
+				if string(j.Factory["toolkit"]) != "7" || doc["toolkit"] != float64(7) {
+					t.Fatal("changed toolkit schema")
+				}
+				raw, inRecord := j.Factory["toolkitVersion"]
+				mirror, inMirror := doc["toolkitVersion"]
+				if tt.want == "" {
+					if inRecord || inMirror {
+						t.Fatalf("unknown version saved: %s, %v", raw, mirror)
+					}
+				} else if text(j.Factory, "toolkitVersion") != tt.want || mirror != tt.want {
+					t.Fatalf("want %s; record %s, mirror %v", tt.want, raw, mirror)
+				}
+			}
+			check()
+			rev := r.job().Revision
+			toolkitVersion = "7.0.1"
+			write(t, filepath.Join(r.main, ".toolkit-version"), "7.0.1\n")
+			r.run(map[string]any{"op": "resume"})
+			check()
+			if r.job().Revision != rev {
+				t.Fatal("version change rewrote the private record")
+			}
+			r.refused(r.cas("update", map[string]any{"set": map[string]any{"toolkitVersion": "7.9.9"}}), "field_not_settable")
+			r.refused(r.cas("update", map[string]any{"unset": []string{"toolkitVersion"}}), "field_not_settable")
+			r.set(map[string]any{"feature": "Renamed"})
+			check()
+		})
+	}
+}
+
+func TestFactoryToolkitVersionCannotBeSupplied(t *testing.T) {
+	r := newFactory(t)
+	doc := record("spec")
+	doc["toolkitVersion"] = "7.9.9"
+	r.refused(map[string]any{"op": "create", "record": doc}, "field_not_settable")
+	doc["toolkit"], doc["id"] = 7, fjob
+	write(t, r.mirrorPath(), request(doc))
+	r.run(map[string]any{"op": "adopt"})
+	if _, ok := r.mirror()["toolkitVersion"]; ok {
+		t.Fatal("adopt trusted a caller-supplied start version")
+	}
+}
+
 func TestFactoryWorktreesShareOneRecord(t *testing.T) {
 	r := newFactory(t)
 	created := r.create("spec")
