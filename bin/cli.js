@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync, spawnSync } = require('child_process');
-const { isatty } = require('tty');
+const guided = require('./guided.js');
 const { strictJson, toolkitRecord, TOOLKIT_GROUPS } = require('./strict-json.js');
 const { hooksState } = require('./runtime-v7/hooks-config.cjs');
 const factory = require('./factory-watch.js');
@@ -30,6 +30,8 @@ const { hostCommand } = require('./host-command.js');
 const PKG_ROOT = path.join(__dirname, '..');
 const SRC_DIR = path.join(PKG_ROOT, 'src');
 const PKG_NAME = 'nitm-ai-assisted-dev-toolkit';
+// The first release with --apply and the guided flow.
+const APPLY_SINCE = '7.0.0';
 
 // Platform config dirs per harness. Claude and Codex share `.agents` (universal skills).
 const ENV_DIRS = {
@@ -1108,30 +1110,19 @@ function planSetupPlugin(cwd, flags, selection) {
 const pluginHosts = (flags, selection) => Object.keys(setupPlugin.HOSTS).filter((id) => (!flags.env || flags.env === id)
   && !selection.exclude.includes(id) && (!selection.only.length || selection.only.includes(id)));
 
-// With a terminal on both ends and no token pair, --setup-plugin asks once instead.
-const canAsk = (flags) => !flags.dryRun && flags.expect === undefined && isatty(0) && isatty(1);
-
-// Default no. Anything that cannot be read is a no.
-function confirm(question) {
-  process.stdout.write(`${question} [y/N] `);
-  const buf = Buffer.alloc(1024);
-  let n = 0;
-  try { n = fs.readSync(0, buf, 0, buf.length, null); } catch (_) { /* no answer */ }
-  return /^y(es)?$/i.test(buf.toString('utf8', 0, n).trim());
-}
-
 function confirmShown() {
-  if (!confirm('Apply exactly the changes shown above?')) throw new Error('Not confirmed. Nothing was written.');
+  if (!guided.yes('Apply exactly the changes shown above?')) throw new Error('Not confirmed. Nothing was written.');
 }
 
 // A setup plugin change runs only after the user saw it: by the token of a reviewed preview, or by saying yes
-// to the preview just printed. Returns true when it asked.
+// to the preview just printed, or by --apply naming the choice. Returns true when it asked.
 function assertSetupPluginReviewed(planned, flags, token = planned && planned.token) {
   if (flags.expect !== undefined && flags.expect !== token) {
     throw new Error('Review token does not match the current files, configuration, flags or release. Nothing was written. Run --dry-run again.');
   }
-  if (!planned || !planned.needsReview || flags.expect !== undefined) return false;
-  if (!canAsk(flags)) {
+  // --apply with an explicit --setup-plugin is the consent to that change.
+  if (!planned || !planned.needsReview || flags.expect !== undefined || flags.apply) return false;
+  if (!guided.guided(flags)) {
     throw new Error('--setup-plugin changes tool or project configuration: run the same command with --dry-run, review it, then add --expect <token>, or run it in a terminal and confirm. Nothing was written.');
   }
   confirmShown();
@@ -1426,7 +1417,7 @@ function cmdInstall(cwd, flags) {
     throw new Error('install: conflicting files exist (use --force to overwrite)');
   }
   if (plugin) {
-    if (plugin.needsReview && canAsk(flags)) {
+    if (plugin.needsReview && guided.guided(flags)) {
       printPlan(plan, true);
       finishSetup(cwd, engineState, true, true);
     }
@@ -2031,16 +2022,16 @@ function cmdPatch(cwd, flags) {
   if (flags.expect !== undefined && flags.expect !== review.token) {
     throw new Error('Review token does not match the current files, flags or release. Nothing was written. Run patch --dry-run again and review the new token.');
   }
-  const asks = Boolean(plugin && plugin.needsReview && canAsk(flags));
+  const asks = Boolean(plugin && plugin.needsReview && guided.guided(flags));
   printFacts(review.facts);
   const pins = unconfirmedPins(review, flags);
-  if (!canAsk(flags)) leavePins(review, pins);
+  if (!guided.guided(flags)) leavePins(review, pins);
   printReview(review, asks);
   review.pluginNotes.forEach((note) => info(note));
   if (asks) finishSetup(cwd, engineState, true);
   if (plugin) setupPlugin.describe(plugin, info);
   assertSetupPluginReviewed(plugin, flags, review.token);
-  if (canAsk(flags) && pins.length && !confirm(`Move the setup plugin pin in ${pins.join(', ')} to ${setupPluginSpec()}?`)) leavePins(review, pins);
+  if (guided.guided(flags) && pins.length && !guided.yes(`Move the setup plugin pin in ${pins.join(', ')} to ${setupPluginSpec()}?`)) leavePins(review, pins);
   installEngine(engineState);
   const edit = review.plan.find((e) => review.writes.some((w) => w.path === e.rel && w.commands))?.commandEdit;
   if (edit) applyProjectCommands(cwd, flags, 'patch', review.writes, edit, review.guards);
@@ -2283,6 +2274,8 @@ function upgradeArgs(flags, version) {
   if (flags && flags.exclude !== undefined) args.push('--exclude', flags.exclude.join(','));
   if (flags && flags.only !== undefined) args.push('--only', flags.only.join(','));
   if (flags && flags.dryRun) args.push('--dry-run');
+  // An older release refuses a flag it doesn't know, and would not ask anyway.
+  if (flags && flags.apply && compareVersions(version, APPLY_SINCE) >= 0) args.push('--apply');
   if (flags && flags.verbose) args.push('--verbose');
   for (const p of (flags && flags.skipPath) || []) args.push('--skip-path', p);
   if (flags && flags.expect !== undefined) args.push('--expect', flags.expect);
@@ -2452,8 +2445,8 @@ function cmdRemoveUnneeded(cwd, flags) {
   info('Nothing is staged or committed.');
   if (flags.dryRun) return info(`Review token: ${token}`);
   if (flags.expect === undefined) {
-    if (!(isatty(0) && isatty(1))) throw new Error('Without a terminal, run with --dry-run, review it, then add --expect <token>. Nothing was removed.');
-    if (!confirm('Remove the files listed above?')) throw new Error('Not confirmed. Nothing was removed.');
+    if (!guided.terminal()) throw new Error('Without a terminal, run with --dry-run, review it, then add --expect <token>. Nothing was removed.');
+    if (!guided.yes('Remove the files listed above?')) throw new Error('Not confirmed. Nothing was removed.');
   }
   const result = unneeded.remove(root, topics);
   if (result.changed) throw new Error('These files changed. Nothing was removed.');
@@ -2815,7 +2808,9 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
   if (plugin) setupPlugin.describe(plugin, info);
   // With --setup-plugin in a terminal the one question covers the whole reviewed transaction.
   const reviewedToken = (preview, summary) => {
-    if ((!plugin && !migration) || !canAsk(flags)) return flags.expect;
+    // --apply takes the plan as it stands, without showing it first.
+    if (flags.apply) return flags.expect ?? preview.token;
+    if ((!plugin && !migration) || !guided.guided(flags)) return flags.expect;
     info(summary);
     finishSetup(cwd, engineState, true, command === 'install');
     confirmShown();
@@ -3060,7 +3055,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
   const preliminary = global.preview(options);
   if (preliminary.operation === 'recovery') {
     if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
-    const summary = !migration || flags.dryRun || canAsk(flags) ? describeTransaction(preliminary, true) : null;
+    const summary = !migration || flags.dryRun || guided.guided(flags) ? describeTransaction(preliminary, true) : null;
     if (flags.dryRun) {
       if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
       info(`Review token: ${preliminary.token}`);
@@ -3284,7 +3279,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
   }
   options.project = projectTransaction(cwd, writes, Object.keys(reviewOutput).length ? reviewOutput : null, commandEdit);
   const plan = global.preview(options);
-  const summary = !migration || flags.dryRun || canAsk(flags) ? describeTransaction(plan, true) : null;
+  const summary = !migration || flags.dryRun || guided.guided(flags) ? describeTransaction(plan, true) : null;
   if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
   if (flags.dryRun) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
@@ -3318,6 +3313,7 @@ function parseFlags(argv) {
     else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--verbose') flags.verbose = true;
     else if (a === '--yes') flags.yes = true;
+    else if (a === '--apply' || a === '-y') flags.apply = true;
     else if (a === '--undo') flags.undo = true;
     else if (a === '--abandoned') flags.abandoned = true;
     else if (a === '--accept-unconfirmed') {
@@ -3559,6 +3555,8 @@ function main() {
     if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config', 'upgrade-review'].includes(cmd)) {
       throw new Error(`--expect is not an option of ${cmd || 'this command'}`);
     }
+    if (flags.apply && !['install', 'patch', 'upgrade'].includes(cmd)) throw new Error('--apply is only for install, patch and upgrade.');
+    if (flags.apply && flags.dryRun) throw new Error('--apply cannot be combined with --dry-run. Nothing was written.');
     if (flags.mode !== undefined && !['project', 'global'].includes(flags.mode)) throw new Error('--mode must be project or global.');
     if (cmd !== 'global' && (flags.merge !== undefined || flags.keepMine)) throw new Error('--merge and --keep-mine are only for global resolve.');
     if (!['install', 'patch', 'upgrade'].includes(cmd) && (flags.mode !== undefined || flags.globalUpdate)) throw new Error('--mode and --global-update are not options of this command.');
