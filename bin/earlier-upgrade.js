@@ -201,4 +201,4 @@ function skillsToShorten(scopes, state, shipped) {
   return { skills, managed, notes };
 }
 
-module.exports = { detect, obsolete, openJobs, upgradeHandoff, keptFile, handoff, skillsToShorten, isSkillLink, skillLinkGuidance };
+module.exports = { data, detect, obsolete, openJobs, upgradeHandoff, keptFile, handoff, skillsToShorten, isSkillLink, skillLinkGuidance };

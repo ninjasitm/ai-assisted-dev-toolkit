@@ -1505,3 +1505,187 @@ func TestAnalyticsSums(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyticsDeferredBatchRemoval(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	now := time.Now().UTC()
+	day := now.AddDate(0, 0, -3).Format(dayLayout)
+	batch := DataFile{day, kindBatch, BatchID([]string{hexID(1), hexID(2)})}
+	if ok, err := c.AddBatch(ctx, time.Second, one, day, batch.ID, things(1, 2)); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	original := analyticsRemoveFile
+	defer func() { analyticsRemoveFile = original }()
+	attempts := 0
+	analyticsRemoveFile = func(dir *os.Root, name string) error {
+		if name == batch.name() {
+			attempts++
+			return fmt.Errorf("%w: held by another process", errAnalyticsDeleteBusy)
+		}
+		return original(dir, name)
+	}
+	if err := c.Maintain(ctx, time.Second, now, readThing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.at(c.Folder, one, batch.name())); err != nil {
+		t.Fatal(err)
+	}
+	ids, broken := batched(c, one)
+	if len(ids) != 2 || broken != 0 {
+		t.Fatalf("duplicate or broken: %v %d", ids, broken)
+	}
+	for range 5 {
+		if err := c.Maintain(ctx, time.Second, now, readThing); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if attempts != 1 {
+		t.Fatalf("same-day commands attempted deletion %d times", attempts)
+	}
+	analyticsRemoveFile = original
+	if err := c.Maintain(ctx, time.Second, now, readThing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.at(c.Folder, one, batch.name())); err != nil {
+		t.Fatalf("same-day maintenance ran again: %v", err)
+	}
+	if err := c.Maintain(ctx, time.Second, now.AddDate(0, 0, 1), readThing); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.at(c.Folder, one, batch.name())); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("batch not cleaned: %v", err)
+	}
+	ids, broken = batched(c, one)
+	if len(ids) != 2 || broken != 0 {
+		t.Fatalf("changed counts: %v %d", ids, broken)
+	}
+}
+
+func TestAnalyticsDeferredOnlySummedBatches(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		erase bool
+	}{
+		{"permission", fs.ErrPermission, false},
+		{"erase held", errAnalyticsDeleteBusy, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStoreAt(t, t.TempDir())
+			c := startedOn(t, s)
+			now := time.Now().UTC()
+			day := now.AddDate(0, 0, -3).Format(dayLayout)
+			batch := DataFile{day, kindBatch, BatchID([]string{hexID(1)})}
+			if ok, err := c.AddBatch(ctx, time.Second, one, day, batch.ID, things(1)); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			original := analyticsRemoveFile
+			defer func() { analyticsRemoveFile = original }()
+			analyticsRemoveFile = func(dir *os.Root, name string) error {
+				if name == batch.name() {
+					return tc.err
+				}
+				return original(dir, name)
+			}
+			var err error
+			if tc.erase {
+				err = s.EraseAnalytics()
+			} else {
+				err = c.Maintain(ctx, time.Second, now, readThing)
+			}
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("lost error: %v", err)
+			}
+			if _, err := os.Stat(s.at(c.Folder, one, batch.name())); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAnalyticsCompactionRespectsBudget(t *testing.T) {
+	for _, limit := range []string{"files", "bytes"} {
+		t.Run(limit, func(t *testing.T) {
+			s := newStoreAt(t, t.TempDir())
+			c := startedOn(t, s)
+			day := time.Now().UTC().AddDate(0, 0, -3).Format(dayLayout)
+			f := DataFile{day, kindBatch, BatchID([]string{hexID(1)})}
+			if ok, err := c.AddBatch(ctx, time.Second, one, day, f.ID, things(1)); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			oldFiles, oldBytes := maxDataFiles, maxDataBytes
+			defer func() { maxDataFiles, maxDataBytes = oldFiles, oldBytes }()
+			info, err := os.Stat(s.at(c.Folder, one, f.name()))
+			must(t, err)
+			if limit == "files" {
+				maxDataFiles = 2
+			} else {
+				maxDataBytes = info.Size()
+			}
+			if err := c.addUp(ctx, time.Second, one, []DataFile{f}, readThing); err != nil {
+				t.Fatal(err)
+			}
+			files, _, err := c.Files(one)
+			must(t, err)
+			if len(files) != 1 || files[0] != f {
+				t.Fatalf("compaction exceeded %s budget: %v", limit, files)
+			}
+		})
+	}
+}
+
+func TestAnalyticsCompactsAtLimitAfterMaintenance(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	now := time.Now().UTC()
+	for i := range 20 {
+		day := now.AddDate(0, 0, -3-i).Format(dayLayout)
+		if ok, err := c.AddBatch(ctx, time.Second, one, day, BatchID([]string{hexID(i + 1)}), things(i+1)); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}
+	old := maxDataFiles
+	defer func() { maxDataFiles = old }()
+	maxDataFiles = 20
+	if err := c.Maintain(ctx, time.Second, now, readThing); err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := c.Files(one)
+	must(t, err)
+	if len(files) > maxDataFiles || !slices.ContainsFunc(files, func(f DataFile) bool { return f.Kind == kindSum }) {
+		t.Fatalf("no bounded compaction: %v", files)
+	}
+}
+
+func TestAnalyticsHeldBatchFitsReservedBudget(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	now := time.Now().UTC()
+	day := now.AddDate(0, 0, -3).Format(dayLayout)
+	f := DataFile{day, kindBatch, BatchID([]string{hexID(1)})}
+	if ok, err := c.AddBatch(ctx, time.Second, one, day, f.ID, things(1)); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	oldFiles, original := maxDataFiles, analyticsRemoveFile
+	defer func() { maxDataFiles, analyticsRemoveFile = oldFiles, original }()
+	maxDataFiles = 3
+	analyticsRemoveFile = func(dir *os.Root, name string) error {
+		if name == f.name() {
+			return errAnalyticsDeleteBusy
+		}
+		return original(dir, name)
+	}
+	if err := c.addUp(ctx, time.Second, one, []DataFile{f}, readThing); err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := c.Files(one)
+	must(t, err)
+	if len(files) != 3 {
+		t.Fatalf("want batch, sum and marker within budget: %v", files)
+	}
+	ids, broken := batched(c, one)
+	if len(ids) != 1 || broken != 0 {
+		t.Fatalf("bad counts: %v %d", ids, broken)
+	}
+}

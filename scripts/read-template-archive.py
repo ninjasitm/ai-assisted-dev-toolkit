@@ -1,4 +1,4 @@
-"""Read hashes and small renderer inputs from an archive, without extracting files."""
+"""Read hashes, renderer inputs and template texts from an archive, without extracting files."""
 import hashlib
 import json
 import re
@@ -19,6 +19,9 @@ with tarfile.open(sys.argv[1], "r|*") as archive:
                 or member.size > 8 * 1024 * 1024):
             raise ValueError(f"Unsafe template archive member: {key!r}")
         data = archive.extractfile(member).read()
-        files[key] = (hashlib.sha256(data).hexdigest(),
-                      data.decode("utf-8") if key in inputs or key.endswith("/.claude/prompt-snippets/bootstrap.md") else None)
+        try:
+            text = None if "/skills/" in key else data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        files[key] = (hashlib.sha256(data).hexdigest(), text)
 json.dump(files, sys.stdout)

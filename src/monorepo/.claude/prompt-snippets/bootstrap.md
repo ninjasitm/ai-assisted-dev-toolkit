@@ -23,6 +23,7 @@ Read detail files from `.claude/prompt-snippets/` of the same trusted source, on
 | Confirmed tracker, none of those three | nothing | report "tracker discovery unavailable"; continue |
 | No tracker, or `"trackers": []` | nothing | report "local roadmap only"; continue |
 | A UI (or unsure), Copilot, Codex, or an external or missing skill | `bootstrap-extras.md` | continue |
+| `.nitm/UPGRADE-REVIEW.md` exists | `bootstrap-upgrade-review.md`, after Step 6 and before the Step 7 report | required; don't hand-merge its files earlier |
 
 ## OpenCode version preflight (before any changes)
 
@@ -139,5 +140,3 @@ Applies when Claude Code, Codex or OpenCode is confirmed, `.nitm/toolkit.json` h
 ### Step 7: Verify and report
 
 Apply the Completion Contract. **Bootstrap Status (write only after final verification):** changed paths, retirements, checks, `.toolkit-version` state, pending items. Runtime loading and Codex trust are unverified unless confirmed.
-
-**After upgrading from before 7.0.0:** if `.nitm/UPGRADE-REVIEW.md` exists, finish by following `bootstrap-upgrade-review.md`, before deleting `$TOOLKIT_TEMP`. Otherwise skip it.

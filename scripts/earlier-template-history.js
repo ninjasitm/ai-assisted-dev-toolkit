@@ -2,7 +2,7 @@
 
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { gzipSync } = require('node:zlib');
+const { gzipSync, brotliCompressSync, constants } = require('node:zlib');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -44,11 +44,11 @@ function header(env, old) {
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const oldVersion = (v) => /^[0-6]\.\d+\.\d+(?:-[\w.-]+)?$/.test(v);
 function earlierSnapshot(archive, tag) {
-  const members = JSON.parse(execFileSync('python3', [path.join(__dirname, 'read-template-archive.py'), archive], { maxBuffer: 8 * 1024 * 1024 }));
+  const members = JSON.parse(execFileSync('python3', [path.join(__dirname, 'read-template-archive.py'), archive], { maxBuffer: 64 * 1024 * 1024 }));
   const pkg = tag ? { version: tag } : JSON.parse(members['package/package.json'][1]);
   if (!oldVersion(pkg.version) || (!tag && pkg.name !== name)) throw new Error('Not an earlier toolkit release.');
   const inventory = pkg.version === '6.0.0' && JSON.parse(members['package/bin/global-inventory.json'][1]);
-  const data = new Map();
+  const data = new Map(), texts = { repo: {}, monorepo: {} };
   const add = (key, hash) => {
     if (!data.has(key)) data.set(key, new Set());
     data.get(key).add(hash);
@@ -57,7 +57,9 @@ function earlierSnapshot(archive, tag) {
     const match = /^package\/src\/(repo|monorepo)\/(.+)$/.exec(member);
     if (!match) continue;
     const [, type, rel] = match;
-    add(rel.replace(/(^|\/)_gitignore$/, '$1.gitignore'), hash);
+    const installed = rel.replace(/(^|\/)_gitignore$/, '$1.gitignore');
+    add(installed, hash);
+    if (typeof body === 'string' && !/(^|\/)skills\//.test(rel)) texts[type][installed] = body;
     if (!tag && rel === '.claude/prompt-snippets/bootstrap.md') {
       const old = /^3\.0\.(?:1[5-9]|2[0-2])(?:-|$)/.test(pkg.version);
       for (const env of [undefined, ...Object.keys(harnesses).filter((h) => !old || h !== 'codex')])
@@ -70,7 +72,24 @@ function earlierSnapshot(archive, tag) {
     if (config && inventory.settings.global[config[2]]?.includes(config[3])) add(`global:${config[1]}`, hash);
   }
   if (!data.size) throw new Error(`No archived templates for ${pkg.version}.`);
-  return [pkg.version, data];
+  return [pkg.version, data, texts];
+}
+
+// The old templates themselves, each text once: upgrade-review merges against them.
+function encodeText(snapshots) {
+  const versions = {}, blobs = {};
+  for (const [version, , texts] of snapshots) {
+    versions[version] = {};
+    for (const [layout, files] of Object.entries(texts)) {
+      versions[version][layout] = {};
+      for (const [key, text] of Object.entries(files)) {
+        const sha = digest(text);
+        blobs[sha] = text;
+        versions[version][layout][key] = sha;
+      }
+    }
+  }
+  return brotliCompressSync(JSON.stringify({ versions, blobs }), { params: { [constants.BROTLI_PARAM_SIZE_HINT]: 8 * 1024 * 1024 } });
 }
 
 function encode(snapshots, published) {
@@ -100,7 +119,7 @@ function gitTags() {
     throw new Error(`Cannot read toolkit repository tags in ${repo}; run from a toolkit Git checkout.`, { cause: error });
   }
 }
-function build(dir) {
+function build(dir, textFile) {
   const tags = gitTags();
   const npm = (...args) => JSON.parse(execFileSync('npm', [...args, '--registry', registry, '--json']));
   const versions = npm('view', name, 'versions').filter(oldVersion).sort();
@@ -118,11 +137,12 @@ function build(dir) {
     snapshots.push(earlierSnapshot(archive, tag));
     fs.unlinkSync(archive);
   }
+  if (textFile) fs.writeFileSync(textFile, encodeText(snapshots));
   return encode(snapshots, versions);
 }
 
 if (require.main === module) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-earlier-catalogue-'));
-  try { process.stdout.write(build(dir)); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  try { process.stdout.write(build(dir, process.argv[2])); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-module.exports = { earlierSnapshot, encode, gitTags };
+module.exports = { earlierSnapshot, encode, encodeText, gitTags };

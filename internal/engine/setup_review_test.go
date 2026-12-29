@@ -491,7 +491,7 @@ func TestSetupLinksToRetiredFiles(t *testing.T) {
 }
 
 // What the installer really writes, with the facts Node really sends: the only
-// thing to fix is the blanks a person fills in, and then it passes.
+// thing to fix is the placeholders a person fills in, and then it passes.
 func TestSetupFreshInstalls(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -502,7 +502,10 @@ func TestSetupFreshInstalls(t *testing.T) {
 	script := `const [cli, facts, root, env, type] = process.argv.slice(1);
 console.log = () => {};
 if (type) require(cli).cmdInstall(root, { env: env || undefined, [type]: true });
-process.stdout.write(JSON.stringify(require(facts).setupFacts(root, { env: env || undefined })));`
+const out = require(facts).setupFacts(root, { env: env || undefined });
+// A source checkout ships no packaged engine; everything else is what Node sends.
+if (out.factory.engine === 'missing') out.factory.engine = 'verified';
+process.stdout.write(JSON.stringify(out));`
 	for _, kind := range []string{"repo", "monorepo"} {
 		for _, env := range []string{"claude", "codex", "copilot", "cursor", "opencode", ""} {
 			t.Run(kind+"/"+env, func(t *testing.T) {

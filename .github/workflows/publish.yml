@@ -141,9 +141,10 @@ jobs:
           trap 'rm -rf "$draft"' EXIT
           npm pack --pack-destination "$draft"
           node scripts/v7-template-history.js "$draft"/*.tgz > bin/template-history.json
-          node scripts/earlier-template-history.js > bin/earlier-template-history.json.gz
+          node scripts/earlier-template-history.js bin/earlier-template-text.json.br > bin/earlier-template-history.json.gz
           cp bin/template-history.json release-out/template-history.json
           cp bin/earlier-template-history.json.gz release-out/earlier-template-history.json.gz
+          cp bin/earlier-template-text.json.br release-out/earlier-template-text.json.br
           if [[ '${{ matrix.copy }}' == candidate ]]; then
             npm pack --pack-destination release-out
             shopt -s nullglob
@@ -192,6 +193,7 @@ jobs:
           tar -xOzf "${packages[0]}" package/bin/nitm-engine/manifest.json | cmp - "$independent/manifest.json"
           tar -xOzf "${packages[0]}" package/bin/template-history.json | cmp - "$independent/template-history.json"
           tar -xOzf "${packages[0]}" package/bin/earlier-template-history.json.gz | cmp - "$independent/earlier-template-history.json.gz"
+          tar -xOzf "${packages[0]}" package/bin/earlier-template-text.json.br | cmp - "$independent/earlier-template-text.json.br"
           version=$(tar -xOzf "${packages[0]}" package/package.json | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')
           [[ "$version" == "$(cat "$candidate/version")" ]]
           [[ "$version" == "$(node -p 'require("./package.json").version')" ]]

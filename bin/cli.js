@@ -2854,7 +2854,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     return applied;
   }
   const reportedUnits = globalPlan === 'none' && (!migration || !switchingBack)
-    ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+    ? global.preview({ ...options, globalPlan: undefined, readUnits: true }).units : preliminary.units;
   const keptFiles = [];
   const availableAfterUpdate = Object.fromEntries(Object.entries(reportedUnits).map(([key, unit]) =>
     [key, unit.classification === 'missing' || unit.classification === 'new'
@@ -3138,11 +3138,11 @@ function parseFlags(argv) {
       if (!v) throw new Error('--env= requires a value');
       flags.env = v;
     }
-    else if (a === '--skip-path' || a === '--expect') {
+    else if (a === '--skip-path' || a === '--expect' || a === '--keep') {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) throw new Error(`${a} requires a value`);
       addReviewFlag(flags, a, v);
-    } else if (a.startsWith('--skip-path=') || a.startsWith('--expect=')) {
+    } else if (a.startsWith('--skip-path=') || a.startsWith('--expect=') || a.startsWith('--keep=')) {
       const eq = a.indexOf('=');
       const v = a.slice(eq + 1);
       if (!v) throw new Error(`${a.slice(0, eq)}= requires a value`);
@@ -3155,8 +3155,9 @@ function parseFlags(argv) {
 
 // --skip-path repeats (one literal path per flag); --expect is given once.
 function addReviewFlag(flags, name, v) {
-  if (name === '--skip-path') {
-    flags.skipPath = [...(flags.skipPath || []), v];
+  if (name === '--skip-path' || name === '--keep') {
+    const list = name === '--keep' ? 'keep' : 'skipPath';
+    flags[list] = [...(flags[list] || []), v];
     return;
   }
   if (flags.expect !== undefined) throw new Error('--expect may be given only once');
@@ -3191,6 +3192,11 @@ Usage:
       Like \`patch\`, adds missing files and keeps your existing ones, then re-emits the bootstrap handoff.
       --force also overwrites existing files with the latest templates (back up customisations first).
       --dry-run runs the pinned version's dry run.
+
+  npx nitm-ai-assisted-dev-toolkit upgrade-review [--monorepo|--repo] [--expect <token> [--skip-path <path>]... [--keep <path>]...]
+      After upgrading from before 7.0.0: merge the files held in .nitm/UPGRADE-REVIEW.md into drafts and print one
+      summary and a Review token. It changes nothing in the project; needs git. Apply with --expect <token>:
+      --skip-path holds a file back (it stays listed), --keep keeps your file and takes it off the list.
 
   npx nitm-ai-assisted-dev-toolkit hooks on|off|status
       Enable, disable or check the OpenCode hooks for this project.
@@ -3326,10 +3332,11 @@ function main() {
       return;
     }
     if (flags.undo && cmd !== 'not-needed') throw new Error('--undo is only for not-needed.');
-    if (flags.skipPath && cmd !== 'patch' && cmd !== 'upgrade') {
-      throw new Error(`--skip-path is only for patch and upgrade, not ${cmd || 'this command'}`);
+    if (flags.keep && cmd !== 'upgrade-review') throw new Error(`--keep is only for upgrade-review, not ${cmd || 'this command'}`);
+    if (flags.skipPath && !['patch', 'upgrade', 'upgrade-review'].includes(cmd)) {
+      throw new Error(`--skip-path is only for patch, upgrade and upgrade-review, not ${cmd || 'this command'}`);
     }
-    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config'].includes(cmd)) {
+    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config', 'upgrade-review'].includes(cmd)) {
       throw new Error(`--expect is not an option of ${cmd || 'this command'}`);
     }
     if (flags.mode !== undefined && !['project', 'global'].includes(flags.mode)) throw new Error('--mode must be project or global.');
@@ -3378,7 +3385,7 @@ function main() {
             try { installed = JSON.parse(st.buf.toString('utf8')).version; } catch (_) { /* preview reports invalid state */ }
           }
           const comparisonVersion = typeof installed === 'string' && VERSION_RE.test(installed) && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
-          const preview = global.preview({ version: comparisonVersion });
+          const preview = global.preview({ version: comparisonVersion, readUnits: true });
           const selection = resolveSelection(cwd, flags).selection;
           reportGlobalExclusions(cwd, selection, preview.units);
           info(`Toolkit-added deny rules: ${JSON.stringify((readConfigOrThrow(cwd) || {}).denyRules || [])}; config is not edited.`);
@@ -3392,6 +3399,7 @@ function main() {
         if (legacyUpgrade(fs.realpathSync(cwd)) && flags.force) throw new Error('Earlier toolkit upgrade needs a reviewed patch, not --force. Nothing was changed.');
         return cmdUpgrade(cwd, flags);
       }
+      case 'upgrade-review': return require('./upgrade-review.js').cmdUpgradeReview(cwd, flags);
       case 'hooks': return cmdHooks(cwd, flags);
       case 'not-needed': return cmdNotNeeded(cwd, flags);
       case 'doctor': return cmdDoctor(cwd, flags);

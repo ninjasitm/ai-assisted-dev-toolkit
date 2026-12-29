@@ -15,6 +15,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync: runChild } = require('child_process');
 const toolStub = require('./helpers/tool-stub.js');
+const symlink = require('./helpers/symlink.js');
 
 const cli = require('../bin/cli.js');
 const spawnSync = (file, args, options) => {
@@ -47,6 +48,51 @@ function globalFixture(t) {
   const apply = (...args) => invoke({}, ...args, '--expect', token(invoke({}, ...args, '--dry-run')));
   return { d, home, project, invoke, token, apply };
 }
+
+test('ordinary global-mode patch checks global transactions without following foreign skills', async (t) => {
+  const f = globalFixture(t), g = require('../bin/global.js');
+  const install = f.apply('install', '--mode', 'global', '--only', 'opencode');
+  assert.equal(install.status, 0, install.stdout + install.stderr);
+  const { root, state } = g.locations({ home: f.home, xdg: null });
+  const lock = path.join(state, 'lock');
+  const snapshot = () => Object.fromEntries(fs.readdirSync(f.project, { recursive: true }).flatMap((key) => {
+    const file = path.join(f.project, key);
+    return fs.lstatSync(file).isFile() ? [[key, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]] : [];
+  }));
+  const agents = path.join(f.project, 'AGENTS.md');
+  const rejected = (pattern) => {
+    fs.rmSync(agents, { force: true });
+    const before = snapshot();
+    const result = f.invoke({}, 'patch');
+    assert.deepEqual(snapshot(), before, result.stdout + result.stderr);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, pattern);
+  };
+  await t.test('foreign link', (t) => {
+    const link = path.join(root, 'skills', 'personal');
+    if (!symlink(t, 'missing-personal-skill', link, 'dir')) return;
+    const result = f.invoke({}, 'patch');
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(fs.readlinkSync(link), 'missing-personal-skill');
+  });
+  await t.test('held lock', () => {
+    fs.writeFileSync(lock, '', { mode: 0o600 });
+    try { rejected(/lock/i); }
+    finally { fs.unlinkSync(lock); }
+  });
+  await t.test('unrelated pending transaction', () => {
+    const other = path.join(f.d, 'other-project');
+    fs.mkdirSync(other);
+    const options = { home: f.home, xdg: null, version: PKG_VERSION, units: {}, globalPlan: 'none',
+      context: { checkout: other, command: 'patch', migration: { project: { version: '6.0.0' } } },
+      project: { root: other, writes: [] } };
+    const { token } = g.preview(options);
+    assert.throws(() => g.apply({ ...options, expect: token,
+      projectStep() { throw Error('interrupted'); } }), /interrupted/);
+    fs.unlinkSync(lock);
+    rejected(/interrupted operation differs/i);
+  });
+});
 
 test('project patch refusals explain recovery even with options before the command', (t) => {
   const f = globalFixture(t), globalInstall = require('../bin/global.js');
