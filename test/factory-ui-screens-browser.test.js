@@ -125,7 +125,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       return api('cleanup', { action: 'prune', done: ['old'], failed: [] });
     }
     // The extension's panel, with a stand-in for OpenChamber's package.
-    if (url.pathname === '/panel.html') return reply('text/html', `<!doctype html><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script type="importmap">{"imports":{"@openchamber/sdk":"/sdk.js"}}</script><script type="module" src="/panel-boot.js"></script>`);
+    if (url.pathname === '/panel.html') return reply('text/html', `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script type="importmap">{"imports":{"@openchamber/sdk":"/sdk.js"}}</script><script type="module" src="/panel-boot.js"></script>`);
     if (url.pathname === '/sdk.js') return reply('text/javascript', 'export const connectHost = () => null;');
     if (url.pathname === '/panel-boot.js') {
       return reply('text/javascript', `import { boot } from '/extensions/factory/src/panel.js';
@@ -134,7 +134,11 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         // A pretend chat: nothing is ever sent anywhere.
         const chat = window.chat = { sends: [], result: 'sent', error: null, wait: 0, open: { id: 's1', title: 'Tidy the docs', busy: false } };
         boot({
-          onReady(fn) { queueMicrotask(() => fn({ directory: '/a', features: { serviceBytes: true }, session: chat.open })); },
+          onReady(fn) {
+            const context = () => ({ directory: '/a', features: { serviceBytes: true }, session: chat.open });
+            (window.hostReady ??= []).push((device) => fn({ ...context(), device }));
+            queueMicrotask(() => fn(context()));
+          },
           onDirectory(fn) { move = fn; },
           onSession(fn) { chat.talk = (next) => { chat.open = next; fn(next); }; fn(chat.open); },
           async listProjects() { return { state: 'ready', projects: [{ id: 'pa', directory: '/a' }] }; },
@@ -353,11 +357,11 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   const FIELD = '#panel textarea';
   const REVIEWED = '#panel [data-action="reviewed"]';
   const write = async (words) => {
-    if (!(await run(`Boolean(document.querySelector('${FIELD}')?.offsetParent)`))) await click('#panel [data-action="feedback"]');
-    await run(`(() => { const el = document.querySelector('${FIELD}'); el.focus(); el.value = ${JSON.stringify(words)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    if (!(await run(`Boolean(document.querySelector('${BOX}')?.offsetParent)`))) await click('#panel [data-action="feedback"]');
+    await run(`(() => { const el = document.querySelector('${BOX}'); el.focus(); el.value = ${JSON.stringify(words)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   };
   const untouched = async (words, when) => {
-    assert.equal(await run(`document.querySelector('${FIELD}').value`), words, `feedback ${when}`);
+    assert.equal(await run(`document.querySelector('${BOX}').value`), words, `feedback ${when}`);
     assert.equal(await text('#panel [data-role="error"]'), '', `no message about another decision ${when}`);
     assert.doesNotMatch(await text('#panel'), /You answered here|Saved\. Refreshing|first attempt/, `no outcome of another decision ${when}`);
   };
@@ -376,10 +380,10 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       releaseAll('answer');
       await wait(400);
       await untouched('Words for the new version', 'after the reply');
-      assert.ok(await run(`document.activeElement.matches('${FIELD}')`), 'focus stays where it was');
+      assert.ok(await run(`document.activeElement.matches('${BOX}')`), 'focus stays where it was');
       await click('#panel [data-action="close"]');
       await click('main button.card');
-      await until(() => has(FIELD), 'the form again');
+      await until(() => has(BOX), 'the form again');
       await untouched('Words for the new version', 'after reopening');
     });
   }
@@ -645,8 +649,8 @@ describe('screens against a slow server', { skip: SKIP }, () => {
 
     // The decision comes back: what was typed for it is still there.
     world.job.pending = waiting;
-    await until(() => has(FIELD), 'the form again');
-    assert.equal(await run(`document.querySelector('${FIELD}').value`), 'half an answer');
+    await until(() => has(BOX), 'the form again');
+    assert.equal(await run(`document.querySelector('${BOX}').value`), 'half an answer');
 
     // The same from Needs you.
     await click('#panel [data-action="close"]');
@@ -795,6 +799,12 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.ok(!(await has(SEND)));
       });
 
+  // The old document answers until the new one is there: wait for one without this mark.
+  const reload = async () => {
+    await run('window.leaving = true; location.reload()');
+    await until(() => run('!window.leaving'), 'the new document');
+  };
+
   it('keeps the Evals tab through a reload, and shows times measured here', async () => {
     world.evals = true;
     const level = checks.picker.levels[0];
@@ -805,13 +815,13 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await click('[data-nav="evals"]');
       await click('[data-tab="exercises"]');
       await see('#main', /Usually about 12 min here \(3 runs\), including waits for you/);
-      await run('location.reload()');
+      await reload();
       await see('#main', /Usually about 12 min here/);
       assert.equal(await run(`document.querySelector('.tabs [aria-current="page"]').dataset.tab`), 'exercises');
       await click('.tabs [data-tab="status"]');
       await click('[data-sheet="gap:g"]');
       await see('#panel', /Details\.\s+Show fix/);
-      await run('location.reload()');
+      await reload();
       await see('#panel', /Details\.\s+Show fix/);
     } finally { level.time = before; }
   });
@@ -1653,5 +1663,422 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.equal(await lines(), 1);
     await needsStopped(stoppedBy(LONG.repeat(3), true), 'list');
     assert.ok(await lines() > 2);
+  }));
+
+  // ---------- Small and short screens, and touch ----------
+
+  async function device(width, height, touch, body) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: touch });
+    try { await body(); } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  }
+  const frames = () => run('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  const BOX = '#panel form textarea';
+  // Every line of the text box is on screen, with nothing drawn over it.
+  const uncovered = (selector) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const r = el.getBoundingClientRect();
+    return [r.top + 3, r.top + r.height / 2, r.bottom - 3].every((y) => document.elementFromPoint(r.left + 20, y) === el); })()`);
+  const flows = () => has('#panel[data-flow]');
+  // A question keeps its feedback box behind a button.
+  const addFeedback = async () => {
+    await run(`document.querySelector('#panel [data-action="feedback"]')?.click()`);
+    await frames();
+  };
+  const typeLines = async (count) => {
+    await run(`document.querySelector('${BOX}').focus()`);
+    await send('Input.insertText', { text: Array.from({ length: count }, (_, i) => `Line ${i}`).join('\n') });
+    await frames();
+  };
+  const asks = () => {
+    reset([{ ...question('d1', 'Which format should the monthly export use?'), choices: ['Spreadsheet file', 'Printable list', 'Email it to the committee (sends member names off site)']
+      .map((label, i) => ({ id: ['one', 'two', 'three'][i], label, effect: 'answer' })) }]);
+  };
+
+  for (const [width, height, touch] of [[360, 440, true], [360, 440, false], [740, 360, true], [1280, 420, false]]) {
+    it(`never puts the feedback box under Send at ${width}x${height}${touch ? ', by touch' : ''}`, () => device(width, height, touch, async () => {
+      asks();
+      await open();
+      await click('main button.card');
+      await until(() => has(BOX), 'the form');
+      await addFeedback();
+      assert.ok(await flows(), 'one scroll where the pinned bar cannot fit');
+      await typeLines(5);
+      assert.ok(await uncovered(BOX), 'what is typed stays in sight');
+      assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    }));
+  }
+
+  it('unpins the bar when the box grows while typing or the window gets shorter', () => device(1280, 900, false, async () => {
+    asks();
+    world.job.pending[0].prompt = 'A long question. '.repeat(400);
+    world.job.pending[0].subjectID = 's-grow'; // a saved draft from another test would fill the box
+    world.job.pending[0].decisionID = 'd-grow';
+    await open();
+    await click('main button.card');
+    await until(() => has(BOX), 'the form');
+    await addFeedback();
+    assert.equal(await flows(), false, 'pinned at a normal height');
+    // The tallest window in which the pinned bar still has to scroll nothing.
+    const bar = await run(`document.querySelector('#panel .bar').offsetHeight`);
+    const height = Math.ceil(bar / 0.6) + 12;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false });
+    await frames();
+    assert.equal(await flows(), false);
+    await typeLines(6);
+    assert.ok(await flows(), 'the grown box no longer fits');
+    assert.ok(await uncovered(BOX));
+    await run(`(() => { const el = document.querySelector('${BOX}'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await frames();
+    assert.equal(await flows(), false, 'pinned again');
+    await run(`document.querySelector('${BOX}').focus()`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 360, deviceScaleFactor: 1, mobile: false });
+    await until(flows, 'a shorter window unpins it');
+    await frames();
+    assert.ok(await uncovered(BOX), 'the focused box is brought back into sight');
+  }));
+
+  const rows = () => run(`new Set([...document.querySelectorAll('.project, .nav-item, .theme-button')].map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) / 30))).size`);
+  for (const touch of [true, false]) {
+    it(`keeps the bar to two rows from 360px up, ${touch ? 'by touch' : 'with a mouse'}`, async () => {
+      world.analytics = true;
+      world.evals = true;
+      world.job.pending = [1, 2, 3, 4, 5].map((n) => question(`d${n}`, 'Which?'));
+      for (const width of [360, 390, 412, 430, 464, 480, 504, 768, 1024]) {
+        await device(width, 800, touch, async () => {
+          await open();
+          for (const page of ['needs', 'jobs', 'analytics', 'evals']) {
+            await click(`[data-nav="${page}"]`);
+            await frames();
+            assert.ok(await rows() <= 2, `${page} at ${width}: ${await rows()} rows`);
+            assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${page} at ${width} scrolls sideways`);
+            assert.ok(await run(`[...document.querySelectorAll('.nav-item')].every((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)`), `${page} at ${width} cuts a label`);
+          }
+        });
+      }
+    });
+  }
+
+  // What can be pressed, with its size. A radio or checkbox is pressed through its label.
+  const targets = () => run(`[...document.querySelectorAll('button, input, textarea, select, [role^="menuitem"], a.btn, a.ext')]
+    .map((el) => (el.matches('[type="radio"], [type="checkbox"]') ? el.closest('label') : el))
+    .filter((el) => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]'))
+    .map((el) => { const r = el.getBoundingClientRect(); return { name: (el.className || el.tagName) + ' ' + (el.innerText || el.getAttribute('aria-label') || el.type || ''), w: r.width, h: r.height, font: el.matches('input:not([type="radio"], [type="checkbox"]), textarea') ? parseFloat(getComputedStyle(el).fontSize) : null }; })`);
+  async function screens(look) {
+    world.analytics = true;
+    world.evals = true;
+    await open();
+    await click('[data-nav="jobs"]');
+    await until(() => has('input[type="search"]'), 'Jobs');
+    await look('jobs');
+    await click('[data-focus="actions"]');
+    await until(() => has('.menu'), 'the menu');
+    await look('the menu');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    await look('a decision');
+    await click('#panel [data-action="close"]');
+    await click('[data-nav="analytics"]');
+    await see('#main', /This week|Week/);
+    await look('analytics');
+    await click('[data-nav="evals"]');
+    await see('#main', /blank is unfilled/);
+    await look('evals');
+  }
+
+  for (const [width, height] of [[360, 740], [360, 440], [740, 360], [1024, 768]]) {
+    it(`gives touch 44px targets and 16px text boxes at ${width}x${height}`, () => device(width, height, true, async () => {
+      assert.ok(await run(`matchMedia('(pointer: coarse)').matches`));
+      await screens(async (where) => {
+        await frames();
+        const all = await targets();
+        assert.deepEqual(all.filter((t) => t.h < 43.9 || t.w < 43.9), [], `small targets on ${where}`);
+        assert.deepEqual(all.filter((t) => t.font !== null && t.font < 16), [], `small text boxes on ${where}`);
+        assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${where} scrolls sideways`);
+      });
+    }));
+  }
+
+  it('leaves a mouse its own sizes', () => device(1440, 900, false, async () => {
+    const seen = {};
+    await screens(async (where) => { for (const t of await targets()) seen[`${where}: ${t.name.split('\n')[0]}`] = t; });
+    const height = (pattern) => Math.round(Object.entries(seen).find(([name]) => pattern.test(name))[1].h);
+    assert.equal(height(/^jobs: .*search/), 36);
+    assert.equal(height(/^jobs: ext/), 40);
+    assert.equal(height(/^the menu: menu-item/), 40);
+    assert.equal(height(/^a decision: .*Close/), 36);
+    assert.equal(seen[Object.keys(seen).find((name) => /^jobs: .*search/.test(name))].font, 15);
+  }));
+
+  it('lets the chat scroll with the page on a short screen', () => device(360, 440, true, async () => {
+    try {
+      world.evals = true;
+      const lines = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, from: 'agent', text: `Line ${i}` }));
+      checks.exercise = { status: 'ready', key: true, model: 'm', current: { state: 'running', id: EXERCISE, tier: 2, prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: new Date().toISOString(), steps: [], decision: null, finish: false,
+        cards: [{ id: 'status', label: 'Cancelled orders', text: 'Leave cancelled orders out.' }], chat: { cursor: 40, agent: 'waiting', messages: lines } } };
+      await open();
+      await click('[data-nav="evals"]');
+      await see('#main', /Fix 1 thing/);
+      await click('[data-tab="exercises"]');
+      await until(() => has('#chat-box'), 'the message box');
+      await frames();
+      assert.equal(await run(`getComputedStyle(document.querySelector('.ex-dock')).position`), 'static');
+      await run('scrollTo(0, document.documentElement.scrollHeight / 2)');
+      // Everything under the navbar is messages.
+      const chat = await run(`(() => { const list = document.querySelector('.chat'); let seen = 0; for (let y = 0; y < innerHeight; y += 4) if (list.contains(document.elementFromPoint(innerWidth / 2, y))) seen += 4; return seen; })()`);
+      assert.ok(chat > 250, `${chat}px of chat`);
+      await run(`document.querySelector('#chat-box').focus()`);
+      assert.ok(await uncovered('#chat-box'));
+    } finally { delete checks.exercise; }
+  }));
+
+  it('lifts the panel’s bottom bars above the phone’s keyboard, and back', () => device(390, 800, true, async () => {
+    await visit('/panel.html');
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    await addFeedback();
+    const keyboard = (px) => run(`window.hostReady.forEach((tell) => tell(${px === null ? 'undefined' : `{ formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: ${px} }`}))`);
+    const bottom = () => run(`innerHeight - document.querySelector('#panel').getBoundingClientRect().bottom`);
+    await keyboard(360);
+    await until(flows, 'no room left to pin');
+    assert.equal(await bottom(), 360);
+    await run(`document.querySelector('${BOX}').focus()`);
+    await frames();
+    assert.ok(await uncovered(BOX));
+    await keyboard(0);
+    await until(async () => (await bottom()) === 0, 'the panel to come down');
+    await keyboard(null);
+    assert.equal(await bottom(), 0);
+  }));
+
+  // The keyboard: what is typed in must be on screen above it, not under the bar at the top either.
+  const inset = (px) => run(`window.hostReady.forEach((tell) => tell({ formFactor: 'phone', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: ${px} }))`);
+  // Focused without scrolling, as a tap near the foot leaves it; then the keyboard opens. With `end`, after
+  // scrolling as far as the page goes, too.
+  async function aboveKeyboard(selector, px, end = false) {
+    await run(`document.querySelector('${selector}').focus({ preventScroll: true })`);
+    await inset(px);
+    await frames();
+    if (end) await run('scrollTo(0, document.documentElement.scrollHeight)');
+    const [top, bottom, limit] = await run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.top, r.bottom, innerHeight - ${px}]; })()`);
+    assert.ok(top >= 0 && bottom <= limit + 1, `${selector} at ${Math.round(top)}-${Math.round(bottom)}, ${limit}px visible`);
+    assert.ok(await uncovered(selector), `${selector} is covered`);
+    await inset(0);
+  }
+
+  it('keeps the job’s feedback box above the keyboard on a short screen', () => device(360, 440, true, async () => {
+    await visit('/panel.html');
+    assert.equal(await run('innerWidth'), 360);
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    await addFeedback();
+    await run(`document.querySelector('#panel').scrollTop = 0`);
+    await aboveKeyboard(BOX, 200);
+  }));
+
+  for (const [width, height] of [[360, 440], [390, 800]]) {
+    it(`keeps the search, chat and dialog boxes above the keyboard at ${width}x${height}`, () => device(width, height, true, async () => {
+      const px = height > 500 ? 360 : 200;
+      try {
+        world.evals = true;
+        const running = { state: 'running', id: EXERCISE, tier: 2, prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: new Date().toISOString(), steps: [], decision: null, finish: false,
+          cards: [], chat: { cursor: 40, agent: 'waiting', messages: Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, from: 'agent', text: `Line ${i}` })) } };
+        checks.exercise = { status: 'ready', key: true, model: 'm', current: running };
+        await visit('/panel.html');
+        await click('[data-nav="jobs"]');
+        await until(() => has('input[type="search"]'), 'Jobs');
+        await aboveKeyboard('input[type="search"]', px);
+        await click('[data-nav="evals"]');
+        await see('#main', /blank is unfilled/);
+        await click('[data-tab="exercises"]');
+        await until(() => has('#chat-box'), 'the message box');
+        await frames();
+        await run('scrollTo(0, 0)');
+        await aboveKeyboard('#chat-box', px);
+        await aboveKeyboard('#chat-box', px, true);
+        checks.exercise = { status: 'ready', key: false, model: 'm', current: null };
+        await visit('/panel.html');
+        await click('[data-nav="evals"]');
+        await see('#main', /blank is unfilled/);
+        await click('[data-tab="exercises"]');
+        await until(() => has('[data-focus="start"]'), 'the start button');
+        await click('[data-focus="start"]');
+        await until(() => has('#exercise-key'), 'the key box');
+        await aboveKeyboard('#exercise-key', px);
+      } finally { delete checks.exercise; }
+    }));
+  }
+
+  // The line the caret is on, when typing at the end: where it is, and whether anything is over it.
+  const typedLine = (selector, px) => run(`(() => { const el = document.querySelector('${selector}'); const s = getComputedStyle(el); const r = el.getBoundingClientRect();
+    const bottom = Math.min(r.bottom - parseFloat(s.borderBottomWidth) - parseFloat(s.paddingBottom), r.top + el.scrollHeight - el.scrollTop); const top = bottom - parseFloat(s.lineHeight);
+    return { seen: document.elementFromPoint(r.left + 20, top + 2) === el && document.elementFromPoint(r.left + 20, bottom - 2) === el && bottom <= innerHeight - ${px} + 1, at: Math.round(top) + '-' + Math.round(bottom), height: el.offsetHeight }; })()`);
+  const where = () => run(`JSON.stringify([scrollY, document.querySelector('#panel').scrollTop])`);
+  // Types line after line above the keyboard, then edits the first line where it can already be seen.
+  async function typing(selector, px) {
+    await inset(px);
+    await run(`(() => { const el = document.querySelector('${selector}'); el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); })()`);
+    await frames();
+    for (let line = 1; line <= 8; line += 1) {
+      await send('Input.insertText', { text: `${line > 1 ? '\n' : ''}Line ${line}` });
+      await frames();
+      const now = await typedLine(selector, px);
+      assert.ok(now.seen, `line ${line} of ${selector} at ${now.at}, ${await run(`innerHeight - ${px}`)}px visible, box ${now.height}px`);
+    }
+    // The box's first line stays in sight while its foot is moved out: editing there moves nothing.
+    await run(`(() => { const el = document.querySelector('${selector}'); el.setSelectionRange(0, 0); el.scrollTop = 0;
+      const panel = el.closest('#panel'); const above = (panel ? panel.querySelector('.panel-head') : document.querySelector('.side')).getBoundingClientRect().bottom;
+      const r = el.getBoundingClientRect(); (panel ?? window).scrollBy(0, r.top - Math.max(Math.max(above, 0) + 24, innerHeight - ${px} + 40 - r.height)); })()`);
+    await frames();
+    const before = await where();
+    await send('Input.insertText', { text: 'x' });
+    await frames();
+    assert.equal(await where(), before, `${selector} scrolled while editing a line in sight`);
+    await inset(0);
+  }
+
+  for (const [width, height, px] of [[360, 440, 200], [740, 360, 220], [390, 800, 360]]) {
+    it(`keeps the line being typed above the keyboard at ${width}x${height}`, () => device(width, height, true, async () => {
+      try {
+        world.evals = true;
+        checks.exercise = { status: 'ready', key: true, model: 'm', current: { state: 'running', id: EXERCISE, tier: 2, prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: new Date().toISOString(), steps: [], decision: null, finish: false,
+          cards: [], chat: { cursor: 40, agent: 'waiting', messages: Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, from: 'agent', text: `Line ${i}` })) } } };
+        world.job.pending[0].decisionID = `d-type-${width}`; // no draft from another test
+        world.job.pending[0].subjectID = `s-type-${width}`;
+        await visit('/panel.html');
+        await click('main button.card');
+        await until(() => has(SEND), 'the form');
+        await addFeedback();
+        await typing(BOX, px);
+        await click('#panel [data-action="close"]');
+        await click('[data-nav="evals"]');
+        await see('#main', /blank is unfilled/);
+        await click('[data-tab="exercises"]');
+        await until(() => has('#chat-box'), 'the message box');
+        await run(`document.querySelector('#chat-box').value = ''`);
+        await typing('#chat-box', px);
+      } finally { delete checks.exercise; }
+    }));
+  }
+
+  // With a mouse nothing is hidden, so the app scrolls nothing itself. Where the box is in the panel nothing
+  // moves at all; in the chat the browser keeps the caret clear of the foot of the page, as it always has.
+  const places = () => run(`JSON.stringify([scrollY, document.querySelector('#panel').scrollTop, document.querySelector('#panel .panel-body')?.scrollTop ?? 0])`);
+  const countMoves = () => run(`(() => { window.moves = 0; if (window.counting) return; window.counting = true;
+    for (const [on, name] of [[window, 'scrollBy'], [Element.prototype, 'scrollBy'], [Element.prototype, 'scrollIntoView']]) {
+      const real = on[name]; on[name] = function (...args) { window.moves += 1; return real.apply(this, args); }; } })()`);
+  async function stays(selector, label, still = true) {
+    await run(`document.querySelector('${selector}').focus({ preventScroll: true })`);
+    await frames();
+    await countMoves();
+    const before = await places();
+    const check = async (when) => {
+      await frames();
+      const now = await typedLine(selector, 0);
+      if (process.env.SHOW_PLACES) console.log('PLACES', label, when, await places(), now.seen);
+      assert.ok(now.seen, `${label}, ${when}: the typed line is at ${now.at}`);
+      assert.equal(await run('window.moves'), 0, `${label}, ${when}: the app scrolled`);
+      if (still) assert.equal(await places(), before, `${label}, ${when}: moved`);
+    };
+    for (let line = 1; line <= 12; line += 1) {
+      await send('Input.insertText', { text: `${line > 1 ? '\n' : ''}Line ${line}` });
+      await check(`line ${line}`);
+    }
+    await send('Input.insertText', { text: Array.from({ length: 80 }, (_, i) => `\nPasted ${i}`).join('') });
+    await check('after a paste');
+  }
+
+  for (const [width, height] of [[1440, 900], [1024, 768]]) {
+    it(`moves nothing while typing with a mouse at ${width}x${height}`, () => device(width, height, false, async () => {
+      try {
+        world.evals = true;
+        const running = { state: 'running', id: EXERCISE, tier: 2, prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: new Date().toISOString(), steps: [], finish: false,
+          decision: { label: 'Answer the question', job: 'practice', decisionID: `d-desk-${width}` }, cards: [],
+          chat: { cursor: 200, agent: 'waiting', messages: Array.from({ length: 200 }, (_, i) => ({ id: `m${i}`, from: 'agent', text: `Line ${i}` })) } };
+        checks.exercise = { status: 'ready', key: true, model: 'm', current: running };
+        // A draft of another test would fill the box.
+        Object.assign(world.job.pending[0], { decisionID: `d-desk-${width}`, subjectID: `s-desk-${width}` });
+        await open();
+        await click('[data-nav="evals"]');
+        await see('#main', /blank is unfilled/);
+        await click('[data-tab="exercises"]');
+        await until(() => has('#chat-box'), 'the message box');
+        await frames();
+        await run('scrollTo(0, Math.round(document.documentElement.scrollHeight / 2))');
+        await stays('#chat-box', 'the chat, read from the middle', false);
+        await run(`(() => { const el = document.querySelector('#chat-box'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); scrollTo(0, document.documentElement.scrollHeight); })()`);
+        await frames();
+        await stays('#chat-box', 'the chat at its newest', false);
+        await run(`(() => { const el = document.querySelector('#chat-box'); el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); scrollTo(0, document.documentElement.scrollHeight); })()`);
+        await frames();
+        await click('[data-focus="exercise-decision"]');
+        await until(() => has(SEND), 'the exercise’s question');
+        await addFeedback();
+        await stays(BOX, 'the exercise’s question');
+        await click('#panel [data-action="close"]');
+        await click('[data-nav="needs"]');
+        Object.assign(world.job.pending[0], { decisionID: `d-long-${width}`, subjectID: `s-long-${width}`, prompt: 'A long question. '.repeat(300) });
+        await open();
+        await click('main button.card');
+        await until(() => has(SEND), 'the form');
+        await addFeedback();
+        await run(`document.querySelector('#panel .panel-body').scrollTop = 200`);
+        await stays(BOX, 'the feedback box under a long question');
+      } finally { delete checks.exercise; }
+    }));
+  }
+
+  // ---------- The navbar's spacing ----------
+
+  const waiting = (count) => Array.from({ length: count }, (_, i) => question(`w${i}`, 'Which?'));
+  const spacing = () => run(`[...document.querySelectorAll('.nav-item')].map((el) => { const s = getComputedStyle(el); return s.fontSize + ' ' + s.paddingLeft + ' ' + s.columnGap; })`);
+  const oneLine = () => run(`new Set([...document.querySelectorAll('.side nav li')].map((el) => el.offsetTop)).size === 1`);
+
+  for (const touch of [true, false]) {
+    it(`keeps a three-digit count to two rows, ${touch ? 'by touch' : 'with a mouse'}`, async () => {
+      world.analytics = true;
+      world.evals = true;
+      world.job.pending = waiting(100);
+      for (const width of [360, 477]) {
+        await device(width, 800, touch, async () => {
+          await open();
+          for (const page of ['needs', 'jobs', 'analytics', 'evals']) {
+            await click(`[data-nav="${page}"]`);
+            await frames();
+            assert.ok(await oneLine(), `${page} at ${width}: the views wrap`);
+            assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${page} at ${width} scrolls sideways`);
+          }
+        });
+      }
+    });
+  }
+
+  it('leaves the spacing alone where the views fit, with a mouse', async () => {
+    for (const [width, expected] of [[360, '13px 4.8px 4px'], [430, '15px 12px 5.6px'], [477, '15px 12px 5.6px'], [1024, '15px 12px 9.6px']]) {
+      await device(width, 800, false, async () => {
+        await open();
+        assert.deepEqual(await spacing(), [expected, expected], `two views at ${width}`);
+      });
+    }
+  });
+
+  it('tightens only while the views wrap: after a change of count, font or width', () => device(520, 800, false, async () => {
+    world.analytics = true;
+    world.evals = true;
+    await open();
+    const normal = await spacing();
+    const tight = async () => (await spacing())[0] !== normal[0];
+    assert.equal(await tight(), false);
+    world.job.pending = waiting(100);
+    await run(`document.documentElement.style.fontSize = '18px'`);
+    await until(async () => (await tight()) && oneLine(), 'larger text to tighten it');
+    await run(`document.documentElement.style.fontSize = ''`);
+    await until(async () => !(await tight()), 'the normal text to loosen it');
+    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 1, mobile: false });
+    await until(async () => (await tight()) && oneLine(), 'a narrower window to tighten it');
+    await send('Emulation.setDeviceMetricsOverride', { width: 768, height: 800, deviceScaleFactor: 1, mobile: false });
+    await until(async () => (await spacing())[0].startsWith('15px 12px'), 'a wider one to loosen it');
   }));
 });

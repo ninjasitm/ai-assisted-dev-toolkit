@@ -278,6 +278,7 @@ body.panel-open { overflow: hidden; }
 .panel-body:has(+ .bar) { padding-bottom: 1rem; }
 /* Short content: one scroll, the choices straight under it with no line, the job's tabs below them. */
 #panel[data-flow] { overflow-y: auto; }
+#panel[data-flow] { scroll-padding-top: 4rem; }
 #panel[data-flow] > .panel-head { flex: none; position: sticky; top: 0; z-index: 2; background: var(--bg); }
 #panel[data-flow] > .panel-body { flex: none; overflow: visible; }
 #panel[data-flow] > .bar { max-height: none; overflow: visible; border-top-color: transparent; }
@@ -328,6 +329,8 @@ textarea { resize: vertical; min-height: 3.5rem; }
 .send-line { position: sticky; bottom: -.625rem; background: var(--bg); padding-block: .125rem .625rem; margin-bottom: -.625rem; }
 .send-line { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .625rem; }
 .why { font-size: .8125rem; color: var(--muted); font-weight: 500; }
+/* Where the pinned bar can't fit, Send keeps its place: stuck to the foot it would cover the box above it. */
+#panel[data-flow="tight"] .send-line { position: static; }
 
 /* Actions: one rule for every box that holds them. Right edge, wrapping to the right, never stretched. */
 .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .375rem .625rem; margin-left: auto; max-width: 100%; }
@@ -446,6 +449,14 @@ html[data-bar] main { padding: 1.5rem clamp(.75rem, 3vw, 2.5rem) 4rem; }
   html[data-bar] nav ul { gap: .125rem; }
   html[data-bar] .nav-item { gap: .25rem; padding-inline: .3rem; font-size: .8125rem; }
 }
+/* Views that would wrap tighten, in two steps (measureBar). */
+html[data-bar][data-tight] nav ul { gap: .125rem; }
+html[data-bar][data-tight] .nav-item { gap: .25rem; padding-inline: .3rem; font-size: .8125rem; }
+html[data-bar][data-tight="2"] nav ul { margin-inline: -.25rem; }
+html[data-bar][data-tight="2"] .nav-item { gap: .2rem; padding-inline: .15rem; }
+html[data-bar][data-tight="2"] .nav-count { margin-left: 0; }
+/* Text of the views' font: when its size changes, the bar is measured again. Fixed, so it widens nothing. */
+.probe { position: fixed; top: 0; left: 0; visibility: hidden; white-space: nowrap; }
 
 /* Compact: the app is 832px wide or less (phone, small window, panel beside a chat). */
 html[data-narrow] h1 { font-size: 1.375rem; }
@@ -826,3 +837,26 @@ html[data-bar] .brand-row .ext-links { margin: -2px 0; }
 .slot > .part:is(.suggestion, .unchecked, .notneeded) { y: 1.75px; height: 20.5px; }
 /* Each card is as tall as what's in it. */
 .cards > li.with-action > .card { flex: none; }
+
+/* A short screen (a phone on its side, or very small): the message box leaves the foot and scrolls with the page. */
+@media (max-height: 30rem) {
+  .ex-dock { position: static; }
+  html:has(.ex-dock) { scroll-padding-bottom: 1rem; }
+  .ex-cols[data-live] > .ex-now { max-height: calc(100vh - var(--nav-h, 0px) - 1.5rem); }
+}
+
+/* Above a phone's on-screen keyboard; the panel in OpenChamber sets --keyboard (extensions/factory/src/panel.js). */
+#panel { bottom: var(--keyboard, 0px); }
+.ex-dock { bottom: var(--keyboard, 0px); }
+/* The page gets the keyboard's height to scroll into, and a dialog centres above it. */
+body { padding-bottom: var(--keyboard, 0px); }
+#app :is(input, textarea) { scroll-margin-bottom: var(--keyboard, 0px); }
+#cleanup[open] { bottom: var(--keyboard, 0px); max-height: calc(100dvh - 2rem - var(--keyboard, 0px)); }
+
+/* A finger needs 44px to press, and iOS zooms into a text box under 16px. */
+@media (pointer: coarse) {
+  .btn.btn, html[data-bar] .split .btn, html[data-bar] .nav-item, .nav-item, .menu-item, .option, .no-source, .ex-request, button.row, .short-line, .card.choice, input[type="search"] { min-height: 2.75rem; }
+  .btn.btn, .ext, .split .split-more { min-width: 2.75rem; }
+  .ext { min-height: 2.75rem; }
+  input:not([type="radio"], [type="checkbox"]), textarea, select { font-size: max(16px, 1rem); }
+}

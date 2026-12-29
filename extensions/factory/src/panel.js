@@ -250,7 +250,24 @@ export function boot(host) {
   setDiagramSource(() => transport.diagramLibrary());
   const client = createClient(transport);
   start(client);
+  liftAboveKeyboard(host);
   return client;
+}
+
+// A phone's keyboard can cover the foot of the panel. The host says by how much; an older one says nothing.
+function liftAboveKeyboard(host) {
+  let covered = 0;
+  host.onReady(({ device }) => {
+    const next = device?.keyboard > 0 ? device.keyboard : 0;
+    if (next === covered) return;
+    covered = next;
+    document.documentElement.style.setProperty('--keyboard', `${next}px`);
+    // The app fits its bars to the room that is left, as for any change of size.
+    window.dispatchEvent(new Event('resize'));
+    const field = document.activeElement;
+    if (next && field?.matches('input, textarea')) field.scrollIntoView({ block: 'nearest' });
+    if (next && field?.matches('textarea')) field.dispatchEvent(new Event('reveal', { bubbles: true })); // a box taller than the room left
+  });
 }
 
 if (typeof window !== 'undefined' && window.parent !== window) {

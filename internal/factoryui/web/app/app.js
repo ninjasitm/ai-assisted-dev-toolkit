@@ -32,6 +32,29 @@ export function setHostTheme(theme) {
   themeChanged();
 }
 
+// Brings the line being typed into sight, above a phone's keyboard and below what is stuck at the top.
+// A line already in sight moves nothing, however much of its box is not.
+function reveal(field) {
+  const style = getComputedStyle(field);
+  const copy = field.cloneNode(); // the text up to the caret, laid out to find how far down its line is
+  copy.removeAttribute('id');
+  Object.assign(copy.style, { position: 'absolute', visibility: 'hidden', width: `${field.offsetWidth}px`, height: '0', minHeight: '0' });
+  copy.value = `${field.value.slice(0, field.selectionEnd)}.`;
+  field.after(copy);
+  const end = copy.scrollHeight; // the line, and the padding under it
+  copy.remove();
+  const line = field.getBoundingClientRect().top + parseFloat(style.borderTopWidth) + end - field.scrollTop;
+  const bottom = line + parseFloat(style.borderBottomWidth);
+  const panel = field.closest('#panel');
+  // Only the navbar lies over the page: the desktop's sidebar is beside it.
+  const head = panel ? panel.querySelector('.panel-head') : document.querySelector('html[data-bar]:not([data-tall-bar]) .side');
+  const above = Math.max(0, head?.getBoundingClientRect().bottom ?? 0);
+  const below = window.innerHeight - (parseFloat(document.documentElement.style.getPropertyValue('--keyboard')) || 0);
+  const top = line - parseFloat(style.paddingBottom) - parseFloat(style.lineHeight);
+  if (bottom > below) (panel ?? window).scrollBy(0, bottom - below);
+  else if (top < above) (panel ?? window).scrollBy(0, top - above);
+}
+
 export function start(client) {
   const make = (id, attrs = {}) => {
     let el = document.getElementById(id);
@@ -700,9 +723,14 @@ export function start(client) {
 
   // Keeps anything scrolled into view, by keyboard too, below the navbar.
   function measureBar() {
+    // Tighter only while the views wrap: always measured from normal, so it can't flip back and forth.
+    root.removeAttribute?.('data-tight');
+    const wraps = () => new Set([...(appEl.querySelectorAll?.('.side nav li') ?? [])].map((el) => el.offsetTop)).size > 1;
+    for (let step = 1; bar && step <= 2 && wraps(); step += 1) root.setAttribute('data-tight', step);
     const height = bar ? appEl.querySelector('.side')?.offsetHeight ?? 0 : 0;
-    // Very large text on a phone: a bar that would take over a quarter of the screen scrolls away with the page.
-    const tall = height > window.innerHeight / 4;
+    // Very large text on a phone, or an open keyboard: a bar that would take over a quarter of the room left
+    // scrolls away with the page.
+    const tall = height > (window.innerHeight - (parseFloat(root.style.getPropertyValue?.('--keyboard')) || 0)) / 4;
     root.toggleAttribute?.('data-tall-bar', tall);
     root.style.setProperty('--nav-h', `${tall ? 0 : height}px`);
     root.style.setProperty('--foot-h', `${appEl.querySelector('.ex-dock')?.offsetHeight ?? 0}px`);
@@ -876,8 +904,9 @@ export function start(client) {
 
   // Nothing comes between the question and its answer. While the content is short the choices follow it and
   // the job's tabs go below them; once it has to scroll they are pinned and the tabs end the scrolling part.
+  // A short screen or a grown text box can leave the pinned bar too little room: then it is one scroll too.
   // Decided without the tabs, so changing tab never moves the choices.
-  function settle() {
+  function settle(resized) {
     const box = panelEl.querySelector('.job-more');
     const bar = panelEl.querySelector('.bar');
     const page = panelEl.querySelector('.panel-body > .page');
@@ -885,18 +914,27 @@ export function start(client) {
     const body = page.parentElement;
     const at = [panelEl.scrollTop, body.scrollTop];
     const held = box.contains(document.activeElement) ? document.activeElement : null;
+    const flowed = panelEl.hasAttribute('data-flow');
     panelEl.removeAttribute('data-flow');
     box.hidden = true;
-    const pinned = body.scrollHeight > body.clientHeight + 1;
+    const fits = bar.scrollHeight <= bar.clientHeight + 1;
+    const pinned = fits && body.scrollHeight > body.clientHeight + 1;
     box.hidden = false;
     if (pinned) { if (box.parentElement !== page) page.append(box); } else {
-      panelEl.setAttribute('data-flow', '');
+      panelEl.setAttribute('data-flow', fits ? '' : 'tight');
       if (box.previousElementSibling !== bar) bar.after(box);
     }
     [panelEl.scrollTop, body.scrollTop] = at;
     held?.focus({ preventScroll: true });
+    // The box being typed in moved or grew, or the screen around it changed.
+    const field = document.activeElement;
+    if ((resized === true || flowed === pinned) && field?.matches('textarea') && bar.contains(field)) field.scrollIntoView({ block: 'nearest' });
   }
-  for (const type of ['click', 'input']) panelEl.addEventListener(type, () => window.requestAnimationFrame?.(settle));
+  // A box that grows while typing can push its line out of sight; settling may move it too.
+  for (const type of ['click', 'input']) panelEl.addEventListener(type, ({ target }) => window.requestAnimationFrame?.(() => {
+    settle();
+    if (type === 'input' && target.matches('textarea') && target === document.activeElement) reveal(target);
+  }));
 
   function renderSheet(id) {
     const changed = lastSheet !== id;
@@ -1209,8 +1247,12 @@ export function start(client) {
 
   // Two rows to start with, taller as you write, up to a point.
   function grow(field) {
+    // Shrinking it to measure can shorten the page and move it: it is put back.
+    const scroller = field.closest('#panel') ?? document.documentElement;
+    const at = scroller.scrollTop;
     field.style.height = 'auto';
     field.style.height = `${Math.min(field.scrollHeight + 2, 128)}px`;
+    scroller.scrollTop = at;
   }
 
   // The job and decision a form belongs to, if they are still what's on screen.
@@ -1243,8 +1285,9 @@ export function start(client) {
     if (event.target.dataset?.load) docs.broken(event.target.dataset.load);
   }, true);
 
+  document.addEventListener('reveal', (event) => reveal(event.target)); // the panel, when the keyboard opens
   document.addEventListener('input', (event) => {
-    if (event.target.id === 'chat-box') { checks.talk.draft = event.target.value; grow(event.target); }
+    if (event.target.id === 'chat-box') { checks.talk.draft = event.target.value; grow(event.target); reveal(event.target); }
     if (event.target.matches('form textarea')) grow(event.target);
     if (event.target.closest('form[data-decision]')) capture(event.target);
     else if (event.target.dataset.filter) {
@@ -1437,8 +1480,8 @@ export function start(client) {
     const next = window.innerWidth <= COMPACT;
     const nextBar = window.innerWidth <= NAVBAR;
     if (next !== narrow || nextBar !== bar) { narrow = next; bar = nextBar; render(); }
-    else measureBar();
-    settle();
+    measureBar();
+    settle(true);
     placeMenu();
     if (cleanup) cue();
   });
@@ -1453,6 +1496,14 @@ export function start(client) {
   document.addEventListener('visibilitychange', lookAgain);
 
   themeChanged = render;
+  // A host's text size or a late font repaints nothing, so a line of the same text is watched.
+  if (window.ResizeObserver && document.body) {
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.className = 'probe';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.textContent = 'Needs you Jobs Analytics Evals';
+    new window.ResizeObserver(measureBar).observe(probe);
+  }
   client.subscribe(() => {
     const wasStale = state.stale;
     state = client.getState();
