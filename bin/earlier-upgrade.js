@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { earlier, crlfDigest } = require('./template-origin.js');
 const { ownPaths } = require('./project-path.js');
@@ -82,13 +83,18 @@ const unreadableSkillDir = 'unreadable or unsafe skill directory';
 const isSkillLink = (reason) => reason === 'skill link' || reason === 'dangling skill link';
 const data = (rows) => JSON.stringify(rows, null, 2)
   .replace(/[<>&`\u2028-\u202e\u2066-\u2069]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+function homePath(file) {
+  const rel = path.relative(require('./engine.js').systemPath(os.homedir()), file);
+  return rel && (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel))
+    ? file : ['~', ...rel.split(path.sep)].join('/');
+}
 function keptFile(key, version, stillShipped, root) {
   const skill = /^(?:(?:\.agents|\.claude|\.cursor|\.github|\.opencode)\/)?skills\/[^/]+\//.exec(key)?.[0];
   const group = /(?:^|\/)(?:rules(?:-snippets)?|instructions)\//.test(key) ? 'rules'
     : /(?:^|\/)(?:commands?|prompts?|prompt-snippets)\//.test(key) ? 'commands'
     : /(?:^|\/)agents?(?:-snippets)?\//.test(key) ? 'agents'
     : /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|BOOTSTRAP\.md|README\.md|DEPLOY\.md|copilot-instructions\.md)$/.test(key) ? 'entry files' : 'other';
-  const display = (file) => root ? path.join(root, file) : file;
+  const display = (file) => root ? homePath(path.join(root, file)) : file;
   return { path: display(key), ...(skill ? { skill: display(`${skill}SKILL.md`) } : { group }), version: version || 'unknown', stillShipped };
 }
 function handoff(kept, { skills, managed, notes }) {
@@ -142,7 +148,7 @@ function skillsToShorten(scopes, state, shipped) {
         Object.keys(skills).forEach((name) => locked.add(name));
       } catch (_) { uncertain = true; break; }
     }
-    const display = (key) => global ? path.join(root, key) : key;
+    const display = (key) => global ? homePath(path.join(root, key)) : key;
     const note = (key, reason) => {
       managed.set(display(key), reason);
       notes.push({ path: display(key), group: 'other', version: version || 'unknown', stillShipped: false, reason });
@@ -201,4 +207,4 @@ function skillsToShorten(scopes, state, shipped) {
   return { skills, managed, notes };
 }
 
-module.exports = { data, detect, obsolete, openJobs, upgradeHandoff, keptFile, handoff, skillsToShorten, isSkillLink, skillLinkGuidance };
+module.exports = { data, detect, obsolete, openJobs, upgradeHandoff, keptFile, handoff, skillsToShorten, isSkillLink, skillLinkGuidance, homePath };

@@ -26,14 +26,18 @@ test('doctor sends the same facts to setup check, and incompatible engines stay 
       assert.ok(args.includes('--transient'), 'explicit --env must not replace the saved result');
       received = JSON.parse(options.input);
       return { status: 0, stdout: JSON.stringify({ schemaVersion: 1, setup: {
-        status: 'gaps', gaps: [{ title: 'Example gap', detail: 'Review it' }], unchecked: [],
+        status: 'gaps', gaps: [
+          { id: 'files.placeholders', level: 'blocker', title: 'Some placeholders aren’t filled in', detail: '{{DEV_PORT}} in AGENTS.md', prompt: 'Find each unfilled placeholder’s value.' },
+          { id: 'docs.example', level: 'suggestion', title: 'Example gap', detail: 'Needs review', prompt: 'Review it' },
+        ], unchecked: [],
       } }) };
     };
     const result = cli.cmdDoctor(root, { env: 'codex' });
     assert.deepEqual(received, require('../bin/doctor-facts.js').setupFacts(root, { env: 'codex' }));
     assert.equal(result.engine.setup.setup.status, 'gaps');
     assert.match(output.join('\n'), /Setup checks: gaps/);
-    assert.match(output.join('\n'), /Example gap: Review it/);
+    assert.match(output.join('\n'), /Must fix: Some placeholders aren’t filled in\s*\n[^\n]*Find each unfilled placeholder/);
+    assert.match(output.join('\n'), /Suggestion: Example gap\s*\n[^\n]*Review it/);
     engine.runEngine = (_engine, args) => args[0] === 'roadmap'
       ? { status: 0, stdout: '{}' } : { status: 1, stdout: 'not a setup report' };
     output.length = 0;
@@ -66,6 +70,8 @@ test('doctor and setup facts report a real placeholder, not shipped examples of 
     'AGENTS.md': '# Orders\n',
     'README.md': '# Orders\n\n## Common Placeholders\n\n| `{{FEATURE_NAME}}` | Feature name |\n\n## Template Placeholders\n\n| {{LICENSE_TYPE}}        | License identifier (e.g., MIT, Apache-2.0).                |\n\n## License\n\nMIT\n',
     '.agents/skills/writing-plans/SKILL.md': 'Run in a dedicated worktree. Save to `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`.\n',
+    '.agents/skills/project-documentation/SKILL.md': 'Our documentation rules.\n\n{{LICENSE_TYPE}}\n\n * {{COMPONENT_NAME}}\n\n# ADR-001: {{DECISION_TITLE}}\n',
+    '.claude/prompt-snippets/plan.md': '/plan {{ISSUE_KEY}}-123\n# Implementation Plan: {{FEATURE_NAME}}\n',
     '.claude/rules-snippets/documentation-reference.md': fs.readFileSync(path.join(__dirname, '../src/repo/.claude/rules-snippets/documentation-reference.md'), 'utf8'),
   };
   for (const [name, content] of Object.entries(fixture)) {
@@ -88,7 +94,7 @@ test('doctor and setup facts report a real placeholder, not shipped examples of 
   } finally { console.log = old; }
 });
 
-test('roadmap conflicts explain the reason in doctor and the final preview line', (t) => {
+test('roadmap conflicts explain the reason and do not block patch preview or apply', (t) => {
   const saved = { resolveEngine: engine.resolveEngine, runEngine: engine.runEngine, installedPlan: engine.installedPlan };
   const oldLog = console.log;
   const exitCode = process.exitCode;
@@ -105,15 +111,71 @@ test('roadmap conflicts explain the reason in doctor and the final preview line'
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
       process.exitCode = undefined;
       output.length = 0;
-      cli[command](root, { dryRun: true });
+      const preview = cli[command](root, { dryRun: true, env: 'codex' });
       if (command === 'cmdDoctor') {
         assert.match(output.join('\n'), /Roadmap validation: conflict.*Markdown exists without docs\/roadmap\.json.*\(exit 3\)/);
         assert.equal(process.exitCode, undefined);
-      } else {
+      } else if (command === 'cmdInstall') {
         assert.match(output.at(-1), /Preview.*exit 1.*roadmap conflict/i);
         assert.equal(process.exitCode, 1);
+      } else {
+        assert.equal(process.exitCode, undefined);
+        assert.match(output.at(-1), /upgrade can be applied.*patch --expect <token>.*Bootstrap resolves the roadmap/i);
+        assert.throws(() => cli.cmdPatch(root, { env: 'codex', expect: '0'.repeat(64) }), /token does not match/i);
+        assert.equal(fs.existsSync(path.join(root, '.toolkit-version')), false);
+        output.length = 0;
+        cli.cmdPatch(root, { env: 'codex', expect: preview.token });
+        assert.equal(process.exitCode, undefined);
+        assert.match(output.join('\n'), /Upgrade applied.*roadmap decision.*\$nitm-bootstrap/i);
+        assert.ok(fs.existsSync(path.join(root, '.toolkit-version')));
+        engine.runEngine = () => ({ status: 1, stdout: '{"status":"error"}' });
+        output.length = 0;
+        cli.cmdPatch(root, { env: 'codex', dryRun: true });
+        assert.equal(process.exitCode, 1);
+        assert.doesNotMatch(output.join('\n'), /upgrade can be applied/i);
       }
     }
+  } finally {
+    Object.assign(engine, saved);
+    console.log = oldLog;
+    process.exitCode = exitCode;
+  }
+});
+
+test('a reviewed patch without a roadmap conflict hands off only if it wrote something', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'patch-outcome-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const saved = { resolveEngine: engine.resolveEngine, runEngine: engine.runEngine, installedPlan: engine.installedPlan };
+  const oldLog = console.log;
+  const exitCode = process.exitCode;
+  const output = [];
+  console.log = (...args) => output.push(args.join(' '));
+  try {
+    process.exitCode = undefined;
+    engine.resolveEngine = () => ({ status: 'verified', target: 'test', sha256: 'test', sourceRevision: 'test' });
+    engine.installedPlan = () => null;
+    engine.runEngine = () => ({ status: 0, stdout: '{"status":"consistent","wrote":[]}' });
+    const apply = () => {
+      const { token } = cli.cmdPatch(root, { env: 'codex', dryRun: true });
+      output.length = 0;
+      cli.cmdPatch(root, { env: 'codex', expect: token });
+      assert.equal(process.exitCode, undefined);
+      return output.join('\n');
+    };
+    const applied = apply(), unchanged = apply();
+    assert.match(applied, /Upgrade applied.*\$nitm-bootstrap/);
+    assert.doesNotMatch(applied, /roadmap decision/);
+    assert.match(unchanged, /Nothing to do/);
+    assert.doesNotMatch(unchanged, /Upgrade applied|hand off|\$nitm-bootstrap/i);
+
+    engine.runEngine = () => ({ status: 3, stdout: '{"status":"conflict","wrote":[]}' });
+    output.length = 0;
+    cli.cmdPatch(root, { env: 'codex' });
+    const unreviewed = output.join('\n');
+    assert.equal(process.exitCode, undefined);
+    assert.match(unreviewed, /Writing 0 item\(s\)/);
+    assert.match(unreviewed, /Nothing to do/);
+    assert.doesNotMatch(unreviewed, /Upgrade applied/);
   } finally {
     Object.assign(engine, saved);
     console.log = oldLog;

@@ -17,6 +17,15 @@ for (const layout of ['repo', 'monorepo']) {
   const dir = path.join(base, '.claude', 'prompt-snippets');
   const guides = fs.readdirSync(dir).filter((f) => /^bootstrap.*\.md$/.test(f));
   const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
+  test(`${layout}: bootstrap fills tracker values in newly installed assign-tasks files on upgrades`, () => {
+    assert.match(read('bootstrap.md'), /On upgrade,[^\n]*kept assign-tasks[^\n]*\{\{ISSUE_TRACKER\}\}[^\n]*new[^\n]*assign-tasks/i);
+  });
+
+  test(`${layout}: Claude points to installed skills instead of a static catalogue`, () => {
+    const entry = fs.readFileSync(path.join(base, 'CLAUDE.md'), 'utf8');
+    assert.match(entry, /installed skill.*\.agents\/skills\/<name>\/SKILL\.md/i);
+    assert.doesNotMatch(entry, /\b(?:acli|bkt-cli|design-system|glab-cli|linear-cli)\b/);
+  });
   const locate = (ref) => [path.join(dir, ref), path.join(base, ref)].find((p) => fs.existsSync(p));
   // A heading, or a numbered `Step N` list item, that the pointer names.
   const hasSection = (file, title) => {

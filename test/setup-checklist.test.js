@@ -185,17 +185,28 @@ test('doctor says each finding once', (t) => {
   put(root, 'AGENTS.md', '# {{PROJECT_NAME}}\n');
   const saved = { resolveEngine: engine.resolveEngine, runEngine: engine.runEngine, log: console.log };
   const output = [];
+  const gaps = [
+    { id: 'files.placeholders', level: 'blocker', title: 'Some placeholders aren’t filled in', prompt: 'Find each unfilled placeholder’s value in project files or ask for it' },
+    { id: 'files.undecided', level: 'suggestion', title: 'Choose whether some optional parts apply', prompt: 'Ask which optional parts apply.' },
+    { id: 'files.wrappers', level: 'suggestion', title: 'Some tool files hold their own copy of shared text', prompt: 'Move shared text to the snippet.' },
+    { id: 'files.missing', level: 'blocker', title: 'Files this project needs are missing', prompt: 'Preview patch with --dry-run.' },
+  ];
   t.after(() => { Object.assign(engine, { resolveEngine: saved.resolveEngine, runEngine: saved.runEngine }); console.log = saved.log; });
   engine.resolveEngine = () => ({ status: 'verified', target: 'linux-amd64' });
   engine.runEngine = (_engine, args) => ({ status: 0, stdout: args[0] === 'roadmap' ? '{}' : JSON.stringify({ schemaVersion: 1, setup: {
     status: 'gaps', unchecked: [],
-    gaps: ['files.placeholders', 'files.undecided', 'files.wrappers', 'files.missing']
-      .map((id) => ({ id, title: `Title of ${id}`, detail: 'D' })),
+    gaps: gaps.map((gap) => ({ ...gap, detail: '{{PROJECT_NAME}} in AGENTS.md' })),
   } }) });
   console.log = (...args) => output.push(args.join(' '));
   cli.cmdDoctor(root, {});
   console.log = saved.log;
   const text = output.join('\n');
-  assert.doesNotMatch(text, /Title of files\.(placeholders|undecided|wrappers)/);
-  assert.match(text, /Title of files\.missing/);
+  for (const { level, title, prompt } of gaps) {
+    const severity = level === 'blocker' ? 'Must fix' : 'Suggestion';
+    assert.equal(text.split(title).length - 1, 1, text);
+    const heading = output.findIndex((line) => line.includes(`${severity}: ${title}`));
+    assert.notEqual(heading, -1, text);
+    assert.ok(output[heading + 1]?.includes(prompt), text);
+  }
+  assert.equal(text.split('{{PROJECT_NAME}} in AGENTS.md').length - 1, 1, text);
 });
