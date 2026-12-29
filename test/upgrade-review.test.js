@@ -693,3 +693,26 @@ test('nothing that goes or arrives is left out of the summary', () => {
     assert.equal(Number(summary.match(/Old toolkit lines removed: (\d+)/)[1]), counted, at);
   }
 });
+
+test('an empty list is removed only as an interrupted apply of this token would have left it', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  const { token } = f.run();
+  const notes = read(f.file(RECORD)).replace(/"files": \[[\s\S]*?\n {2}\]/, '"files": []') + 'My own notes.\n';
+  fs.writeFileSync(f.file(RECORD), notes);
+  const r = f.run(['--expect', token]);
+  assert.equal(r.status, 1, r.out);
+  assert.equal(read(f.file(RECORD)), notes);
+});
+
+test('a new prepare keeps what an apply interrupted after its last entry needs', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  const preload = path.join(f.dir, 'crash.js');
+  // Renames: the choices, the file, the list.
+  fs.writeFileSync(preload, `const fs = require('fs'); const rename = fs.renameSync; let n = 0;
+fs.renameSync = (...args) => { rename(...args); if (++n === 3) process.exit(9); };`);
+  const { token } = f.run();
+  assert.equal(f.run(['--expect', token], { preload }).status, 9);
+  assert.equal(f.run().status, 0);
+  assert.equal(f.run(['--expect', token]).status, 0);
+  assert.equal(fs.existsSync(f.file(RECORD)), false);
+});

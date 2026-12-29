@@ -19,8 +19,8 @@ const PLACEHOLDER = /\{\{([A-Za-z0-9_]+)\}\}/g;
 const MARKERS = /^(<{7} yours|>{7} new release)$/m;
 const PAGE = '```json\n';
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
-// What was reviewed; the choices are added by the first apply.
-const tokenOf = (state) => sha(JSON.stringify({ ...state, token: undefined, choices: undefined }));
+// What was reviewed; the choices and the emptied list's hash are added by the first apply.
+const tokenOf = (state) => sha(JSON.stringify({ ...state, token: undefined, choices: undefined, emptied: undefined }));
 const clean = (text) => String(text).replace(/[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ');
 const lf = (text) => text.replace(/\r\n/g, '\n');
 // The name a rule has in every tool: testing.md, testing.mdc and testing.instructions.md.
@@ -326,7 +326,11 @@ function readArchive() {
 function prepare(root, type, cli) {
   const record = readRecord(root, cli);
   if (!record?.parsed.files.length) {
-    discard(stateDir(root));
+    // An apply interrupted after its last entry finishes with its token, so its state stays.
+    const dir = stateDir(root);
+    let emptied;
+    try { emptied = JSON.parse(readOwn(path.join(dir, 'state.json'))).emptied; } catch (_) { /* no state */ }
+    if (!record || emptied !== record.state.sha256) discard(dir);
     return console.log(`No files to review in ${RECORD}: nothing to review.`);
   }
   git(root, ['--version']);
@@ -471,8 +475,12 @@ function apply(root, flags, type, cli) {
   let state;
   try { state = JSON.parse(readOwn(path.join(dir, 'state.json'))); } catch (_) { /* refused below */ }
   if (!record?.parsed.files.length) {
-    // An apply interrupted after its last entry still has its token here.
-    if (record && !record.parsed.skills?.length && state?.token === flags.expect) cli.unlinkReviewed(root, RECORD, record.state);
+    if (record && !record.parsed.skills?.length) {
+      // Only the exact list an interrupted apply of this token left behind is removed.
+      if (state?.token !== flags.expect || state.emptied !== record.state.sha256)
+        throw new Error(`${RECORD} is not as it was reviewed. Nothing was written; it is yours to keep or delete.`);
+      cli.unlinkReviewed(root, RECORD, record.state);
+    }
     discard(dir);
     return console.log(`No files left in ${RECORD}: nothing to apply.`);
   }
@@ -512,7 +520,8 @@ function apply(root, flags, type, cli) {
     else throw new Error(`${file.path} changed. Run upgrade-review again; nothing was written.`);
   }
 
-  put(dir, 'state.json', JSON.stringify({ ...state, choices })); // before the first write, for a retry
+  const emptied = work.length === record.parsed.files.length ? sha(record.replace({ ...record.parsed, files: [] })) : undefined;
+  put(dir, 'state.json', JSON.stringify({ ...state, choices, emptied })); // before the first write, for a retry
   // The list as it is goes into this run's backups before its first change; an earlier copy stays.
   const backups = work.length ? backupFolder(root) : null;
   if (backups) backupRecord(root, backups, record.state);
