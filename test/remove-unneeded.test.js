@@ -38,7 +38,7 @@ function temp(t, name = 'remove-') {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', stdio: 'pipe', timeout: 15000 });
+const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', stdio: 'pipe', timeout: 120_000 });
 const at = (root, key) => path.join(root, ...key.split('/'));
 const has = (root, key) => fs.existsSync(at(root, key));
 function write(root, key, text) {
