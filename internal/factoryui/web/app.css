@@ -160,6 +160,7 @@ main { padding: 1.75rem clamp(1rem, 3vw, 2.5rem) 4rem; width: 100%; min-width: 0
 .section { margin: 2rem 0 .25rem; }
 .section .quiet { font-weight: 400; margin-left: .25rem; }
 .banner { display: flex; align-items: center; gap: .6rem; margin-bottom: 1.25rem; padding: .6rem .75rem; border-radius: var(--r); background: var(--sunk); font-weight: 500; }
+.prefs-error { position: fixed; right: 1rem; bottom: 1rem; z-index: 6; max-width: calc(100% - 2rem); margin: 0; overflow-wrap: anywhere; }
 
 /* Cards. One component, one spacing scale (--gap), two sizes. No shadows, nothing nested. */
 .cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }

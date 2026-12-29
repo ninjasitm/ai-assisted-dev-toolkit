@@ -107,6 +107,8 @@ export function start(client) {
   const freshChecks = () => ({ read: false, load: { report: null, error: '' }, seq: 0, busy: false, open: new Set(), choice: new Map(), level: null, trigger: null, notice: null, sent: new Map(), talk: { draft: '', sending: null, failed: '', unsent: null, lost: false, heard: undefined, jump: false } });
   let checks = freshChecks();
   let note = null;
+  let prefsError = '';
+  let prefsGeneration = 0;
   let noteTimer;
   let known = null; // decision IDs seen, to announce new ones
   let painted = '';
@@ -134,10 +136,18 @@ export function start(client) {
     render();
     // A settings file that can't be written is left alone; the change lasts until this is closed.
     if (!state.writable) return;
+    const generation = prefsGeneration;
     client.savePreferences(request).then(() => {
+      if (generation !== prefsGeneration) return;
       for (const [key, value] of Object.entries(change)) if (local[key] === value) delete local[key];
+      prefsError = '';
       render();
-    }, () => { /* kept on screen only; the file is left as it is */ });
+    }, (error) => {
+      if (generation !== prefsGeneration) return;
+      prefsError = `Your setting wasn’t saved.${error?.message ? ` ${error.message}` : ''}`;
+      saidEl.textContent = prefsError;
+      render();
+    });
   }
 
   function parse() {
@@ -782,7 +792,7 @@ export function start(client) {
         ${bar ? '' : views}
         <div class="foot">${bar ? '' : news}${bar ? '' : unsaved}</div>
       </div></header>
-      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}</main></div>`;
+      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error>${esc(prefsError)}</div>` : ''}</main></div>`;
   }
 
   function paintViews(html) {
@@ -1620,6 +1630,8 @@ export function start(client) {
     if (wasStale && !state.stale) checks.read = false;
     if (!state.paired) checks = freshChecks();
     if (hadView && !state.view) {
+      prefsGeneration++;
+      prefsError = '';
       hidden.clear();
       known = null;
       note = null;

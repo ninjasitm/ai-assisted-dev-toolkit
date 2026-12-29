@@ -77,6 +77,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       if (request.method === 'PUT') {
         const change = JSON.parse(body);
         world.saved.push(change);
+        if (world.refuse.preferences) return json({ error: { code: 'settings_lock', message: world.refuse.preferences } }, 503);
         const { fold, ...fields } = change;
         const collapsed = new Set(world.preferences?.collapsed ?? []);
         for (const [key, value] of Object.entries(fold ?? {})) { if (value) collapsed.add(key); else collapsed.delete(key); }
@@ -2317,6 +2318,40 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await device(1440, 900, false, async () => {
       await open();
       assert.equal(await chosen(), 'board');
+    });
+  });
+
+  for (const [width, address] of [[390, '/#abcdefghijklmnopqrstuvwxyz'], [1440, '/#abcdefghijklmnopqrstuvwxyz'], [390, '/panel.html'], [1440, '/panel.html']]) {
+    it(`reports an unsaved choice and clears it on success at ${width} in ${address}`, async () => {
+      world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+      world.refuse.preferences = 'Lock busy <img src=x onerror=alert(1)>.';
+      await device(width, 800, width === 390, async () => {
+        await visit(address);
+        await go('jobs');
+        await until(() => has('[data-focus="layout-board"]'), 'view choices');
+        await run(`window.prefAnnouncements = 0; new MutationObserver(() => { if (document.querySelector('#said').textContent.includes('wasn’t saved')) window.prefAnnouncements++; }).observe(document.querySelector('#said'), { childList: true, characterData: true, subtree: true });`);
+        const before = await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`);
+        await click('[data-focus="layout-board"]');
+        await see('[data-pref-error]', /wasn’t saved.*Lock busy <img/);
+        assert.equal(await run(`document.querySelector('[data-focus="layout-board"]').getAttribute('aria-pressed')`), 'true');
+        assert.equal(await run(`document.querySelector('#said').textContent`), 'Your setting wasn’t saved. Lock busy <img src=x onerror=alert(1)>.');
+        assert.equal(await run(`window.prefAnnouncements`), 1);
+        assert.equal(await has('[data-pref-error] img'), false);
+        assert.equal(await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`), before);
+        world.refuse.preferences = null;
+        await click('[data-focus="layout-list"]');
+        await until(async () => !(await has('[data-pref-error]')), 'saved message to clear');
+      });
+    });
+  }
+
+  it('does not announce each choice when settings are already unwritable', async () => {
+    await device(390, 800, true, async () => {
+      await open();
+      await go('jobs');
+      await click('[data-focus="layout-board"]');
+      assert.equal(await has('[data-pref-error]'), false);
+      assert.equal(world.saved.length, 0);
     });
   });
 });
