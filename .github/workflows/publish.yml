@@ -121,7 +121,7 @@ jobs:
           npm test
           npm run skills:check
           bash scripts/check-parity.sh
-          go test -timeout 60m ./...
+          go test -count=1 -timeout 60m ./...
       - name: Build independently and capture actual manifest digest
         shell: bash
         run: |
