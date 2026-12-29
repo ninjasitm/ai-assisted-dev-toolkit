@@ -13,6 +13,15 @@ engine.identity = (e) => ({ status: e.status, target: e.target, sha256: e.sha256
 engine.installedPlan = () => ({ file, sha256: sha, action: fs.existsSync(file) ? 'reuse' : 'create' });
 engine.inspectInstalled = () => (fs.existsSync(file) ? 'reuse' : 'create');
 engine.installVerified = () => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'engine'); };
-engine.runEngine = (_, args) => ({ status: 0, stdout: JSON.stringify(args[0] === 'setup'
+// factory auto-pr: consent is a file in HOME, refused while the settings it needs are unfilled.
+function autoPR(action, root) {
+  const consent = path.join(process.env.HOME, 'consent');
+  if (action === 'status') return { autoPR: fs.existsSync(consent) ? 'on' : 'off' };
+  if (/\{\{DEFAULT_BRANCH\}\}/.test(fs.readFileSync(path.join(root, 'factory', 'README.md'), 'utf8')))
+    return { code: 'settings_incomplete', error: 'Factory settings are incomplete: factory/README.md needs DEFAULT_BRANCH and MERGE_MODE (local or push-mr).' };
+  fs.writeFileSync(consent, 'on');
+  return { autoPR: 'on', to: 'github.com/acme/app', base: 'main' };
+}
+engine.runEngine = (_, args) => ({ status: 0, stdout: JSON.stringify(args[1] === 'auto-pr' ? autoPR(args[2], args[4]) : args[0] === 'setup'
   ? { schemaVersion: 1, setup: { status: 'passed', gaps: [], unchecked: [] } }
   : { status: 'consistent', outcome: 'ok', wrote: [], requiredActions: [], findings: [] }) });

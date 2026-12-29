@@ -23,13 +23,14 @@ const io = {
 // Input read past the line being answered. A terminal gives one line per read; a pipe gives them all.
 let rest = '';
 
-// One line, trimmed. Closed or unreadable input is an empty answer.
+// One line, trimmed, or null when input is closed or unreadable: that is never a yes.
 function ask(question) {
   io.write(`${question} `);
   while (!rest.includes('\n')) {
     const more = io.read();
     if (!more) {
       io.write('\n');
+      if (!rest) return null;
       break;
     }
     rest += more;
@@ -41,7 +42,7 @@ function ask(question) {
 }
 
 // Default no.
-const yes = (question) => /^y(es)?$/i.test(ask(`${question} [y/N]`));
+const yes = (question) => /^y(es)?$/i.test(ask(`${question} [y/N]`) || '');
 
 const terminal = () => io.isatty(0) && io.isatty(1);
 
@@ -49,8 +50,16 @@ const terminal = () => io.isatty(0) && io.isatty(1);
 const guided = (flags) => !flags.dryRun && flags.expect === undefined && !flags.apply && terminal();
 
 // What the installer can settle before the agent starts. Only these words reach the prompt.
-const SETTLED = { plugin: 'setup plugin registered', hooks: 'hooks on', panel: 'Factory panel zip built' };
-const DECLINED = { plugin: 'setup plugin', hooks: 'hooks', panel: 'Factory panel' };
+const SETTLED = { plugin: 'setup plugin registered', hooks: 'hooks on', merge: 'merge mode set to push-mr',
+  autoPR: 'automatic pull requests on', retro: 'retro reports on', panel: 'Factory panel zip built' };
+const DECLINED = { plugin: 'setup plugin', hooks: 'hooks', autoPR: 'automatic pull requests', retro: 'retro reports', panel: 'Factory panel' };
+
+// The tools the combined setup plugin question covers, and whether hooks work there. A tool that gets hooks
+// changes only its own line. Codex has no project scope and is asked on its own.
+const PLUGIN_TOOLS = {
+  opencode: { hooks: true },
+  claude: { hooks: false },
+};
 
 // The one source of the closing prompt. `from` and `to` are checked versions; `from` is null for a fresh
 // install and '' when an earlier version cannot be named.
@@ -67,4 +76,4 @@ function bootstrapPrompt({ from, to, settled = [], declined = [] }) {
   return lines;
 }
 
-module.exports = { io, ask, yes, terminal, guided, bootstrapPrompt };
+module.exports = { io, ask, yes, terminal, guided, bootstrapPrompt, PLUGIN_TOOLS };

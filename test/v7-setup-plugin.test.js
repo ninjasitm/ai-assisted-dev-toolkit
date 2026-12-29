@@ -166,8 +166,8 @@ test('global: preview shows exact commands and changes nothing; apply needs the 
     `codex plugin marketplace add ${REPO}`,
     `codex plugin add ${PLUGIN}`,
   ]);
-  // toolkit.json may be committed: nothing about this user's registrations is kept in it.
-  assert.equal(fs.existsSync(path.join(f.project, '.nitm', 'toolkit.json')), false);
+  // toolkit.json may be committed: nothing about this user's registrations is kept in it, only that hooks are on.
+  assert.deepEqual(f.config(), { exclude: [], only: [], hooks: true });
   const backups = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit', 'plugin-backups');
   const [backup] = fs.readdirSync(backups);
   const backupPath = path.join(backups, backup);

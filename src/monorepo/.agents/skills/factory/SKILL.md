@@ -9,7 +9,7 @@ You coordinate one job from request to merge: ask the user, dispatch agents, sav
 
 ## Settings
 
-Read only the settings table (`sed -n '/^## Project settings/,$p' factory/README.md`): DEFAULT_BRANCH, FACTORY_PORT_BASE, APPROVAL_MODE (`auto`, anything else is `human`), FACTORY_REVIEW_LENSES, FACTORY_FEATURE_PATHS, MERGE_MODE (`push-mr`, anything else is `local`), PREVIEW_MERGE. If one is missing or unfilled, stop and ask; never default. `<NAME>` below means that setting. `AGENTS.md` must document setup, dev, test, lint and build commands (per app and package in a monorepo), else stop and ask.
+Read only the settings table (`sed -n '/^## Project settings/,$p' factory/README.md`): DEFAULT_BRANCH, FACTORY_PORT_BASE, APPROVAL_MODE (`auto`, anything else is `human`), FACTORY_REVIEW_LENSES, FACTORY_FEATURE_PATHS, MERGE_MODE (`push-mr`, anything else is `local`), PREVIEW_MERGE. If one is missing or unfilled, stop and ask; never default. One optional row: RETRO (`on`, anything else or no row is `off`). `<NAME>` below means that setting. `AGENTS.md` must document setup, dev, test, lint and build commands (per app and package in a monorepo), else stop and ask.
 
 ## Project rules
 

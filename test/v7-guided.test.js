@@ -83,6 +83,8 @@ test('upgrade passes --apply to releases that know it', () => {
 const APPLY = 'Apply these changes? [y/N]';
 const PROMPT = 'Read and follow .nitm/BOOTSTRAP.md to finish setting up the NITM toolkit in this project.';
 const count = (text, part) => text.split(part).length - 1;
+// The optional steps a yes leads to, declined.
+const NO_MORE = [['[Y/n]', 'n\n'], ['you accept? [y/N]', 'n\n']];
 
 // The prompt is the last thing printed, on plain unindented lines.
 function promptLines(out) {
@@ -126,7 +128,7 @@ real('terminal: Ctrl+C at the question writes nothing', (t) => {
 real('terminal: yes applies the previewed plan and ends with the prompt', (t) => {
   for (const command of ['install', 'patch']) {
     const f = fixture(t);
-    const r = inPty(f, [command], [[APPLY, 'y\n']]);
+    const r = inPty(f, [command], [[APPLY, 'y\n'], ...NO_MORE]);
     assert.equal(r.status, 0, r.out);
     assert.equal(count(r.out, APPLY), 1);
     assert.ok(fs.existsSync(path.join(f.project, '.toolkit-version')), r.out);
@@ -150,9 +152,9 @@ real('terminal: a file changed while waiting refuses and writes nothing', (t) =>
 real('terminal: a rerun says there is nothing to change, asks no apply question, and still ends with the prompt', (t) => {
   for (const [first, again] of [['install', 'install'], ['install', 'patch'], ['patch', 'patch']]) {
     const f = fixture(t);
-    assert.equal(inPty(f, [first], [[APPLY, 'y\n']]).status, 0);
+    assert.equal(inPty(f, [first], [[APPLY, 'y\n'], ...NO_MORE]).status, 0);
     const before = f.snapshot(f.project);
-    const r = inPty(f, [again], []);
+    const r = inPty(f, [again], NO_MORE);
     assert.equal(r.status, 0, r.out);
     assert.ok(!r.out.includes(APPLY), r.out);
     assert.match(r.out, new RegExp(`Nothing to change: already at ${VERSION.replace(/\./g, '\\.')}\\.`));
@@ -189,7 +191,7 @@ test('the prompt names what the run settled, in fixed words only', (t) => {
   const f = fixture(t);
   const r = inTerminal(f, ['patch', '-y', '--setup-plugin', 'project'], '');
   assert.equal(r.status, 0, r.out);
-  assert.match(promptLines(r.out), /Already settled by the installer, so don't ask about it again: setup plugin registered\./);
+  assert.match(promptLines(r.out), /Already settled by the installer, so don't ask about it again: setup plugin registered, hooks on\./);
 });
 
 test('no prompt after a refused or failed run, a dry run, or a run with nothing to do', (t) => {
@@ -285,10 +287,11 @@ real('upgrade: the pinned run asks once and its prompt is the last output', (t) 
   assert.equal(no.status, 0, no.out);
   assert.match(no.out, /Nothing was changed\.\n$/);
   assert.deepEqual(fs.readdirSync(f.project), []);
-  const yes = inPty(f, ['upgrade', VERSION], [[APPLY, 'y\n']]);
+  const yes = inPty(f, ['upgrade', VERSION], [[APPLY, 'y\n'], ...NO_MORE]);
   assert.equal(yes.status, 0, yes.out);
   assert.equal(count(yes.out, APPLY), 1, yes.out);
   assert.ok(promptLines(yes.out).split('\n').length <= 4, yes.out);
+  assert.ok(!yes.out.includes('Upgrade scaffold applied'), yes.out);
 });
 
 test('upgrade: an older release keeps the closing line from the installed one; a dry run keeps its own', (t) => {
