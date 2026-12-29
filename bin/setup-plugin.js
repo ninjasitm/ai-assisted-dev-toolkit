@@ -305,6 +305,13 @@ function inspectClaude(ctx) {
     return { present: true, current: true, label };
   };
   const state = { global: scope(mine.filter((p) => p.scope === 'user')), project: scope(mine.filter((p) => ['project', 'local'].includes(p.scope) && here(p))) };
+  // Hooks run from Claude Code's own copy, which can be older than this toolkit.
+  const active = mine.filter((p) => p.enabled !== false && (p.scope === 'user' || here(p)));
+  state.hooks = !active.length ? 'the setup plugin is not registered here'
+    : active.some((p) => p.errors?.length) ? 'Claude Code reports a problem with the setup plugin; see `claude plugin list`'
+      : !active.every((p) => typeof p.installPath === 'string') ? null
+        : active.some((p) => fs.existsSync(path.join(p.installPath, 'hooks', 'claude.json'))) ? true
+          : `the installed setup plugin has no hooks yet; update it with: claude plugin update ${PLUGIN} --scope ${active[0].scope}`;
   state.global.removable = state.global.present;
   // Only a project-scope install is ever ours; a local-scope one is the user's own.
   state.project.removable = mine.some((p) => p.scope === 'project' && here(p));
@@ -474,6 +481,16 @@ function plan(ctx, choice, selected) {
     hosts: hosts.map(({ id, bin, status, reason, steps, state }) => ({ id, bin, status, reason, steps, state })),
   }));
   return { choice, spec: ctx.spec, hosts, needsReview, token };
+}
+
+// Whether Claude Code will run the hooks in this project, in words.
+function claudeHooks(ctx) {
+  const bin = resolveBin('claude', ctx.cwd);
+  if (!bin) return { text: 'could not check (CLI not found)' };
+  try {
+    const { hooks } = inspectClaude({ ...ctx, bin });
+    return hooks === true ? { active: true, text: 'active' } : hooks ? { active: false, text: `not active: ${hooks}` } : { text: 'could not check' };
+  } catch (ex) { return { text: `could not check (${ex.message})` }; }
 }
 
 function describe(planned, log) {
@@ -687,7 +704,7 @@ function status(ctx, selected) {
   return `Setup plugin: ${parts.join('. ')}.`;
 }
 
-module.exports = {
+module.exports = { claudeHooks,
   CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status,
   recordedHosts, refreshEntry, globalUpdateHint, projectWrites,
 };

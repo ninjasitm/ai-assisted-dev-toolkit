@@ -160,7 +160,7 @@ test('a no is recorded, so it is not asked again, and help describes the command
   assert.match(f.run('--help').out, /hooks on\|off\|status/);
 });
 
-test('rejects malformed settings, linked record, missing install, and unselected OpenCode', (t) => {
+test('rejects malformed settings, linked record, missing install, and tools without hooks', (t) => {
   const f = fixture(t);
   for (const text of ['{', '{"hooks":"yes"}']) {
     fs.writeFileSync(f.record, text);
@@ -178,8 +178,41 @@ test('rejects malformed settings, linked record, missing install, and unselected
   assert.notEqual(f.run('hooks', 'on').status, 0);
   assert.equal(fs.readFileSync(target, 'utf8'), '{}');
   fs.unlinkSync(f.record);
-  fs.writeFileSync(f.record, '{"only":["claude"]}');
+  fs.writeFileSync(f.record, '{"only":["codex"]}');
   assert.notEqual(f.run('hooks', 'on').status, 0);
   fs.unlinkSync(path.join(f.project, '.toolkit-version'));
   assert.notEqual(f.run('hooks', 'on').status, 0);
+});
+
+test('Claude Code alone can have hooks; status checks the copy it installed', (t) => {
+  const f = fixture(t);
+  const bin = path.join(f.home, 'bin'), list = path.join(f.home, 'list.json'), copy = path.join(f.home, 'copy');
+  fs.mkdirSync(bin);
+  require('./helpers/tool-stub.js')(bin, 'claude', `console.log(process.argv[3] === 'list' ? require('fs').readFileSync(${JSON.stringify(list)}, 'utf8') : '[]')`);
+  f.env.PATH = `${bin}${path.delimiter}${f.env.PATH}`;
+  fs.writeFileSync(f.record, '{"only":["claude"]}');
+  fs.writeFileSync(path.join(f.project, '.nitm/manifest.json'), JSON.stringify({ harnesses: ['claude'], files: {} }));
+  const plugins = (...items) => fs.writeFileSync(list, JSON.stringify(items.map((item) => ({ id: 'nitm-setup@nitm-tools', version: '7.0.0', enabled: true, installPath: copy, ...item }))));
+  plugins();
+  const on = f.run('hooks', 'on');
+  assert.equal(on.status, 0, on.out);
+  assert.match(on.out, /Claude Code: not active: the setup plugin is not registered here/);
+  assert.match(on.out, /patch --setup-plugin project/);
+  assert.match(on.out, /Restart Claude Code afterwards/);
+  assert.doesNotMatch(on.out, /OpenCode/);
+  const status = () => f.run('hooks', 'status').out;
+  plugins({ scope: 'local', projectPath: f.project });
+  assert.match(status(), /not active: the installed setup plugin has no hooks yet.*claude plugin update nitm-setup@nitm-tools --scope local/);
+  fs.mkdirSync(path.join(copy, 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(copy, 'hooks/claude.json'), '{}');
+  assert.match(status(), /Claude Code: active\./);
+  assert.match(f.run('doctor').out, /Hooks: on\. In Claude Code: active\./);
+  plugins({ scope: 'project', projectPath: f.home });
+  assert.match(status(), /not registered here/, 'another project');
+  plugins({ scope: 'user', enabled: false });
+  assert.match(status(), /not registered here/, 'turned off');
+  plugins({ scope: 'user', errors: ['x'] });
+  assert.match(status(), /reports a problem/);
+  plugins({ scope: 'user', installPath: undefined });
+  assert.match(status(), /could not check/);
 });
