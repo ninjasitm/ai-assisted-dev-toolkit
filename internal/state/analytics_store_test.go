@@ -280,6 +280,164 @@ func TestAnalyticsSessions(t *testing.T) {
 	}
 }
 
+func TestAnalyticsSettingsReportCauses(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		spoil func(string) error
+		cause error
+	}{
+		{"unsafe path", func(path string) error { return os.Mkdir(path, 0o700) }, ErrUnsafePath},
+		{"corrupt settings", func(path string) error { return os.WriteFile(path, []byte("not settings"), 0o600) }, ErrCorrupt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStoreAt(t, t.TempDir())
+			startedOn(t, s)
+			p := s.at(fileSettings)
+			must(t, os.Remove(p), tc.spoil(p))
+			if c, err := s.Collection(); c != nil || !errors.Is(err, ErrAnalyticsLost) || !errors.Is(err, tc.cause) {
+				t.Fatalf("collection %v, expected lost settings with cause %v, got %v", c, tc.cause, err)
+			}
+		})
+	}
+	t.Run("permissions", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs POSIX mode enforcement")
+		}
+		s := newStoreAt(t, t.TempDir())
+		startedOn(t, s)
+		must(t, s.SetAnalytics(false))
+		before, err := os.ReadFile(s.at(fileSettings))
+		must(t, err, os.Chmod(s.at(), 0o500))
+		t.Cleanup(func() { must(t, os.Chmod(s.at(), 0o700)) })
+		if err := s.SetAnalytics(true); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("enabling on read-only folder: %v", err)
+		}
+		after, err := os.ReadFile(s.at(fileSettings))
+		must(t, err)
+		if !bytes.Equal(before, after) {
+			t.Error("failed write changed settings")
+		}
+		must(t, os.Chmod(s.at(), 0))
+		if c, err := s.Collection(); c != nil || !errors.Is(err, ErrAnalyticsLost) || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("reading inaccessible settings: %v, %v", c, err)
+		}
+	})
+	t.Run("held lock", func(t *testing.T) {
+		s := newStoreAt(t, t.TempDir())
+		release, err := s.holdAnalytics(ctx, 0, true)
+		must(t, err)
+		defer release()
+		if err := s.SetAnalytics(true); !errors.Is(err, ErrBusy) || s.AnalyticsOn() {
+			t.Errorf("enabling with a held lock: %v", err)
+		}
+	})
+}
+
+func TestAnalyticsResetClearsMissesBeforePublishing(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	before := startedOn(t, s)
+	_ = s.NoteMissed(time.Now(), ErrBusy)
+	for _, name := range []string{"mine", s.today() + ".limit"} {
+		must(t, os.WriteFile(s.at(dirMissed, name), []byte("mine"), 0o600))
+	}
+	must(t, os.WriteFile(s.at(fileSettings), []byte("corrupt"), 0o600))
+	after := startedOn(t, s)
+	_, missed, _, err := after.Days()
+	if err != nil || after.Folder == before.Folder || !slices.Equal(missed, []string{s.today() + ".limit"}) {
+		t.Fatalf("reset kept old data: %v, %v", missed, err)
+	}
+	for _, name := range []string{"mine", s.today() + ".limit"} {
+		if data, err := os.ReadFile(s.at(dirMissed, name)); err != nil || string(data) != "mine" {
+			t.Fatalf("changed a foreign file: %q, %v", data, err)
+		}
+	}
+	if _, err := os.Lstat(s.at(dirMissed, s.today()+".partial")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("retained a recognized mark: %v", err)
+	}
+}
+
+func TestAnalyticsReportsMissWithOccupiedMarker(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	day := s.today()
+	must(t, os.MkdirAll(s.at(dirMissed, day+".partial"), 0o700),
+		os.WriteFile(s.at(dirMissed, day+".limit"), []byte("not written by analytics"), 0o600),
+		os.WriteFile(s.at(dirMissed, "unrecognized"), nil, 0o600))
+	if stored, err := c.AddBatch(ctx, time.Second, one, day, hexID(1), strings.Repeat("x", maxSealedBytes)); stored || !errors.Is(err, ErrFull) {
+		t.Fatalf("expected a missed batch: stored=%t, %v", stored, err)
+	}
+	if _, missed, _, err := c.Days(); err != nil || !slices.Equal(missed, []string{day + ".limit"}) {
+		t.Fatalf("occupied marker hid the miss: %v, %v", missed, err)
+	}
+}
+
+func TestAnalyticsResetDoesNotPublishWhenMissCleanupFails(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	startedOn(t, s)
+	_ = s.NoteMissed(time.Now(), ErrBusy)
+	must(t, os.WriteFile(s.at(fileSettings), []byte("corrupt"), 0o600))
+	previous := analyticsSyncDir
+	t.Cleanup(func() { analyticsSyncDir = previous })
+	failure := errors.New("missed directory sync failed")
+	analyticsSyncDir = func(f *os.File) error {
+		_ = f.Close()
+		return failure
+	}
+	if err := s.SetAnalytics(true); !errors.Is(err, failure) {
+		t.Errorf("reset with failed cleanup: %v", err)
+	}
+	if data, err := os.ReadFile(s.at(fileSettings)); err != nil || string(data) != "corrupt" {
+		t.Fatalf("published settings before cleanup: %q, %v", data, err)
+	}
+}
+
+func TestAnalyticsEnableUsesNonemptyMissedLock(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	startedOn(t, s)
+	must(t, s.SetAnalytics(false), os.WriteFile(s.at(fileMissed), []byte("mine"), 0o600))
+	startedOn(t, s) // ordinary enable
+	must(t, os.WriteFile(s.at(fileSettings), []byte("corrupt"), 0o600))
+	startedOn(t, s) // enable after corrupt settings
+	leaves(t, s.EraseAnalytics(), fileMissed)
+	c := startedOn(t, s) // explicit enable can resume the interrupted erase
+	_ = s.NoteMissed(time.Now(), ErrBusy)
+	if _, missed, _, err := c.Days(); err != nil || !slices.Contains(missed, s.today()+".partial") {
+		t.Errorf("could not record a miss: %v, %v", missed, err)
+	}
+	if data, err := os.ReadFile(s.at(fileMissed)); err != nil || string(data) != "mine" {
+		t.Fatalf("changed a foreign lock file: %q, %v", data, err)
+	}
+}
+
+func TestAnalyticsMissedLockRefusesForeignFiles(t *testing.T) {
+	for _, dir := range []bool{false, true} {
+		t.Run(fmt.Sprint("directory=", dir), func(t *testing.T) {
+			s := newStoreAt(t, t.TempDir())
+			c := startedOn(t, s)
+			p := s.at(fileMissed)
+			foreign := p
+			if dir {
+				must(t, os.Mkdir(p, 0o700))
+				foreign = filepath.Join(p, "mine")
+			}
+			must(t, os.WriteFile(foreign, []byte("mine"), 0o600))
+			if err := s.NoteMissed(time.Now(), ErrBusy); !errors.Is(err, ErrBusy) {
+				t.Errorf("could not note a miss: %v", err)
+			}
+			if dir {
+				_, missed, _, err := c.Days()
+				if err != nil || len(missed) != 0 {
+					t.Errorf("used a foreign lock: %v, %v", missed, err)
+				}
+			}
+			leaves(t, s.EraseAnalytics(), fileMissed)
+			if data, err := os.ReadFile(foreign); err != nil || string(data) != "mine" {
+				t.Fatalf("changed a foreign file: %q, %v", data, err)
+			}
+		})
+	}
+}
+
 // ---- other people's files ----
 
 // ways are everything that writes or removes. Which of them fail is no matter
@@ -335,7 +493,7 @@ func ourPlaces(t *testing.T, s *Store, c *Collection) []string {
 	must(t, err, s.PurgeAnalytics(hexID(3)), os.MkdirAll(s.at(dirTmp), 0o700), os.WriteFile(s.at(dirTmp, "a-7"), nil, 0o600))
 	gone, _ := filepath.Rel(s.at(), s.goneFile(hexID(3)))
 	today := time.Now().UTC().Format(dayLayout)
-	return append(ours, fileLock, fileBudget, fileSettings, fileKnown, dirGone, filepath.ToSlash(gone), dirMissed, dirMissed+"/"+today+".partial", dirTmp, "tmp/a-7",
+	return append(ours, fileLock, fileBudget, fileMissed, fileSettings, fileKnown, dirGone, filepath.ToSlash(gone), dirMissed, dirMissed+"/"+today+".partial", dirTmp, "tmp/a-7",
 		"", c.Folder, c.Folder+"/"+one, c.Folder+"/"+dirDays)
 }
 
@@ -407,14 +565,21 @@ func TestAnalyticsEraseRemovesOnlyItsFiles(t *testing.T) {
 			}
 		}
 		leaves(t, s.EraseAnalytics(), planted) // until someone has looked
-		leaves(t, s.SetAnalytics(true), planted)
-		if s.AnalyticsOn() {
-			t.Fatal("enabled before finishing the erase")
+		if strings.HasPrefix(planted, dirMissed+"/") {
+			must(t, s.SetAnalytics(true))
+			if data, err := os.ReadFile(p); err != nil || string(data) != "mine" {
+				t.Fatalf("enable changed a foreign file: %q, %v", data, err)
+			}
+		} else {
+			leaves(t, s.SetAnalytics(true), planted)
+			if s.AnalyticsOn() {
+				t.Fatal("enabled before finishing the erase")
+			}
 		}
 		must(t, os.Remove(p), s.EraseAnalytics())
 		entries, _ := os.ReadDir(s.at())
 		for _, e := range entries {
-			if !slices.Contains([]string{fileLock, fileBudget, fileSettings, fileKnown, dirMissed, dirTmp}, e.Name()) {
+			if !slices.Contains([]string{fileLock, fileBudget, fileMissed, fileSettings, fileKnown, dirMissed, dirTmp}, e.Name()) {
 				t.Error("left:", e.Name())
 			}
 		}
@@ -435,7 +600,7 @@ func TestAnalyticsEraseRemovesDeletionMarksAndRejectsOldWriters(t *testing.T) {
 	}
 	names, err := fileNames(s.at())
 	must(t, err)
-	if !slices.Equal(names, []string{fileBudget, fileKnown, fileLock, fileSettings}) {
+	if !slices.Equal(names, []string{fileBudget, fileKnown, fileLock, fileMissed, fileSettings}) {
 		t.Errorf("erase left more than the control files: %v", names)
 	}
 	fresh := startedOn(t, s)
@@ -447,6 +612,87 @@ func TestAnalyticsEraseRemovesDeletionMarksAndRejectsOldWriters(t *testing.T) {
 	}
 	if _, err := os.Lstat(s.at(c.Folder)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("old generation still exists:", err)
+	}
+}
+
+func TestAnalyticsMissedDoesNotOutliveErase(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	now := time.Now().UTC()
+	_ = s.NoteMissed(now.AddDate(0, 0, -1), ErrBusy) // ensure erase has a missed directory to remove
+	var stale error
+	analyticsStep = func(step string) {
+		if step == "removing-dir" && stale == nil {
+			// Erase has listed and emptied missed/, but has not removed the directory.
+			stale = c.Refuse(now, one, "other", hexID(1))
+			if !errors.Is(stale, ErrBusy) {
+				t.Errorf("writer did not encounter the erase lock: %v", stale)
+			}
+			_ = s.NoteMissed(now, stale)
+		}
+	}
+	t.Cleanup(func() { analyticsStep = func(string) {} })
+	if err := s.EraseAnalytics(); err != nil {
+		t.Errorf("missed writer interfered with erase: %v", err)
+	}
+	if stale == nil {
+		t.Fatal("erase did not reach directory removal")
+	}
+	fresh := startedOn(t, s)
+	_ = s.NoteMissed(now, stale)
+	if _, missed, _, err := fresh.Days(); err != nil || len(missed) != 0 {
+		t.Fatalf("old miss came back after enabling: %v (%v)", missed, err)
+	}
+}
+
+func TestAnalyticsMissedSurvivesBusyAndPause(t *testing.T) {
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	now := time.Now().UTC()
+	at := []time.Time{now.AddDate(0, 0, -2), now.AddDate(0, 0, -1), now}
+	var misses []error
+	release, err := s.holdAnalytics(ctx, 0, true)
+	must(t, err)
+	for i, day := range at {
+		err := c.Refuse(day, one, "other", hexID(i+1))
+		if !errors.Is(err, ErrBusy) {
+			t.Errorf("writer did not hit the analytics lock: %v", err)
+		}
+		misses = append(misses, err)
+	}
+	_ = s.NoteMissed(at[0], misses[0]) // maintenance or purge still has the analytics lock
+	release()
+	must(t, s.SetAnalytics(false))
+	_ = s.NoteMissed(at[1], misses[1]) // the attempt was before turning it off
+	fresh := startedOn(t, s)
+	_ = s.NoteMissed(at[2], misses[2]) // same retained data, even though the session changed
+	_, missed, _, err := fresh.Days()
+	must(t, err)
+	for _, day := range at {
+		if !slices.Contains(missed, day.Format(dayLayout)+".partial") {
+			t.Errorf("lost miss from %s: %v", day.Format(dayLayout), missed)
+		}
+	}
+}
+
+func TestAnalyticsSumSkipsErasedOpenDirectory(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux readdir returns ENOENT on an unlinked directory")
+	}
+	s := newStoreAt(t, t.TempDir())
+	c := startedOn(t, s)
+	f := DataFile{s.today(), kindBatch, hexID(1)}
+	stored, err := c.AddBatch(ctx, time.Second, one, f.Day, f.ID, things(1))
+	if !stored || err != nil {
+		t.Fatalf("storing batch: %v", err)
+	}
+	dir, err := os.OpenRoot(s.at(c.Folder, one))
+	must(t, err)
+	defer dir.Close()
+	must(t, s.EraseAnalytics())
+	must(t, c.sumUp(ctx, time.Second, one, []DataFile{f}, readThing, dir))
+	if _, err := os.Lstat(s.at(c.Folder)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("compaction restored the erased folder:", err)
 	}
 }
 
@@ -620,7 +866,16 @@ func TestAnalyticsInterruptedEraseRecovery(t *testing.T) {
 				if _, err := os.Lstat(s.at(old.Folder)); !errors.Is(err, fs.ErrNotExist) || s.Purged(two) {
 					t.Errorf("step %d: old folder: %v; deletion marker: %v", n, err, s.Purged(two))
 				}
-				if names, err := fileNames(s.at()); err != nil || !slices.Equal(names, []string{fileBudget, fileKnown, fileLock, fileSettings}) {
+				names, err := fileNames(s.at())
+				if resume == "on" {
+					// Enabling leaves the missed directory in place, but removes all its marks.
+					missed, err := os.ReadDir(s.at(dirMissed))
+					if err != nil && !errors.Is(err, fs.ErrNotExist) || len(missed) != 0 {
+						t.Errorf("step %d: missed marks left after recovery: %v %v", n, missed, err)
+					}
+					names = slices.DeleteFunc(names, func(name string) bool { return name == dirMissed })
+				}
+				if err != nil || !slices.Equal(names, []string{fileBudget, fileKnown, fileLock, fileMissed, fileSettings}) {
 					t.Errorf("step %d: data left after recovery: %v %v", n, names, err)
 				}
 				if now, err := s.readSettings(); err != nil || now.On != (resume == "on") || now.EraseTo != "" || now.Folder == old.Folder {

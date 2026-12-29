@@ -40,7 +40,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   const reset = (decisions = [question('d1', 'First question?')]) => {
     world = {
       job: { id: 'job', incarnation: 'i', feature: 'A job', stage: 'build', updatedAt: AT, pending: decisions, blocked: [], history: [spec], delivery: { receiver: 'session' } },
-      analytics: false, evals: false, asked: [],
+      analytics: false, analyticsEnabled: true, evals: false, asked: [],
       hold: new Set(), held: [], posts: [], previews: [], refuse: {}, reply: 'recorded', plan: (options) => ({ ...options, digest: 'sha256:p', jobs: [], skipped: [] }),
     };
   };
@@ -76,10 +76,12 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     if (url.pathname === '/api/preferences') return json({ preferences: { theme: 'system', view: 'list', showClosed: false, collapsed: [] }, writable: false });
     if (url.pathname === '/api/jobs') return api('list', view);
     if (url.pathname === '/api/jobs/job') return api('job', world.job);
+    if (url.pathname === '/api/analytics/on') { world.asked.push('analytics-on'); world.analyticsEnabled = true; return api('analytics-on', { enabled: true }); }
     if (url.pathname.startsWith('/api/analytics/')) {
+      if (world.refuse.analytics) return json({ error: { code: world.refuse.analytics === true ? 'unavailable' : world.refuse.analytics, message: 'Could not read the history.' } }, world.refuse.analytics === 'analytics_settings' ? 409 : 503);
       const [range, end] = url.pathname.split('/').slice(3);
       world.asked.push(`${range}/${end}`);
-      const found = report(range, end);
+      const found = { ...report(range, end), enabled: world.analyticsEnabled };
       return api('analytics', found);
     }
     if (url.pathname === '/api/evals') { world.asked.push('evals'); return api('evals', other ? { ...checks, checkout: 'b', setup: { ...checks.setup, gaps: [{ ...checks.setup.gaps[0], title: 'Only in b' }] } } : checks); }
@@ -472,6 +474,97 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await run(`location.hash = '#/analytics'`);
     await see('#view-title', /Needs you/);
     assert.deepEqual(world.asked, []);
+  });
+
+  it('offers a fresh start when settings are damaged', async () => {
+    world.analytics = true; world.refuse.analytics = 'analytics_settings';
+    await open(); await click('[data-nav="analytics"]');
+    await see('#main', /previous.*history.*no longer/i);
+    assert.ok(!(await has('[data-period="refresh"]')));
+    delete world.refuse.analytics;
+    await click('[data-action="analytics-on"]');
+    await see('.period-dates', /2026/);
+  });
+
+  it('can restart after settings become damaged while a previous report is visible', async () => {
+    world.analytics = true;
+    await open(); await click('[data-nav="analytics"]');
+    await see('.period-dates', /2026/);
+    world.refuse.analytics = 'analytics_settings';
+    await click('[data-period="refresh"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    delete world.refuse.analytics;
+    await click('[data-action="analytics-on"]');
+    await see('.period-dates', /2026/);
+    assert.equal(world.asked.filter((x) => x === 'analytics-on').length, 1);
+  });
+
+  it('never offers activation again while the enabled report is getting ready', async () => {
+    world.analytics = true; world.analyticsEnabled = false;
+    await open(); await click('[data-nav="analytics"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    world.hold.add('analytics');
+    await click('[data-action="analytics-on"]');
+    await see('#said', /Analytics is on/);
+    await until(() => world.held.some((entry) => entry.route === 'analytics'), 'report request');
+    assert.ok(!(await has('[data-action="analytics-on"]')));
+    assert.doesNotMatch(await text('#main'), /turned off/i);
+    assert.equal(world.asked.filter((x) => x === 'analytics-on').length, 1);
+    releaseAll('analytics');
+    await see('.period-dates', /2026/);
+  });
+
+  it('can turn Analytics back on after a later report says it was turned off', async () => {
+    world.analytics = true; world.analyticsEnabled = false;
+    await open(); await click('[data-nav="analytics"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    await click('[data-action="analytics-on"]');
+    await see('.period-dates', /2026/);
+    world.analyticsEnabled = false;
+    await click('[data-range="month"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    await click('[data-action="analytics-on"]');
+    await see('.period-dates', /2026/);
+    assert.equal(world.asked.filter((x) => x === 'analytics-on').length, 2);
+  });
+
+  it('announces activation before reading, without losing it to the date range', async () => {
+    world.analytics = true; world.analyticsEnabled = false;
+    await open(); await click('[data-nav="analytics"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    world.hold.add('analytics');
+    await click('[data-action="analytics-on"]');
+    await see('#said', /Analytics is on/);
+    await until(() => world.held.some((entry) => entry.route === 'analytics'), 'report request');
+    releaseAll('analytics');
+    await see('.period-dates', /2026/);
+    assert.match(await text('#said'), /Analytics is on/);
+    assert.equal(await run('document.activeElement.id'), 'view-title');
+  });
+
+  it('keeps activation clear and focuses Retry when reading fails', async () => {
+    world.analytics = true; world.analyticsEnabled = false;
+    await open(); await click('[data-nav="analytics"]');
+    await see('[data-action="analytics-on"]', /Turn on/);
+    world.refuse.analytics = true;
+    await click('[data-action="analytics-on"]');
+    await see('#said', /Analytics is on/);
+    await see('#main', /Analytics is on[\s\S]*couldn’t be read/i);
+    assert.equal(await run('document.activeElement.dataset.period'), 'refresh');
+    delete world.refuse.analytics;
+    await click('[data-period="refresh"]');
+    await see('.period-dates', /2026/);
+  });
+
+  it('finishes loading if Analytics is reopened while an old report is in flight', async () => {
+    world.analytics = true; world.hold.add('analytics');
+    await open(); await click('[data-nav="analytics"]');
+    await until(() => world.held.some((entry) => entry.route === 'analytics'), 'held report');
+    await click('[data-nav="jobs"]');
+    await see('#view-title', /Jobs/);
+    await click('[data-nav="analytics"]');
+    releaseAll('analytics');
+    await see('.period-dates', /2026/);
   });
 
   it('changes the period, opens the jobs behind a bar beside the chart, and comes back from a job', async () => {
