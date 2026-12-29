@@ -138,7 +138,7 @@ func (x *xrig) plan() map[string]any {
 	x.t.Helper()
 	x.file("docs/f/plan.md", "Count orders at the cutoff.\n")
 	x.must(map[string]any{"op": "create", "record": map[string]any{"feature": "Cutoff", "feature_dir": "docs/f",
-		"route": "plan_only", "stage": "awaiting-plan", "worktree": false, "worktree_path": nil}})
+		"route": "plan_only", "stage": "awaiting-plan", "dueDate": "2027-02-01", "type": "fix", "priority": "normal", "estimateMinutes": 120, "worktree": false, "worktree_path": nil}})
 	return x.must(map[string]any{"op": "publish", "decision": map[string]any{"kind": "plan_confirmation"}})["decision"].(map[string]any)
 }
 

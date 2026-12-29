@@ -109,7 +109,11 @@ func TestBlockEndsWithTheNeedForIt(t *testing.T) {
 			if sent {
 				r.told("c1")
 			}
-			r.set(map[string]any{"stage": stage})
+			fields := map[string]any{"stage": stage}
+			if stage == "abandoned" {
+				fields["abandonReason"] = "No longer needed"
+			}
+			r.set(fields)
 			if v := r.read().Jobs[0]; len(v.Blocked) != 0 || len(v.Pending) != 0 {
 				t.Errorf("%s sent=%v: %+v", stage, sent, v.Blocked)
 			}
@@ -125,7 +129,7 @@ func TestBlockEndsWithTheNeedForIt(t *testing.T) {
 	r.create("awaiting-spec")
 	r.publish("spec_confirmation")
 	r.question("q1", nil)
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	if v := r.read().Jobs[0]; len(v.Blocked) != 0 || len(v.Pending) != 0 {
 		t.Fatalf("%+v %+v", v.Blocked, v.Pending)
 	}
@@ -271,7 +275,10 @@ func TestEveryStageThatWaitsForTheUserShowsIt(t *testing.T) {
 			r.mergedJob()
 			r.answerFromBrowser("x1", r.publish("acceptance"), answerAccept, "")
 		}, ""},
-		"abandoned": {func(r *frig) { r.create("spec"); r.set(map[string]any{"stage": "abandoned"}) }, ""},
+		"abandoned": {func(r *frig) {
+			r.create("spec")
+			r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
+		}, ""},
 		"needs-human after an old request": {func(r *frig) {
 			r.create("build")
 			r.set(map[string]any{"stage": "needs-human"})

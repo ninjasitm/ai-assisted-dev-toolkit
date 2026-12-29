@@ -48,17 +48,31 @@ type JobView struct {
 	Blocked []BlockedView `json:"blocked"`
 	History []HistoryView `json:"history"`
 	// The rest are the only Factory fields served.
-	Route        string            `json:"route,omitempty"`
-	Branch       string            `json:"branch,omitempty"`
-	IssueKey     string            `json:"issueKey,omitempty"`
-	MergeRequest string            `json:"mergeRequest,omitempty"`
-	IssueURL     string            `json:"issueURL,omitempty"`
-	Merged       bool              `json:"merged"`
-	FailedStage  string            `json:"failedStage,omitempty"`
-	Round        int               `json:"round"`
-	Lenses       []string          `json:"lenses,omitempty"`
-	Verdicts     map[string]string `json:"verdicts,omitempty"`
-	UpdatedAt    string            `json:"updatedAt"`
+	Route                   string            `json:"route,omitempty"`
+	Branch                  string            `json:"branch,omitempty"`
+	DueDate                 string            `json:"dueDate,omitempty"`
+	Type                    string            `json:"type,omitempty"`
+	Priority                string            `json:"priority,omitempty"`
+	Parent                  *parentInfo       `json:"parent,omitempty"`
+	FollowsUp               string            `json:"followsUp,omitempty"`
+	AbandonReason           string            `json:"abandonReason,omitempty"`
+	EstimateMinutes         *int              `json:"estimateMinutes,omitempty"`
+	OriginalEstimateMinutes *int              `json:"originalEstimateMinutes,omitempty"`
+	StartedAt               string            `json:"startedAt,omitempty"`
+	BuildStartedAt          string            `json:"buildStartedAt,omitempty"`
+	FinishedAt              string            `json:"finishedAt,omitempty"`
+	HowItRan                map[string]string `json:"howItRan,omitempty"`
+	StageSeconds            map[string]int64  `json:"stageSeconds"`
+	StageSince              string            `json:"stageSince,omitempty"`
+	IssueKey                string            `json:"issueKey,omitempty"`
+	MergeRequest            string            `json:"mergeRequest,omitempty"`
+	IssueURL                string            `json:"issueURL,omitempty"`
+	Merged                  bool              `json:"merged"`
+	FailedStage             string            `json:"failedStage,omitempty"`
+	Round                   int               `json:"round"`
+	Lenses                  []string          `json:"lenses,omitempty"`
+	Verdicts                map[string]string `json:"verdicts,omitempty"`
+	UpdatedAt               string            `json:"updatedAt"`
 	// RequestedChanges is every change request or feedback, oldest first,
 	// with the recorded response.
 	RequestedChanges []priorRequest `json:"requestedChanges"`
@@ -184,7 +198,7 @@ func openReader(root, stateDir string) (*factoryRun, error) {
 		return nil, err
 	}
 	f.stateDir = stateDir
-	f.store, err = state.OpenExisting(stateDir, state.Options{})
+	f.store, err = state.OpenExisting(stateDir, state.Options{PrepareJob: trackStages})
 	if errors.Is(err, state.ErrNotFound) {
 		return f, nil
 	}
@@ -260,15 +274,31 @@ func delivery(d decision) string {
 	return "picked_up"
 }
 
-var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9]+-\d+$`)
+var issueKey = regexp.MustCompile(`^(?:[A-Z][A-Z0-9]+-\d+|(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)?#[0-9]+)$`)
 
 func (f *factoryRun) view(j state.Job) JobView {
 	out := JobView{ID: j.ID, Incarnation: j.Incarnation, Feature: text(j.Factory, "feature"), Stage: j.State,
 		Completion: j.Completion, Acceptance: j.Acceptance, NextAction: j.NextAction,
 		Pending: []PendingView{}, Blocked: []BlockedView{}, History: []HistoryView{},
-		Route: string(j.Route), Branch: text(j.Factory, "branch"), FailedStage: text(j.Factory, "failed_stage"),
+		Route: string(j.Route), Branch: text(j.Factory, "branch"), DueDate: text(j.Factory, "dueDate"),
+		Type: text(j.Factory, "type"), Priority: text(j.Factory, "priority"), FailedStage: text(j.Factory, "failed_stage"),
 		UpdatedAt: j.UpdatedAt.UTC().Format(time.RFC3339)}
-	if key := text(j.Factory, "issue_key"); issueKey.MatchString(key) {
+	var parent parentInfo
+	if raw := j.Factory["parent"]; json.Unmarshal(raw, &parent) == nil {
+		if parent.URL != "" && checkIssueURL(quoted(parent.URL)) != nil {
+			parent.URL = ""
+		}
+		out.Parent = &parent
+	}
+	out.FollowsUp = text(j.Factory, "followsUp")
+	out.AbandonReason = text(j.Factory, "abandonReason")
+	_ = json.Unmarshal(j.Factory["estimateMinutes"], &out.EstimateMinutes)
+	_ = json.Unmarshal(j.Factory["originalEstimateMinutes"], &out.OriginalEstimateMinutes)
+	out.StartedAt, out.BuildStartedAt, out.FinishedAt = text(j.Factory, "startedAt"), text(j.Factory, "buildStartedAt"), text(j.Factory, "finishedAt")
+	_ = json.Unmarshal(j.Factory["howItRan"], &out.HowItRan)
+	_ = json.Unmarshal(j.Factory["stageSeconds"], &out.StageSeconds)
+	out.StageSince = text(j.Factory, "stageSince")
+	if key := text(j.Factory, "issue_key"); len(key) <= 256 && issueKey.MatchString(key) {
 		out.IssueKey = key
 	}
 	out.MergeRequest = webURL(text(j.Factory, "mr"))

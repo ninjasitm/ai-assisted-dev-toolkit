@@ -173,7 +173,7 @@ func TestDeployHoldSurvivesOrdinaryCleanup(t *testing.T) {
 	r.own(&d, "ses_a")
 	r.answerFromBrowser("hold", &d, "hold", "Stop staging.")
 	r.run(map[string]any{"op": "resume", "decisionID": d.DecisionID})
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	f, err := openReader(r.main, r.storeDir)
 	if err != nil {
 		t.Fatal(err)

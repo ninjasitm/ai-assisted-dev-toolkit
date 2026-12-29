@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/execution"
@@ -127,7 +128,7 @@ func waiting(code, text string) error { return &factoryError{contract.ExitWaitin
 // Fields a request may set. toolkit, toolkitVersion, id, createdAt and updatedAt are
 // engine-set, evidence has its own operation, and acceptance belongs to the
 // decision operation; adoption preserves whatever the old record held.
-var factoryFields = setOf("feature feature_dir route spec_route outcome size branch worktree worktree_path " +
+var factoryFields = setOf("feature feature_dir route spec_route outcome size dueDate type priority parent followsUp abandonReason estimateMinutes branch worktree worktree_path " +
 	"bootstrapDigest mockups retro learn issue_key issue_url tracking tracker_states tracker_errors stage failed_stage round " +
 	"lenses reviews reviewedSha approvalMode substate stack previewCommit previewStep previewRound previewJobSha " +
 	"previewBase previewFingerprint previewPriorRunning previewRunning previewStackName previewStackUrl " +
@@ -219,6 +220,127 @@ func checkFields(doc map[string]json.RawMessage) error {
 	}
 	if _, err := mockupFiles(doc); err != nil {
 		return invalid("invalid_record", "mockup_files holds lists of repository paths under spec and plan")
+	}
+	return nil
+}
+
+func checkDueDate(raw json.RawMessage) error {
+	var date string
+	if json.Unmarshal(raw, &date) != nil || len(date) != 10 {
+		return invalid("invalid_due_date", "dueDate must be a real calendar date in YYYY-MM-DD format")
+	}
+	parsed, err := time.Parse("2006-01-02", date)
+	if err != nil || parsed.Format("2006-01-02") != date {
+		return invalid("invalid_due_date", "dueDate must be a real calendar date in YYYY-MM-DD format")
+	}
+	return nil
+}
+
+type parentInfo struct {
+	Kind  string `json:"kind"`
+	Ref   string `json:"ref"`
+	Title string `json:"title"`
+	URL   string `json:"url,omitempty"`
+}
+
+func oneLine(s string, max int) bool {
+	return len(s) > 0 && len(s) <= max && strings.TrimSpace(s) == s &&
+		!strings.ContainsFunc(s, unicode.IsControl)
+}
+
+var metadataRules = []struct {
+	field, values, code string
+	required            bool
+	validate            func(json.RawMessage, string) bool
+}{
+	{"type", "feature fix improvement upkeep", "invalid_type", true, nil},
+	{"priority", "high normal low", "invalid_priority", true, nil},
+	{"parent", "", "invalid_parent", false, func(raw json.RawMessage, _ string) bool {
+		var p parentInfo
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		return d.Decode(&p) == nil && setOf("feature epic story")[p.Kind] &&
+			oneLine(p.Ref, 256) && oneLine(p.Title, 200) &&
+			(p.URL == "" || checkIssueURL(quoted(p.URL)) == nil)
+	}},
+	{"followsUp", "", "invalid_follows_up", false, func(raw json.RawMessage, id string) bool {
+		var value string
+		return json.Unmarshal(raw, &value) == nil && state.ValidJobID(value) && value != id
+	}},
+	{"abandonReason", "", "invalid_abandon_reason", false, func(raw json.RawMessage, _ string) bool {
+		var value string
+		return json.Unmarshal(raw, &value) == nil && oneLine(value, 200)
+	}},
+	{"estimateMinutes", "", "invalid_estimate", false, func(raw json.RawMessage, _ string) bool {
+		// Expected build-to-finish minutes, including waits for the user.
+		var n int
+		return json.Unmarshal(raw, &n) == nil && n > 0 && n <= 525600
+	}},
+}
+
+func beginBuild(j *state.Job, previous string) error {
+	if previous == "build" || text(j.Factory, "stage") != "build" {
+		return nil
+	}
+	raw, ok := j.Factory["estimateMinutes"]
+	if !ok {
+		return refuse("estimate_required", "set estimateMinutes to a whole number from 1 to 525600 before starting build")
+	}
+	if _, exists := j.Factory["originalEstimateMinutes"]; !exists {
+		j.Factory["originalEstimateMinutes"] = slices.Clone(raw)
+	}
+	if _, exists := j.Factory["buildStartedAt"]; !exists {
+		j.Factory["buildStartedAt"] = quoted(time.Now().UTC().Format(time.RFC3339Nano))
+	}
+	return nil
+}
+
+func (f *factoryRun) runInfo() map[string]string {
+	info := map[string]string{}
+	for _, candidate := range []struct{ env, tool string }{
+		{"OPENCODE_SESSION_ID", "opencode"}, {"CLAUDE_CODE_SESSION_ID", "claude-code"}, {"CODEX_THREAD_ID", "codex"},
+	} {
+		if os.Getenv(candidate.env) == "" {
+			continue
+		}
+		if info["tool"] != "" {
+			return nil
+		}
+		info["tool"] = candidate.tool
+	}
+	if info["tool"] == "" {
+		return nil
+	}
+	if c, err := f.readConsent(); err == nil {
+		if c.Run.active(f.runStore()) {
+			if c.Run.Session != "" && c.Run.Session == runSessionID() {
+				info["mode"] = "autonomous"
+			}
+		} else {
+			info["mode"] = "with_user"
+		}
+	}
+	return info
+}
+
+func checkMetadata(rule struct {
+	field, values, code string
+	required            bool
+	validate            func(json.RawMessage, string) bool
+}, raw json.RawMessage, id string) error {
+	valid := false
+	if rule.validate != nil {
+		valid = rule.validate(raw, id)
+	} else {
+		var value string
+		valid = json.Unmarshal(raw, &value) == nil && setOf(rule.values)[value]
+	}
+	if !valid {
+		message := rule.field + " has an invalid value"
+		if rule.values != "" {
+			message = rule.field + " must be one of: " + strings.ReplaceAll(rule.values, " ", ", ")
+		}
+		return invalid(rule.code, message)
 	}
 	return nil
 }
@@ -342,7 +464,7 @@ func runFactory(root, stateDir string, data []byte, source answerSource, exercis
 	if err = f.jobWritable(req.Job); err != nil {
 		return out, err
 	}
-	if f.store, err = state.Open(stateDir, state.Options{}); err != nil {
+	if f.store, err = state.Open(stateDir, state.Options{PrepareJob: trackStages}); err != nil {
 		return out, err
 	}
 	if _, err := os.Lstat(filepath.Join(f.repo.Main, "factory", "archive", req.Job)); !errors.Is(err, fs.ErrNotExist) {
@@ -501,11 +623,37 @@ func (f *factoryRun) start() (state.Job, error) {
 			}
 			j.Factory[k] = v
 		}
+		if err := checkDueDate(f.req.Record["dueDate"]); err != nil {
+			return state.Job{}, err
+		}
+		for _, rule := range metadataRules {
+			raw, exists := f.req.Record[rule.field]
+			if !exists && !rule.required {
+				continue
+			}
+			if err := checkMetadata(rule, raw, j.ID); err != nil {
+				return state.Job{}, err
+			}
+		}
+		if text(j.Factory, "stage") == "abandoned" && len(j.Factory["abandonReason"]) == 0 {
+			return state.Job{}, invalid("invalid_abandon_reason", "abandonReason must be a short single line when abandoning a job")
+		}
+		if err := beginBuild(&j, ""); err != nil {
+			return state.Job{}, err
+		}
 		j.Factory["toolkit"], j.Factory["id"] = json.RawMessage("7"), quoted(j.ID)
 		if len(toolkitVersion) <= 64 && exactToolkitVersion.MatchString(toolkitVersion) {
 			j.Factory["toolkitVersion"] = quoted(toolkitVersion)
 		}
 		j.Factory["createdAt"], j.Factory["updatedAt"] = quoted(now), quoted(now)
+		j.Factory["startedAt"] = quoted(now)
+		if info := f.runInfo(); info != nil {
+			data, _ := json.Marshal(info)
+			j.Factory["howItRan"] = data
+		}
+		if closedStage(text(j.Factory, "stage")) {
+			j.Factory["finishedAt"] = quoted(now)
+		}
 	} else {
 		if existing == nil {
 			return state.Job{}, invalid("job_not_found", "there is no job.json to adopt")
@@ -521,6 +669,9 @@ func (f *factoryRun) start() (state.Job, error) {
 			return state.Job{}, invalid("invalid_record", "job.json names another job")
 		}
 		delete(doc, "toolkitVersion") // A mirror cannot establish which engine started the job.
+		for _, key := range []string{"startedAt", "buildStartedAt", "finishedAt", "howItRan", "originalEstimateMinutes", "stageSeconds", "stageSince"} {
+			delete(doc, key)
+		}
 		for _, k := range append([]string{autoApprovalKey, approachKey, roundGrantKey, stopCountKey, oracleRetryKey, publicationKey}, engineKeys...) {
 			delete(doc, k)
 		}
@@ -754,6 +905,14 @@ func (f *factoryRun) commit(j state.Job, mutate func(*state.Job) error) (state.J
 		if err := mutate(n); err != nil {
 			return err
 		}
+		if err := beginBuild(n, j.State); err != nil {
+			return err
+		}
+		if was, now := closedStage(j.State), closedStage(text(n.Factory, "stage")); !was && now {
+			n.Factory["finishedAt"] = quoted(time.Now().UTC().Format(time.RFC3339Nano))
+		} else if was && !now {
+			delete(n.Factory, "finishedAt")
+		}
 		f.bindPracticeReviews(n)
 		f.settle(n)
 		followStep(n, step)
@@ -773,6 +932,28 @@ func (f *factoryRun) commit(j state.Job, mutate func(*state.Job) error) (state.J
 
 func (f *factoryRun) update(j *state.Job) error {
 	was, before := j.State, maps.Clone(j.Factory)
+	if raw, ok := f.req.Set["dueDate"]; ok {
+		if err := checkDueDate(raw); err != nil {
+			return err
+		}
+	}
+	for _, k := range f.req.Unset {
+		if k == "dueDate" {
+			return invalid("invalid_due_date", "dueDate must be a real calendar date in YYYY-MM-DD format and cannot be removed")
+		}
+	}
+	for _, rule := range metadataRules {
+		if raw, ok := f.req.Set[rule.field]; ok {
+			if err := checkMetadata(rule, raw, j.ID); err != nil {
+				return err
+			}
+		}
+		for _, k := range f.req.Unset {
+			if k == rule.field && rule.required {
+				return invalid(rule.code, rule.field+" cannot be removed")
+			}
+		}
+	}
 	for k, v := range f.req.Set {
 		if !factoryFields[k] {
 			return invalid("field_not_settable", fmt.Sprintf("set.%q cannot be set", clip(k)))
@@ -784,6 +965,11 @@ func (f *factoryRun) update(j *state.Job) error {
 			return invalid("field_not_settable", fmt.Sprintf("unset names %q, which cannot be removed", clip(k)))
 		}
 		delete(j.Factory, k)
+	}
+	if text(j.Factory, "stage") == "abandoned" {
+		if slices.Contains(f.req.Unset, "abandonReason") || (was != "abandoned" && len(j.Factory["abandonReason"]) == 0) {
+			return invalid("invalid_abandon_reason", "abandonReason must be a short single line when abandoning a job")
+		}
 	}
 	if err := checkFields(j.Factory); err != nil {
 		return err
