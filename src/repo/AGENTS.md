@@ -46,7 +46,7 @@ Run from the project root. Default dev port: `{{DEV_PORT}}`.
 
 ## Standards
 
-Before changing code, read the files in [.claude/rules-snippets/](.claude/rules-snippets/) that match the work: always `coding-standards.md` and `testing.md`, plus patterns, logging, deployment, workflows or version-control as relevant. Before feature or fix coding, also read [documentation](.claude/rules-snippets/documentation.md).
+Before changing code, read the files in [.claude/rules-snippets/](.claude/rules-snippets/) that match the work: always `coding-standards.md` and `testing.md`, plus patterns, logging, workflows or version-control as relevant. Before feature or fix coding, also read [documentation](.claude/rules-snippets/documentation.md).
 
 ## Project Management
 

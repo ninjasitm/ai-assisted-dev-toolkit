@@ -4,6 +4,8 @@ How this project deploys. Read it before any deploy or release, and before a mer
 
 `not known yet` means never guess. Keep these names and headings; the engine reads them. An environment is **unclear** while its "Deploys", "First", "Starts when", "Checks before" or "Proof" is not known, or no longer matches the pipeline. "none" is a known answer for "First" and "Checks before".
 
+An environment this project does not have: delete its whole section. If merging deploys nothing, write exactly `- **Merging into the default branch deploys to:** none` (nothing after `none`; a source note goes on its own line under Merging).
+
 ## Rules
 
 1. **Unclear environment:** work it out from CI, platform files, scripts and deploy history. Show the user the section you propose and let them choose: set it up now, or deploy this time without it. If they set it up, write it here, deploy, and commit it with your next change.

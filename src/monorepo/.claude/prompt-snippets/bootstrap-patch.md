@@ -46,9 +46,10 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
 
     - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when none was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
     - **Minimum**: the target must be **7.0.0 or later**. For an older target, **STOP**; this release does not apply it. A prerelease counts as its release: `7.0.0-rc.1` is not older than 7.0.0.
+    - **Local package:** only if the user names a `.tgz` themselves; never look for or suggest one. Copy it to `$TOOLKIT_TEMP/pack`, record that copy's SHA-256 as the identity (it must match any the user gave), and unpack it as in Option A. The target is the caller's, else the package's own version. Every gate below applies; on resume, compare the SHA-256.
 
 
-    **Fetch exactly one source.** Use Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
+    **Fetch exactly one source.** Use the user's local package if named, otherwise Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
 
     ```bash
     set -e

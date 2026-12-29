@@ -1263,7 +1263,7 @@ test('stale: a user file at the same path with different content is never flagge
 
 // ---- doctor placeholder allowlist ----
 
-test('doctor: intentional placeholders in docs/, bootstrap*.md, constitution.md, create-skill.md are not flagged', (t) => {
+test('doctor: intentional placeholders in docs/, bootstrap*.md, constitution.md are not flagged; project values in create-skill.md are', (t) => {
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
   for (const rel of ['.claude/prompt-snippets/bootstrap.md', '.claude/prompt-snippets/constitution.md',
@@ -1272,8 +1272,9 @@ test('doctor: intentional placeholders in docs/, bootstrap*.md, constitution.md,
   }
   const res = run(() => cli.cmdDoctor(d, { repo: true })).result;
   for (const f of res.placeholders) {
-    assert.ok(!/(^|[\\/])(bootstrap[^\\/]*\.md|constitution\.md|create-skill\.md)$/.test(f) && !f.startsWith('docs'), f);
+    assert.ok(!/(^|[\\/])(bootstrap[^\\/]*\.md|constitution\.md)$/.test(f) && !f.startsWith('docs'), f);
   }
+  assert.ok(res.placeholders.includes(path.join('.claude', 'prompt-snippets', 'create-skill.md')));
   fs.appendFileSync(path.join(d, 'AGENTS.md'), '\nProject: {{PROJECT_NAME}}\n');
   assert.ok(run(() => cli.cmdDoctor(d, { repo: true })).result.placeholders.includes('AGENTS.md'));
 });

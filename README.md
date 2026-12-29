@@ -443,6 +443,10 @@ Templates use `{{PLACEHOLDER}}` syntax for values you need to customize. The boo
 | `{{BUILD_COMMAND}}`   | Build for production | `npm run build`, `dotnet publish`                   |
 | `{{TEST_COMMAND}}`    | Run tests            | `npm test`, `./vendor/bin/phpunit`, `dotnet test`   |
 | `{{LINT_COMMAND}}`    | Run linting          | `npm run lint`, `./vendor/bin/pint`                 |
+| `{{FORMAT_COMMAND}}`  | Format code          | `npm run format`, `./vendor/bin/pint`               |
+| `{{CHECK_TYPES_COMMAND}}` | Type check       | `npm run type-check`, `vendor/bin/phpstan analyse`  |
+| `{{TEST_COVERAGE_COMMAND}}` | Tests with coverage | `npm run test:coverage`, `dotnet test --collect`    |
+| `{{E2E_COMMAND}}`     | End-to-end tests     | `npx playwright test`, `npm run test:e2e`           |
 
 ### Monorepo-Specific Placeholders
 
@@ -510,6 +514,7 @@ The bootstrap command supports the following language ecosystems:
 | `docs/` | `features/` (spec and plan per feature), `fixes/` (monthly logs, folders for complex fixes), `architecture/` (ADRs), `api/` |
 | `templates/` | Documentation templates |
 | `DEPLOY.md` | How the project deploys, per environment: what merging deploys, the approvals, and proof of a deploy. Agents read it before any deploy. If it is missing or incomplete, they offer to set it up, and you decide whether to deploy without it. |
+| `DESIGN.md` | Optional design notes for a project with a UI. It belongs to the project and is not shipped; bootstrap can offer to write one from existing docs. |
 
 Simple fixes go in the monthly log `docs/fixes/{YYYY-MM}.md`; complex (multi-file or architectural) fixes get a folder with `spec.md` and `plan.md`. In monorepos, app-specific docs live in `apps/{app}/docs/` and root `docs/` holds only monorepo-wide concerns. See [documentation.instructions.md](src/repo/.github/instructions/documentation.instructions.md) ([monorepo](src/monorepo/.github/instructions/documentation.instructions.md)).
 
