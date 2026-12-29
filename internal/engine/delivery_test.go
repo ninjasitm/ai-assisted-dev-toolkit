@@ -22,6 +22,12 @@ import (
 // With NITM_HELPER set the test binary is the engine, so a test can race real
 // processes and let one die.
 func TestMain(m *testing.M) {
+	// The engine as installed, in the home its caller gave it.
+	if os.Getenv("NITM_HELPER") == "in-place" {
+		home := os.Getenv("HOME")
+		accountHome = func() (string, error) { return home, nil }
+		os.Exit(int(Run(context.Background(), os.Args[1:], os.Stdin, os.Stdout)))
+	}
 	os.Exit(testhome.Run(func() int {
 		// Consent ignores HOME in production. Keep all test writes in the
 		// disposable account home, including test-binary CLI subprocesses.
