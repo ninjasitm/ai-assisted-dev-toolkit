@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Earlier-version upgrades group and count command renames, skill merges, versioned updates, additions, genuine removals and files kept for bootstrap review in both preview and apply. `--verbose` still shows each file.
 - A roadmap conflict no longer fails a patch or upgrade; bootstrap handles it after apply. Doctor names every setup gap and skips runtime and documentation examples. Bootstrap fills new assign-tasks tracker values, Claude points to installed skills, project backups are ignored by Git, and upgrade review notes use `~` instead of absolute home paths.
 - Project-only OpenCode upgrades ignore unrelated global files and links; changes to managed files and relevant configuration still invalidate the review token.
 - Analytics retries briefly when Windows has a file open; a batch that remains in use is kept without double-counting and cleaned up during the next day’s maintenance.
