@@ -4,7 +4,7 @@
 
 ## Abandon
 
-Merges, pushes and reverts nothing. Not for `merged` or `abandoned` jobs; ask first if an agent may be running; respect the preview table and batch rule. `update` stage `abandoned`, `failed_stage` `null`. If the branch has no commits the default branch lacks, `git worktree remove` and `git branch -d` (never force); otherwise keep both. Report what was kept, ticket keys, any open request URL, and whether a preview merge remains (`git merge-base --is-ancestor <previewCommit> <DEFAULT_BRANCH>`).
+Merges, pushes and reverts nothing. Not for `merged` or `abandoned` jobs; ask first if an agent may be running; respect the preview table and batch rule. `update` stage `abandoned`, `failed_stage` `null`, `abandonReason` (the user's reason, else one from the job record; don't ask). If the branch has no commits the default branch lacks, `git worktree remove` and `git branch -d` (never force); otherwise keep both. Report what was kept, ticket keys, any open request URL, and whether a preview merge remains (`git merge-base --is-ancestor <previewCommit> <DEFAULT_BRANCH>`).
 
 ## Archive and prune
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/execution"
@@ -147,7 +149,7 @@ func (r *frig) mirror() map[string]any {
 func record(stage string) map[string]any {
 	return map[string]any{"feature": "Demo", "feature_dir": "docs/f", "route": "full_feature", "spec_route": "spec",
 		"outcome": map[string]any{"prd": "docs/f/prd.md"},
-		"stage":   stage, "worktree": true, "worktree_path": nil}
+		"stage":   stage, "dueDate": "2027-02-01", "type": "feature", "priority": "normal", "estimateMinutes": 120, "worktree": true, "worktree_path": nil}
 }
 
 func (r *frig) create(stage string) factoryResult {
@@ -193,6 +195,478 @@ func (r *frig) built() (string, contract.EvidenceRef) {
 }
 
 func documented() map[string]any { return map[string]any{"status": "updated"} }
+
+func TestFactoryDueDate(t *testing.T) {
+	for _, value := range []any{nil, "2026-02-30", "02/28/2026", 123} {
+		t.Run(fmt.Sprint(value), func(t *testing.T) {
+			r := newFactory(t)
+			doc := record("spec")
+			delete(doc, "dueDate")
+			if value != nil {
+				doc["dueDate"] = value
+			}
+			r.refused(map[string]any{"op": "create", "record": doc}, "invalid_due_date")
+		})
+	}
+	r := newFactory(t)
+	doc := record("spec")
+	doc["dueDate"] = "2026-02-28"
+	r.run(map[string]any{"op": "create", "record": doc})
+	if text(r.job().Factory, "dueDate") != "2026-02-28" || r.mirror()["dueDate"] != "2026-02-28" || r.jobView()["dueDate"] != "2026-02-28" {
+		t.Fatal("due date not present in record, mirror, and view")
+	}
+	r.refused(r.cas("update", map[string]any{"unset": []string{"dueDate"}}), "invalid_due_date")
+	r.refused(r.cas("update", map[string]any{"set": map[string]any{"dueDate": "2026-02-30"}}), "invalid_due_date")
+	r.set(map[string]any{"dueDate": "2028-02-29"})
+	if r.mirror()["dueDate"] != "2028-02-29" || r.jobView()["dueDate"] != "2028-02-29" {
+		t.Fatal("changed date missing from mirror or view")
+	}
+}
+
+func TestFactoryDueDateDoesNotInvalidateGates(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	d := r.publish("approval")
+	before := r.job()
+	decisions := readDecisions(before)
+	r.set(map[string]any{"dueDate": "2027-03-01"})
+	after := r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("date change altered stage or previous confirmations and reviews")
+	}
+	expect(t, r.reply("due-approval", d, "approve", ""), "recorded", "")
+	before = r.job()
+	decisions = readDecisions(before)
+	r.set(map[string]any{"dueDate": "2027-03-02"})
+	after = r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("date change altered stage, confirmations, reviews or approval")
+	}
+}
+
+func TestFactoryTypeAndPriority(t *testing.T) {
+	for _, field := range []string{"type", "priority"} {
+		for _, value := range []any{nil, "invalid", 123} {
+			t.Run(fmt.Sprint(field, value), func(t *testing.T) {
+				r := newFactory(t)
+				doc := record("spec")
+				doc["type"], doc["priority"] = "feature", "normal"
+				delete(doc, field)
+				if value != nil {
+					doc[field] = value
+				}
+				r.refused(map[string]any{"op": "create", "record": doc}, "invalid_"+field)
+			})
+		}
+	}
+	r := newFactory(t)
+	doc := record("spec")
+	doc["type"], doc["priority"] = "feature", "high"
+	r.run(map[string]any{"op": "create", "record": doc})
+	for field, values := range map[string][]string{"type": {"feature", "fix", "improvement", "upkeep"}, "priority": {"high", "normal", "low"}} {
+		for _, value := range values {
+			r.set(map[string]any{field: value})
+			if text(r.job().Factory, field) != value || r.mirror()[field] != value || r.jobView()[field] != value {
+				t.Fatalf("%s not saved and displayed", field)
+			}
+		}
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{field: "invalid"}}), "invalid_"+field)
+		r.refused(r.cas("update", map[string]any{"unset": []string{field}}), "invalid_"+field)
+	}
+}
+
+func TestFactoryTypeAndPriorityDoNotInvalidateGates(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	d := r.publish("approval")
+	before := r.job()
+	decisions := readDecisions(before)
+	r.set(map[string]any{"type": "fix", "priority": "low"})
+	after := r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("metadata change altered stage or previous decisions")
+	}
+	expect(t, r.reply("metadata-approval", d, "approve", ""), "recorded", "")
+	before = r.job()
+	decisions = readDecisions(before)
+	r.set(map[string]any{"type": "upkeep", "priority": "high"})
+	after = r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("metadata change altered stage or approval")
+	}
+}
+
+func TestFactoryParentAndFollowsUp(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	parent := map[string]any{"kind": "epic", "ref": "I-1", "title": "Orders", "url": "https://tracker.example/1"}
+	r.set(map[string]any{"parent": parent, "followsUp": "002-earlier"})
+	for _, field := range []string{"parent", "followsUp"} {
+		if !reflect.DeepEqual(r.mirror()[field], r.jobView()[field]) {
+			t.Fatalf("%s differs between mirror and view", field)
+		}
+	}
+	for _, bad := range []any{
+		map[string]any{"kind": "other", "ref": "I-1", "title": "Orders"},
+		map[string]any{"kind": "epic", "ref": "I-1", "title": "two\nlines"},
+		map[string]any{"kind": "epic", "ref": "", "title": "Orders"},
+		map[string]any{"kind": "epic", "ref": "I-1", "title": strings.Repeat("x", 501)},
+		map[string]any{"kind": "epic", "ref": "I-1", "title": "Orders", "url": "http://example.com"},
+	} {
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{"parent": bad}}), "invalid_parent")
+	}
+	for _, bad := range []any{fjob, "../bad", "", 1} {
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{"followsUp": bad}}), "invalid_follows_up")
+	}
+	r.refused(r.cas("update", map[string]any{"set": map[string]any{"parent": map[string]any{
+		"kind": "epic", "ref": "I-1", "title": "ghp_FAKEMARKERabcdefghijklmnopqrstuv",
+	}}}), "secret_text")
+	r.run(r.cas("update", map[string]any{"unset": []string{"parent", "followsUp"}}))
+	if r.jobView()["parent"] != nil || r.jobView()["followsUp"] != nil {
+		t.Fatal("removed fields still in view")
+	}
+}
+
+func TestFactoryParentAndFollowsUpDoNotInvalidateGates(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	d := r.publish("approval")
+	before := r.job()
+	decisions := readDecisions(before)
+	r.set(map[string]any{"parent": map[string]any{"kind": "story", "ref": "S-1", "title": "Story"}, "followsUp": "002-earlier"})
+	after := r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("metadata changed stage or decisions")
+	}
+	expect(t, r.reply("parent-approval", d, "approve", ""), "recorded", "")
+	before = r.job()
+	decisions = readDecisions(before)
+	r.run(r.cas("update", map[string]any{"unset": []string{"parent", "followsUp"}}))
+	after = r.job()
+	if after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("removal changed stage or approval")
+	}
+}
+
+func TestFactoryAbandonReason(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	for _, reason := range []any{nil, "", "two\nlines", strings.Repeat("a", 501)} {
+		set := map[string]any{"stage": "abandoned"}
+		if reason != nil {
+			set["abandonReason"] = reason
+		}
+		r.refused(r.cas("update", map[string]any{"set": set}), "invalid_abandon_reason")
+	}
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
+	if r.mirror()["abandonReason"] != "No longer needed" || r.jobView()["abandonReason"] != "No longer needed" || r.job().State != "abandoned" {
+		t.Fatal("abandonment reason missing")
+	}
+	r.refused(r.cas("update", map[string]any{"unset": []string{"abandonReason"}}), "invalid_abandon_reason")
+}
+
+func TestFactoryEstimateRequiredForPlanApproval(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-plan")
+	r.run(r.cas("update", map[string]any{"unset": []string{"estimateMinutes"}}))
+	r.refused(map[string]any{"op": "publish", "incarnation": r.job().Incarnation,
+		"decision": map[string]any{"kind": "plan_confirmation"}}, "estimate_required")
+	r.set(map[string]any{"estimateMinutes": 120})
+	d := r.publish("plan_confirmation")
+	req := map[string]any{"op": "answer", "incarnation": r.job().Incarnation, "replyID": "estimate-plan",
+		"decisionID": d.DecisionID, "answer": map[string]any{"selected": []string{"approve"}}, "viewedDigest": d.ContentDigest}
+	r.run(r.cas("update", map[string]any{"unset": []string{"estimateMinutes"}}))
+	before := r.job()
+	r.refused(req, "estimate_required")
+	after := r.job()
+	if after.State != "awaiting-plan" || after.Revision != before.Revision || !reflect.DeepEqual(readDecisions(after), readDecisions(before)) {
+		t.Fatal("plan answer changed state or was consumed without an estimate")
+	}
+	for _, bad := range []any{-1, 0, 1.5, 10000001, "10"} {
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{"estimateMinutes": bad}}), "invalid_estimate")
+	}
+	r.set(map[string]any{"estimateMinutes": 120})
+	r.run(req)
+	if r.job().State != "build" || r.mirror()["originalEstimateMinutes"] != float64(120) || r.jobView()["estimateMinutes"] != float64(120) {
+		t.Fatal("build did not capture estimate")
+	}
+	r.set(map[string]any{"estimateMinutes": 180})
+	if r.mirror()["originalEstimateMinutes"] != float64(120) || r.jobView()["estimateMinutes"] != float64(180) {
+		t.Fatal("original estimate changed")
+	}
+	r.refused(r.cas("update", map[string]any{"set": map[string]any{"originalEstimateMinutes": 1}}), "field_not_settable")
+	r.refused(r.cas("update", map[string]any{"unset": []string{"originalEstimateMinutes"}}), "field_not_settable")
+}
+
+func TestFactoryAdoptRejectsInvalidMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		value any
+		code  string
+	}{
+		{"dueDate", "2026-02-30", "invalid_due_date"},
+		{"type", "unknown", "invalid_type"},
+		{"priority", nil, "invalid_priority"},
+		{"parent", map[string]any{"kind": "epic", "ref": "I-1", "title": strings.Repeat("x", 201)}, "invalid_parent"},
+		{"followsUp", "../bad", "invalid_follows_up"},
+		{"abandonReason", nil, "invalid_abandon_reason"},
+		{"estimateMinutes", nil, "invalid_estimate"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			r := newFactory(t)
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(populated), &doc); err != nil {
+				t.Fatal(err)
+			}
+			doc[tc.field] = tc.value
+			raw, _ := json.Marshal(doc)
+			write(t, r.mirrorPath(), string(raw))
+			r.refused(map[string]any{"op": "adopt"}, tc.code)
+		})
+	}
+}
+
+func TestFactoryAdoptRejectsMetadataCredentials(t *testing.T) {
+	const secret = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"parent", map[string]any{"kind": "epic", "ref": "I-1", "title": secret}},
+		{"parent", map[string]any{"kind": "story", "ref": secret, "title": "Story"}},
+		{"parent", map[string]any{"kind": "feature", "ref": "I-1", "title": "Feature", "url": "https://example.com/" + secret}},
+		{"abandonReason", secret},
+	} {
+		t.Run(fmt.Sprint(tc.value), func(t *testing.T) {
+			r := newFactory(t)
+			var doc map[string]any
+			_ = json.Unmarshal([]byte(populated), &doc)
+			doc[tc.field] = tc.value
+			raw, _ := json.Marshal(doc)
+			write(t, r.mirrorPath(), string(raw))
+			out, code := r.as(r.main, map[string]any{"op": "adopt"})
+			if code == contract.ExitOK || out.Code != "secret_text" || !strings.Contains(out.Error, tc.field) || strings.Contains(out.Error, secret) {
+				t.Fatalf("unsafe adoption refusal: %+v", out)
+			}
+		})
+	}
+}
+
+func TestFactoryEstimateChangePreservesApproval(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	d := r.publish("approval")
+	before := r.job()
+	decisions := readDecisions(before)
+	r.set(map[string]any{"estimateMinutes": 180, "abandonReason": "No longer needed"})
+	if after := r.job(); after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("metadata changed stage or previous decisions")
+	}
+	expect(t, r.reply("estimate-approval", d, "approve", ""), "recorded", "")
+	before = r.job()
+	decisions = readDecisions(before)
+	r.set(map[string]any{"estimateMinutes": 240, "abandonReason": "Changed reason"})
+	if after := r.job(); after.State != before.State || !reflect.DeepEqual(readDecisions(after), decisions) {
+		t.Fatal("metadata changed stage or approval")
+	}
+}
+
+func TestFactoryEstimateOnlyPlanChange(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-plan")
+	first := r.publish("plan_confirmation")
+	expect(t, r.reply("estimate-change", first, "changes", "Make the estimate 90 minutes"), "recorded", "")
+	r.set(map[string]any{"estimateMinutes": 90, "stage": "awaiting-plan"})
+	r.run(map[string]any{"op": "respond", "incarnation": r.job().Incarnation, "decisionID": first.DecisionID, "response": "Changed the estimate to 90 minutes."})
+	second := r.publish("plan_confirmation")
+	if second.DecisionID == first.DecisionID {
+		t.Fatal("the requested change was not asked again")
+	}
+	expect(t, r.reply("estimate-approve", second, "approve", ""), "recorded", "")
+	if r.job().State != "build" || r.mirror()["originalEstimateMinutes"] != float64(90) {
+		t.Fatal("changed estimate did not reach the build")
+	}
+}
+
+func TestFactoryChangedPlanStillNeedsConfirmation(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-plan")
+	first := r.publish("plan_confirmation")
+	expect(t, r.reply("change-estimate", first, "changes", "Change the estimate"), "recorded", "")
+	r.set(map[string]any{"estimateMinutes": 90, "stage": "awaiting-plan"})
+	r.run(map[string]any{"op": "respond", "incarnation": r.job().Incarnation, "decisionID": first.DecisionID, "response": "Estimate changed."})
+	second := r.publish("plan_confirmation")
+	write(t, filepath.Join(r.main, "docs/f/plan.md"), "plan changed beyond estimate\n")
+	expect(t, r.reply("approve-old-plan", second, "approve", ""), "superseded", "changed_subject")
+	if r.job().State == "build" {
+		t.Fatal("changed plan passed with old confirmation")
+	}
+}
+
+func TestFactoryAbandonReasonByteLimit(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	r.refused(r.cas("update", map[string]any{"set": map[string]any{"abandonReason": strings.Repeat("é", 101)}}), "invalid_abandon_reason")
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": strings.Repeat("é", 100)})
+}
+
+func TestFactoryAdoptBuildingWithoutEstimate(t *testing.T) {
+	r := newFactory(t)
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(populated), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["stage"] = "build"
+	delete(doc, "estimateMinutes")
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, r.mirrorPath(), string(data))
+	r.run(map[string]any{"op": "adopt"})
+	r.set(map[string]any{"feature": "Renamed"})
+	if r.job().State != "build" || r.jobView()["estimateMinutes"] != nil {
+		t.Fatal("adopted build did not continue")
+	}
+}
+
+func TestFactoryLifecycleTimes(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	if r.mirror()["startedAt"] == nil || r.jobView()["startedAt"] != r.mirror()["startedAt"] {
+		t.Fatal("missing start time")
+	}
+	for _, field := range []string{"startedAt", "buildStartedAt", "finishedAt", "howItRan"} {
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{field: "fake"}}), "field_not_settable")
+		r.refused(r.cas("update", map[string]any{"unset": []string{field}}), "field_not_settable")
+	}
+	r.gates("build")
+	started := r.mirror()["buildStartedAt"]
+	if started == nil || r.jobView()["buildStartedAt"] != started {
+		t.Fatal("missing build start time")
+	}
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "Not needed"})
+	if r.mirror()["finishedAt"] == nil || r.jobView()["finishedAt"] != r.mirror()["finishedAt"] {
+		t.Fatal("missing finished time")
+	}
+}
+
+func TestFactoryRunInfoFromSession(t *testing.T) {
+	t.Setenv("OPENCODE_SESSION_ID", "ses_example")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	r := newFactory(t)
+	r.create("spec")
+	info, ok := r.jobView()["howItRan"].(map[string]any)
+	if !ok || info["tool"] != "opencode" || info["mode"] != "with_user" || !reflect.DeepEqual(info, r.mirror()["howItRan"]) {
+		t.Fatalf("run information: %#v", info)
+	}
+}
+
+func TestFactoryCompletionIsNotFinished(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	if r.mirror()["finishedAt"] != nil || r.jobView()["finishedAt"] != nil {
+		t.Fatal("completion before merge was treated as finished")
+	}
+}
+
+func TestFactoryStageTiming(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	j := state.Job{State: "spec", Factory: map[string]json.RawMessage{"stage": quoted("spec")}}
+	trackStages(nil, &j, base)
+	advance := func(stage string, seconds int, approach bool) {
+		t.Helper()
+		previous := j
+		next := state.Job{State: stage, Factory: maps.Clone(j.Factory)}
+		next.Factory["stage"] = quoted(stage)
+		if approach {
+			next.Factory[approachKey] = quoted("done")
+		}
+		trackStages(&previous, &next, base.Add(time.Duration(seconds)*time.Second))
+		j = next
+	}
+	advance("awaiting-spec", 10, false)
+	advance("plan", 20, false)
+	advance("awaiting-plan", 30, false)
+	advance("build", 40, false)
+	advance("build", 45, true)
+	advance("review", 65, true)
+	advance("build", 75, true)
+	advance("awaiting-human", 90, true)
+	advance("abandoned", 110, true)
+	advance("spec", 200, true)
+	advance("review", 210, true)
+	var got map[string]int64
+	if err := json.Unmarshal(j.Factory["stageSeconds"], &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"spec": 20, "awaiting-spec": 10, "plan": 10, "awaiting-plan": 10,
+		"approach": 5, "build": 35, "review": 10, "awaiting-human": 20}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("stage totals: got %v, want %v", got, want)
+	}
+}
+
+func TestFactoryStageTimingClockBackwards(t *testing.T) {
+	base := time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC)
+	j := state.Job{State: "spec", Factory: map[string]json.RawMessage{"stage": quoted("spec")}}
+	trackStages(nil, &j, base)
+	next := state.Job{State: "plan", Factory: maps.Clone(j.Factory)}
+	next.Factory["stage"] = quoted("plan")
+	trackStages(&j, &next, base.Add(-time.Second))
+	var got map[string]int64
+	_ = json.Unmarshal(next.Factory["stageSeconds"], &got)
+	if got["spec"] < 0 {
+		t.Fatalf("negative time: %v", got)
+	}
+}
+
+func TestFactoryStageTimingThroughTransitions(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-spec")
+	since := r.mirror()["stageSince"]
+	r.run(map[string]any{"op": "resume"})
+	if r.mirror()["stageSince"] != since {
+		t.Fatal("resume changed the stage clock")
+	}
+	for _, key := range []string{"stageSeconds", "stageSince"} {
+		r.refused(r.cas("update", map[string]any{"set": map[string]any{key: "fake"}}), "field_not_settable")
+		r.refused(r.cas("update", map[string]any{"unset": []string{key}}), "field_not_settable")
+	}
+	r.approve("stage-spec", "spec_confirmation")
+	if r.job().State != "plan" {
+		t.Fatal("spec answer did not move to plan")
+	}
+	mirror, view := r.mirror(), r.jobView()
+	if mirror["stageSince"] == nil || mirror["stageSince"] != view["stageSince"] ||
+		!reflect.DeepEqual(mirror["stageSeconds"], view["stageSeconds"]) {
+		t.Fatalf("stage data missing from mirror or view: %v %v", mirror, view)
+	}
+}
+
+func TestFactoryAdoptWithoutDueDate(t *testing.T) {
+	r := newFactory(t)
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(populated), &doc); err != nil {
+		t.Fatal(err)
+	}
+	delete(doc, "dueDate")
+	delete(doc, "type")
+	delete(doc, "priority")
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, r.mirrorPath(), string(data))
+	r.run(map[string]any{"op": "adopt"})
+	if _, ok := r.jobView()["dueDate"]; ok {
+		t.Fatal("adopted job unexpectedly has a due date")
+	}
+	if r.jobView()["stageSince"] == nil || r.jobView()["stageSeconds"] == nil {
+		t.Fatal("adopted job did not start stage tracking")
+	}
+}
 
 func (r *frig) complete() string {
 	r.t.Helper()
@@ -277,7 +751,7 @@ func TestFactoryWorktreesShareOneRecord(t *testing.T) {
 	// The default store is keyed by the common directory, not the checkout.
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	req := []byte(`{"schemaVersion":1,"op":"create","job":"002-x","record":{"feature_dir":"docs/f","route":"plan_only","stage":"plan"}}`)
+	req := []byte(`{"schemaVersion":1,"op":"create","job":"002-x","record":{"feature_dir":"docs/f","route":"plan_only","stage":"plan","dueDate":"2027-02-01","type":"feature","priority":"normal"}}`)
 	var stdout bytes.Buffer
 	if code := Run(context.Background(), []string{"factory", "transition", "--root", r.wt}, bytes.NewReader(req), &stdout); code != contract.ExitOK {
 		t.Fatalf("%d %s", code, stdout.String())
@@ -499,7 +973,7 @@ const populated = `{
  "toolkit":7,"id":"001-demo","feature":"Demo","feature_dir":"docs/f","route":"full_feature","spec_route":"spec",
  "outcome":{"prd":"docs/f/prd.md","initiative":"I-1","x_unknown":{"deep":[1,{"a":null}]}},"size":"large",
  "branch":"factory/001-demo","worktree":true,"worktree_path":null,"bootstrapDigest":"sha256:ab","mockups":false,
- "retro":true,"learn":true,"createdAt":"2026-10-20T09:00:00Z","updatedAt":"2026-10-20T09:05:00Z",
+ "retro":true,"learn":true,"dueDate":"2027-02-01","type":"feature","priority":"normal","parent":{"kind":"epic","ref":"I-1","title":"Orders"},"followsUp":"002-earlier","abandonReason":"Not needed","estimateMinutes":120,"createdAt":"2026-10-20T09:00:00Z","updatedAt":"2026-10-20T09:05:00Z",
  "issue_key":"PROJ-1","tracking":"tracked","tracker_states":{"done":"Done","odd":{"k":1}},"tracker_errors":["x"],
  "stage":"needs-human","failed_stage":null,"round":2,"lenses":["code"],"reviews":{"code":"PASS"},
  "reviewedSha":"abc","approvalMode":"human","evidence":[],"acceptance":{"revision":"abc","at":"2026-10-21T00:00:00Z"},

@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { bar, outcomeCard, requests, decided, needsContent, isOptional } from './decision.js';
 import { documentView, markdown, imageSources, loadDocument, releaseDocument, reveal } from './viewer.js';
 import { statusChip, reviewChips, nextText } from './views/jobs.js';
+import { duration, longDate } from './views/charts.js';
 
 // ---------- Files ----------
 
@@ -327,28 +328,66 @@ function activityOf(job) {
   return `${part('Change requests', asked)}${part('Decisions', history.length ? cards(history.map(historyEntry)) : '')}` || '<p class="quiet">No decisions yet</p>';
 }
 
+function jobFacts(ctx, job) {
+  const rows = [];
+  const add = (name, value) => { if (value) rows.push([name, esc(value)]); };
+  const date = (value) => /^\d{4}-\d{2}-\d{2}/.test(value ?? '') ? longDate(value.slice(0, 10)) : '';
+  const minutes = (value) => Number.isFinite(value) && value > 0 ? duration(value * 60) : '';
+  const elapsedTime = (seconds) => seconds < 60 ? 'less than a minute' : duration(seconds);
+  add('Due', date(job.dueDate));
+  add('Type', job.type);
+  add('Priority', job.priority);
+  if (job.parent) {
+    const label = `${job.parent.kind}: ${job.parent.title} (${job.parent.ref})`;
+    rows.push(['Part of', source(job.parent.url, label, label, 'parent')]);
+  }
+  if (job.followsUp) {
+    const found = ctx.state.view?.jobs?.some((item) => item.id === job.followsUp);
+    rows.push(['Follows up on', found ? button(job.followsUp, `data-open="${esc(job.followsUp)}" data-focus="follow-up"`) : esc(job.followsUp)]);
+  }
+  const estimate = minutes(job.estimateMinutes);
+  const original = minutes(job.originalEstimateMinutes);
+  add('Estimate', estimate && original && job.estimateMinutes !== job.originalEstimateMinutes ? `${estimate} (first ${original})` : estimate || (original && `first ${original}`));
+  add('Started', date(job.startedAt));
+  const elapsed = (Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000;
+  const finished = date(job.finishedAt);
+  add('Finished', finished && Number.isFinite(elapsed) && elapsed >= 0 ? `${finished} (${elapsedTime(elapsed)})` : finished);
+  if (job.howItRan) add('How it ran', [job.howItRan.tool, job.howItRan.mode === 'with_user' ? 'with user' : job.howItRan.mode].filter(Boolean).join(' · '));
+  add('Why abandoned', job.abandonReason);
+  const stages = { ...job.stageSeconds };
+  const current = !CLOSED.includes(job.stage) && clock(job.stageSince) ? (job.trackedStage ?? job.stage) : '';
+  if (current && !(current in stages)) stages[current] = 0;
+  const time = Object.entries(stages).filter(([stage, seconds]) => STAGES[stage] && Number.isFinite(seconds) && seconds >= 0)
+    .map(([stage, seconds]) => `${STAGES[stage]}: ${stage === current
+      ? `${seconds > 0 ? `${elapsedTime(seconds)} before, again ` : ''}since ${clock(job.stageSince)}`
+      : elapsedTime(seconds)}`).join(' · ');
+  add('Time per stage', time);
+  return facts(rows);
+}
+
 // What is behind the decision: the job's line, then its activity and its files. `html` is what is shown above.
 function details(ctx, job, d, html) {
   const reviewed = (job.artifacts ?? []).some((a) => a.round && a.lens) || ['approval', 'stuck'].includes(d && kindOf(d));
   const line = `<p class="chips"><span class="id">${esc(job.id)}</span>${job.branch ? `<span class="id">${esc(job.branch)}</span>` : ''}${reviewed ? '' : reviewChips(job)}<span class="quiet">updated ${esc(ago(job.updatedAt))}</span></p>`;
   const tabs = [['activity', 'Activity', activityOf(job)], ['artifacts', 'Artifacts', artifactsOf(ctx, job, d, html)]];
   const chosen = ctx.ui.tab.get(job.id) ?? 'activity';
-  return `${line}<nav class="segmented job-tabs" aria-label="Job sections">${tabs.map(([id, name]) => button(name, `data-jobtab="${id}" data-focus="jobtab-${id}"${id === chosen ? ' aria-current="page"' : ''}`)).join('')}</nav>
+  return `${line}${jobFacts(ctx, job)}<nav class="segmented job-tabs" aria-label="Job sections">${tabs.map(([id, name]) => button(name, `data-jobtab="${id}" data-focus="jobtab-${id}"${id === chosen ? ' aria-current="page"' : ''}`)).join('')}</nav>
     ${tabs.find(([id]) => id === chosen)[2]}`;
 }
 
 // ---------- The page ----------
 
 // Recorded links open through the client. Without one, the key is shown as text; nothing is guessed.
-function source(url, label, key = label) {
+function source(url, label, key = label, focus = '') {
   if (!label) return '';
-  if (/^https:\/\//.test(url ?? '')) return button(label, `data-external="${esc(url)}" data-focus="source-${esc(label)}" aria-label="${esc(label)} (opens in a new tab)"`);
+  if (/^https:\/\//.test(url ?? '')) return button(label, `data-external="${esc(url)}" data-focus="source-${esc(focus)}" aria-label="${esc(label)} (opens in a new tab)"`);
   return `<span class="no-source">${esc(key)}</span>`;
 }
 
 export function head(job, ui) {
   const request = job?.mergeRequest;
-  const links = job ? source(job.issueURL, job.issueKey && `Issue ${job.issueKey}`, job.issueKey) + source(request, request && (/^https:/.test(request) ? 'Pull request' : `Request ${request}`)) : '';
+  const requestLabel = request && (/^https:/.test(request) ? 'Pull request' : `Request ${request}`);
+  const links = job ? source(job.issueURL, job.issueKey ? `Issue ${job.issueKey}` : job.issueURL && 'Issue', job.issueKey, 'issue') + source(request, requestLabel, requestLabel, 'request') : '';
   return `<div class="panel-head">
     <div class="panel-sources">${ui.canBack ? button('Back', 'data-action="back" data-focus="back"') : ''}${links}</div>
     <div class="panel-window">

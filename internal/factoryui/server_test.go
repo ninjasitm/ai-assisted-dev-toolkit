@@ -98,7 +98,7 @@ func (r *rig) transition(req map[string]any) transitionResult {
 func (r *rig) create(id string) string {
 	r.t.Helper()
 	return r.transition(map[string]any{"op": "create", "job": id, "record": map[string]any{
-		"feature": "Demo", "feature_dir": "docs/f", "route": "full_feature", "stage": "awaiting-spec",
+		"feature": "Demo", "feature_dir": "docs/f", "route": "full_feature", "stage": "awaiting-spec", "dueDate": "2027-02-01", "type": "feature", "priority": "normal", "estimateMinutes": 120,
 		"outcome": map[string]any{"prd": "docs/f/prd.md"}}}).Job.Incarnation
 }
 

@@ -61,6 +61,9 @@ type Options struct {
 	// current and proposed records. A non-nil error rejects the update and is
 	// wrapped with ErrTransition. The workflow service owns the rules.
 	CheckTransition func(from, to Job) error
+	// PrepareJob records host-owned metadata before a changed job is saved.
+	// A nil previous job denotes creation.
+	PrepareJob func(previous *Job, next *Job, now time.Time)
 	// TempGrace is how old an orphaned temporary file must be before Recover
 	// removes it. Defaults to one hour, so in-flight commits are not disturbed.
 	TempGrace time.Duration
