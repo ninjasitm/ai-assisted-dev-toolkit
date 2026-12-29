@@ -792,8 +792,32 @@ describe('what Analytics says it could not show', () => {
     assert.doesNotMatch(shown(report({ rows: [] }, { repeatsUnknown: true })), /counted twice/);
   });
 
+  it('shows actionable analytics failures and escapes unknown details', () => {
+    const off = report({ enabled: false });
+    for (const message of ['Check their permissions, then try again.', 'Free space, then try again.', 'Analytics settings could not be read.', 'The Analytics folder is missing or unsafe.', 'Unknown failure: <private>']) {
+      const html = analytics({ load: { report: off }, enable: { error: { message } } });
+      assert.match(html, /Try again/);
+      assert.ok(html.includes(ui.esc(message)));
+      assert.doesNotMatch(html, /<private>/);
+    }
+    assert.match(analytics({ load: { report: off }, enable: { blocked: true, message: 'Remaining: analytics/folder/mine.' } }), /analytics\/folder\/mine/);
+  });
+
+  it('keeps existing numbers while Analytics gets ready', () => {
+    const html = analytics({ load: { report: report(), waiting: true }, range: 'week', open: new Set(), titles: { name: (j) => j.id }, live: { jobs: [], hidden: new Set() }, resume: 0, unit: 'cost' });
+    assert.match(html, /Analytics is getting ready/);
+    assert.match(html, /data-section=/);
+  });
+
   it('says why it is off as far as the report can', () => {
-    assert.match(shown(report({ enabled: false })), /Nothing is counted while it’s off\.[\s\S]*analytics on/);
-    assert.match(shown(report({ enabled: false, warnings: ['corrupt'] })), /settings couldn’t be read[\s\S]*analytics on/);
+    assert.match(shown(report({ enabled: false })), /Nothing is counted while it’s off\.[\s\S]*Turn on/);
+    assert.match(shown(report({ enabled: false, warnings: ['corrupt'] })), /settings couldn’t be read[\s\S]*Turn on/);
+    const off = report({ enabled: false });
+    const screen = (enable) => analytics({ load: { report: off }, enable });
+    assert.doesNotMatch(screen({}), /data-copy/);
+    assert.match(screen({ busy: true }), /Turning on…[\s\S]*disabled|disabled[\s\S]*Turning on…/);
+    assert.match(screen({ error: true }), /Couldn’t turn Analytics on[\s\S]*Try again/);
+    assert.match(screen({ blocked: true }), /erase could not finish/);
+    assert.doesNotMatch(screen({ blocked: true }), /data-action="analytics-on"/);
   });
 });

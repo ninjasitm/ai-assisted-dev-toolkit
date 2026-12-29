@@ -34,6 +34,7 @@ const COPY_PREFIX = 'nitm-factory-ui-';
 const ID = '(?!\\.)[A-Za-z0-9._-]{1,200}';
 const ROUTES = [
   { path: /^\/api\/jobs$/, methods: ['GET'] },
+  { path: /^\/api\/analytics\/on$/, methods: ['POST'], limit: 1024 },
   { path: /^\/api\/analytics\/(day|week|month|year)\/(latest|\d{4}-\d{2}-\d{2})$/, methods: ['GET'] },
   { path: /^\/api\/evals$/, methods: ['GET'] },
   { path: /^\/api\/evals\/check$/, methods: ['POST'], limit: 256 },

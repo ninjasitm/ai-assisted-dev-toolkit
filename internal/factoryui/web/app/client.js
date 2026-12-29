@@ -6,6 +6,45 @@ const POLL = 2000;
 const ID = /^(?!\.)[A-Za-z0-9._-]{1,200}$/;
 
 export const fail = (code, message, status = 0, uncertain = false) => ({ status, code, message, uncertain });
+// Switching on is idempotent: an unknown result can safely be attempted again.
+export async function analyticsActivation(run, active, waiting, clock = {}) {
+  const now = clock.now ?? Date.now;
+  const wait = clock.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const start = now();
+  let failures = 0, delays = 0, announced = false;
+  while (active()) {
+    try { return await run(); } catch (error) {
+      if (!active()) return null;
+      if (error.code === 'analytics_not_ready') {
+        if (!announced) { announced = true; waiting(); }
+        if (now() - start >= 30000) throw fail('analytics_not_ready_timeout', 'Analytics is taking longer than expected. Try again.');
+      } else if ((error.status === 503 || error.status === 0 && error.code === 'unavailable') && ++failures < 3) {
+        // Retry only a connection failure or a temporary server failure.
+      } else throw error;
+      const delay = delays++ === 0 ? 500 : 1500;
+      await wait(Math.min(delay, Math.max(0, 30000 - (now() - start))));
+    }
+  }
+  return null;
+}
+
+export async function analyticsReportWhenReady(run, active, waiting, clock = {}) {
+  const now = clock.now ?? Date.now;
+  const wait = clock.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const start = now();
+  let tries = 0;
+  while (active()) {
+    try { return await run(); } catch (error) {
+      if (!active()) return null;
+      if (error.code !== 'analytics_not_ready') throw error;
+      if (!tries) waiting();
+      if (now() - start >= 30000) throw fail('analytics_not_ready_timeout', 'Analytics is taking longer than expected. Try again.');
+      await wait(Math.min(tries++ ? 1500 : 500, Math.max(0, 30000 - (now() - start))));
+    }
+  }
+  return null;
+}
+
 const UNREACHABLE = 'Could not reach Factory. Retry.';
 const defaults = () => ({ theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' });
 
@@ -64,6 +103,7 @@ export function restAdapter(send) {
     }),
     answer: guarded((body, exercise) => (exercise ? call('POST', '/api/evals/exercise', { body: { action: 'answer', id: exercise, ...body }, receipt: true })
       : call('POST', '/api/answer', { body, receipt: true }))),
+    enableAnalytics: guarded(() => call('POST', '/api/analytics/on', { body: {} })),
     analytics: guarded((range, end) => call('GET', `/api/analytics/${segment(range)}/${segment(end)}`)),
     evals: guarded(() => call('GET', '/api/evals')),
     // Only offered when the report says an exercise can be started.
@@ -233,6 +273,12 @@ export function createClient(transport) {
     answer: (body) => transport.answer(body, ...(within && body.job === wanted ? [within] : [])).finally(() => { changed(); }),
     previewCleanup: (options) => transport.previewCleanup(options),
     // Read only when the Analytics tab asks; never on the two-second poll.
+    async enableAnalytics() {
+      const asked = epoch;
+      const result = await transport.enableAnalytics();
+      if (asked !== epoch) throw stale();
+      return result;
+    },
     async analytics(range, end) {
       const asked = epoch;
       const report = await transport.analytics(range, end);
