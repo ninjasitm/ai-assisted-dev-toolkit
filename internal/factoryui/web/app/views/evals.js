@@ -24,7 +24,9 @@ export const CHAT_SAYS = {
   unconfirmed: 'The chat can’t be confirmed right now, so copy the prompt instead.',
   elsewhere: 'The project changed. Close this and open it again, or copy the prompt.',
   busy: 'The chat is busy. Wait for it to finish, or copy the prompt.',
-  switched: 'The open chat changed. Check its name, then send again.',
+  switched: 'Check the destination, then send again.',
+  unnamed: 'The open chat has no name. Name it or copy the prompt.',
+  empty: 'There is no text to send.',
   changed: 'This check changed. Close this and open it again, or copy the prompt.',
   long: 'This prompt is too long to send. Copy it and paste it into the chat.',
   'no-model': 'This chat has no model. Pick one in the chat, then send again.',
@@ -40,7 +42,8 @@ export function fixDialog({ gap, send }) {
   const asks = gap.prompt.includes('Show me the change before making it') ? ' Your agent is asked to show you any change before making it.' : '';
   return `<h2 id="cleanup-title" tabindex="-1">${esc(gap.title)}</h2>
     <div class="dialog-body"><p>${esc(gap.effect)}${asks}</p><pre class="terminal" tabindex="0" aria-label="Prompt">${esc(gap.prompt)}</pre></div>
-    <p class="dialog-status" role="status"></p>
+    <p class="dialog-status dialog-destination" role="status"></p>
+    <p class="dialog-status dialog-error" role="status"></p>
     <div class="dialog-actions">${button(send ? 'Cancel' : 'Close', 'data-action="ask-close" data-focus="cancel"')}${button('Copy', `data-action="fix-copy" data-focus="copy"${send ? ' hidden' : ''}`, send ? '' : 'primary')}${send ? button('Send to chat', 'data-action="ask-confirm" data-focus="run"', 'primary') : ''}</div>`;
 }
 

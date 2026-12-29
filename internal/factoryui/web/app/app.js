@@ -460,7 +460,7 @@ export function start(client) {
     const prompt = el.closest('.command')?.querySelector('pre')?.textContent;
     if (prompt === undefined || !client.textFix) return;
     const fix = client.textFix(prompt);
-    ask = { gap: { title: 'Send to chat', effect: 'Review the message before sending it.', prompt }, fix, send: true, text: true, from, session: null, note: '', busy: false, checks };
+    ask = { gap: { title: 'Send to chat', effect: 'Review the message before sending it.', prompt: fix.prompt }, fix, send: true, text: true, from, session: null, note: '', busy: false, checks };
     dialogEl.innerHTML = fixDialog(ask);
     dialogEl.showModal();
     dialogEl.querySelector('[data-focus="cancel"]').focus();
@@ -471,11 +471,16 @@ export function start(client) {
     if (!ask?.send) return;
     const now = client.chat(ask.fix);
     ask.session = now.session;
-    const line = ask.note || (now.why ? CHAT_SAYS[now.why] : now.title ? `Goes to the chat “${now.title}”.` : 'Goes to the open chat.');
-    const status = dialogEl.querySelector('.dialog-status');
-    if (status.textContent !== line) status.textContent = line;
+    const line = now.title ? `Open chat: “${now.title}”.`
+      : now.why === 'loading' ? 'Checking which chat is open.'
+        : now.why === 'unnamed' ? 'The open chat has no name.' : 'No confirmed chat is available.';
+    const destination = dialogEl.querySelector('.dialog-destination');
+    if (destination.textContent !== line) destination.textContent = line;
+    const status = dialogEl.querySelector('.dialog-error');
+    const message = now.why && now.why !== 'loading' ? CHAT_SAYS[now.why] : ask.note;
+    if (status.textContent !== message) status.textContent = message;
     const run = dialogEl.querySelector('[data-focus="run"]');
-    dialogEl.querySelector('[data-focus="copy"]').hidden = !ask.failed && !['none', 'unsupported', 'long', 'unconfirmed', 'elsewhere', 'busy'].includes(now.why);
+    dialogEl.querySelector('[data-focus="copy"]').hidden = !ask.failed && !['none', 'unsupported', 'long', 'loading', 'unconfirmed', 'elsewhere', 'busy', 'unnamed', 'empty'].includes(now.why);
     run.toggleAttribute('aria-disabled', false);
     if (now.why || ask.busy) run.setAttribute('aria-disabled', 'true');
     run.querySelector('span').textContent = ask.busy ? 'Sending…' : 'Send to chat';
@@ -483,7 +488,7 @@ export function start(client) {
   client.onChat?.(() => {
     const next = Boolean(client.canSendText?.());
     if (next !== canSendText) { canSendText = next; painted = ''; paintedPanel = ''; render(); renderPanel(); }
-    if (ask?.send) { if (!ask.busy) ask.note = ''; paintChat(); }
+    if (ask?.send) paintChat();
   });
   // A new check result ends what "Sent to chat" said about the one before.
   const stamp = (report) => `${report?.checkedOn}|${report?.history?.at(-1)?.id}`;
@@ -491,10 +496,11 @@ export function start(client) {
   async function sendFix() {
     const asked = ask;
     if (asked.busy || dialogEl.querySelector('[data-focus="run"]').hasAttribute('aria-disabled')) return;
+    const shown = asked.session;
     Object.assign(asked, { busy: true, note: '' });
     const at = stamp(asked.checks.load.report);
     paintChat();
-    const result = await client.sendFix(asked.fix, asked.session);
+    const result = await client.sendFix(asked.fix, shown);
     asked.busy = false;
     if (result.sent) {
       if (!asked.text) asked.checks.sent.set(asked.gap.id, at);
@@ -513,7 +519,7 @@ export function start(client) {
     let said = 'Copied';
     try { await client.copy(asked.gap.prompt); } catch { said = 'Couldn’t copy. Select the text.'; }
     if (ask !== asked) return;
-    const status = dialogEl.querySelector('.dialog-status');
+    const status = dialogEl.querySelector('.dialog-error');
     status.textContent = '';
     if (asked.send) asked.note = said;
     status.textContent = said;

@@ -134,7 +134,7 @@ const reason = (code) => REASONS[code] ?? 'Left alone for a reason this version 
 export function actionsMenu(open) {
   const attrs = `data-action="menu" aria-haspopup="menu" aria-expanded="${open}"`;
   return `<div class="actions">
-    <div class="split">${button('Actions', `${attrs} data-focus="actions"`, 'primary')}${button('', `${attrs} data-focus="actions-more" aria-label="Show actions"`, 'primary split-more', 'down')}</div>
+    <div class="split">${button('Actions', `${attrs} data-focus="actions"`, 'primary')}<button type="button" class="btn primary split-more" ${attrs} data-focus="actions-more" aria-label="Show actions">${icon('down')}</button></div>
     ${open ? `<div class="menu" role="menu" aria-label="Actions">${Object.entries(CLEANUP).map(([id, item]) => `<button type="button" role="menuitem" tabindex="-1" class="menu-item" data-cleanup="${id}" data-focus="menu-${id}"><span>${item.menu}</span></button>`).join('')}</div>` : ''}
   </div>`;
 }

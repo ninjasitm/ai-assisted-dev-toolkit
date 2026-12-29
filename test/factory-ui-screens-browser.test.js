@@ -162,7 +162,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
           onDirectory(fn) { move = fn; },
           onSession(fn) { chat.talk = (next) => { chat.open = next; fn(next); }; fn(chat.open); },
           async listProjects() { return { state: 'ready', projects: [{ id: 'pa', directory: '/a' }] }; },
-          async listSessions() { const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: chat.folder ?? '/a' }, { id: 's9', directory: chat.folder ?? '/a' }] }; },
+          async listSessions() { if (chat.lookupWait) await new Promise(resolve => setTimeout(resolve, chat.lookupWait)); const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: chat.folder ?? '/a' }, { id: 's9', directory: chat.folder ?? '/a' }] }; },
           async prompt(request) {
             chat.sends.push(request);
             await new Promise((resolve) => setTimeout(resolve, chat.wait));
@@ -1350,7 +1350,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await run(`location.hash = '#/evals'`);
     await until(() => has('[data-fix="g"]'), 'the card');
   };
-  const status = () => run(`document.querySelector('#cleanup [role="status"]').textContent`);
+  const status = () => run(`document.querySelector('#cleanup .dialog-error')?.textContent || document.querySelector('#cleanup .dialog-destination')?.textContent || ''`);
   const off = () => run(`document.querySelector('#cleanup [data-focus="run"]').getAttribute('aria-disabled')`);
   // Every text in the dialog against what is painted behind it, and whether the buttons can be pressed.
   const looks = async (width) => {
@@ -1408,7 +1408,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await key('Enter', 13);
       await until(() => has('#cleanup[open]'), 'the fix');
       assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup .dialog-actions .btn:not([hidden])')].map((b) => b.innerText)`), ['Cancel', 'Send to chat']);
-      await until(async () => (await status()) === 'Goes to the chat “Tidy the docs”.', 'the chat name');
+      await until(async () => (await status()) === 'Open chat: “Tidy the docs”.', 'the chat name');
       assert.equal(await focused(), 'cancel');
       assert.ok(!(await has('#cleanup img')));
       for (const width of [480, 1440]) await looks(width);
@@ -1438,7 +1438,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       const sends = () => run('window.chat.sends.length');
       const press = () => click('#cleanup [data-focus="run"]');
       const says = (pattern) => until(async () => pattern.test(await status()), String(pattern));
-      await says(/Goes to the chat/);
+      await says(/Open chat/);
 
       // Known before the click: the button is off and pressing it does nothing.
       for (const [open, pattern] of [['null', /No chat for this project is open yet\./], ['{ id: "s1", title: "Tidy the docs", busy: true }', /The chat is busy\./]]) {
@@ -1448,9 +1448,13 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         await press();
       }
       assert.equal(await sends(), 0);
-      // A chat with no title of its own is not named by its ID.
+      // A chat with no title of its own cannot be chosen by its ID.
       await run(`window.chat.talk({ id: 's9', title: 's9', busy: false })`);
-      await says(/^Goes to the open chat\.$/);
+      await says(/no name/i);
+      assert.equal(await off(), 'true');
+      assert.ok(await has('#cleanup [data-focus="copy"]:not([hidden])'));
+      await run(`window.chat.talk({ id: 's9', title: 'Other chat', busy: false })`);
+      await says(/^Open chat: “Other chat”\.$/);
       assert.equal(await off(), null);
 
       // The list stops being ready between opening and the click: said once, Copy stays.
@@ -1463,10 +1467,12 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await click('#cleanup [data-focus="cancel"]');
       await run(`window.chat.list = 'loading'`);
       await click('[data-focus="fix-g"]');
-      await until(async () => (await status()) === '' && (await off()) === 'true', 'the quiet wait');
+      await until(async () => (await status()) === 'Checking which chat is open.' && (await off()) === 'true', 'the quiet wait');
+      assert.ok(await has('#cleanup [data-focus="copy"]:not([hidden])'));
       await run(`window.chat.list = 'ready'`);
-      await says(/Goes to the open chat/);
+      await says(/Open chat: “Other chat”/);
       assert.equal(await off(), null);
+      assert.equal(await has('#cleanup [data-focus="copy"]:not([hidden])'), false);
       assert.equal(await sends(), 0);
 
       // Said by the host after the click. The dialog stays, with Copy.
@@ -2577,7 +2583,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         await until(async () => (await run(`document.querySelector('#cleanup [data-focus="run"]')?.getAttribute('aria-disabled')`)) === null, 'ready');
         await run(`window.chat.result = 'failed'`);
         await click('#cleanup [data-focus="run"]');
-        await see('#cleanup .dialog-status', /couldn’t send/i);
+        await see('#cleanup .dialog-error', /couldn’t send/i);
         assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), expected);
         assert.ok(await has('#cleanup [data-focus="copy"]:not([hidden])'));
         await run(`window.chat.result = 'sent'; window.chat.wait = 100; const b = document.querySelector('#cleanup [data-focus="run"]'); b.click(); b.click();`);
@@ -2614,6 +2620,81 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.ok(await has('[data-copy="copy-tell-d1"]'), 'a chat in another project is not offered');
     assert.equal(await run('window.chat.sends.length'), 0);
   });
+
+  for (const type of ['recovery', 'evals']) {
+    it(`shows the new destination separately before retrying ${type}`, async () => {
+      const before = checks.setup.gaps[0].prompt;
+      checks.setup.gaps[0].prompt = ' \nFix the setup.\n  ';
+      world.evals = true;
+      Object.assign(world.job, { pending: [], blocked: [{ decisionID: '', kind: 'spec_confirmation', reason: 'not_published', repair: ' \nPublish it.\n ' }] });
+      try {
+        await visit('/panel.html');
+        if (type === 'evals') {
+          await go('evals');
+          await until(() => has('[data-fix="g"]'), 'fix');
+          await click('[data-fix="g"]');
+        } else {
+          await until(() => has('[data-send-text="copy-tell-job-unpublished"]'), 'recovery');
+          await click('[data-send-text="copy-tell-job-unpublished"]');
+        }
+        await until(() => has('#cleanup[open]'), 'confirmation');
+        await see('#cleanup .dialog-destination', /Tidy the docs/);
+        const expected = type === 'evals' ? 'Fix the setup.' : 'Publish it.';
+        assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), expected);
+        await run(`window.destinationChanges = 0; new MutationObserver(() => { if (document.querySelector('#cleanup .dialog-destination')?.textContent.includes('Second chat')) window.destinationChanges++; }).observe(document.querySelector('#cleanup .dialog-destination'), {subtree:true, childList:true, characterData:true}); window.chat.lookupWait = 150`);
+        await click('#cleanup [data-focus="run"]');
+        await run(`window.chat.talk({id:'s9', title:'Second chat', busy:false})`);
+        await see('#cleanup .dialog-error', /destination|chat changed/i);
+        await see('#cleanup .dialog-destination', /Second chat/);
+        assert.equal(await run('window.chat.sends.length'), 0);
+        assert.equal(await run('window.destinationChanges'), 1);
+        assert.equal(await run(`document.querySelector('#cleanup [data-focus="run"]').getAttribute('aria-disabled')`), null);
+        await click('#cleanup [data-focus="run"]');
+        await run(`window.chat.talk({id:'s1', title:'Tidy the docs', busy:false})`);
+        await see('#cleanup .dialog-destination', /Tidy the docs/);
+        await until(async () => (await run(`document.querySelector('#cleanup [data-focus="run"]').getAttribute('aria-disabled')`)) === null, 'the named chat');
+        assert.equal(await run('window.chat.sends.length'), 0);
+        await run('window.chat.lookupWait = 0');
+        await click('#cleanup [data-focus="run"]');
+        await until(async () => !(await has('#cleanup[open]')), 'sent to shown chat');
+        assert.deepEqual(await run('window.chat.sends'), [{ text: expected, send: true }]);
+      } finally { checks.setup.gaps[0].prompt = before; }
+    });
+  }
+
+  it('offers Copy rather than sending to a chat without a name', async () => {
+    await withGap('Fix it.', async () => {
+      await openFixes('/panel.html');
+      await click('[data-fix="g"]');
+      await see('#cleanup .dialog-destination', /Tidy the docs/);
+      await run(`window.chat.talk({id:'s9', title:'s9', busy:false})`);
+      await see('#cleanup .dialog-destination', /name|named/i);
+      assert.equal(await off(), 'true');
+      assert.ok(await has('#cleanup [data-focus="copy"]:not([hidden])'));
+      await click('#cleanup [data-focus="run"]');
+      assert.equal(await run('window.chat.sends.length'), 0);
+    });
+  });
+
+  it('shows an empty trimmed prompt and never sends it', async () => {
+    await withGap(' \n  ', async () => {
+      await openFixes('/panel.html');
+      await click('[data-fix="g"]');
+      await see('#cleanup .dialog-error', /no text to send/i);
+      assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), '');
+      assert.equal(await off(), 'true');
+      await click('#cleanup [data-focus="run"]');
+      assert.equal(await run('window.chat.sends.length'), 0);
+    });
+  });
+
+  it('keeps the Actions arrow centred at its original width', () => device(1440, 900, false, async () => {
+    await open();
+    await go('jobs');
+    const size = await run(`(() => { const el = document.querySelector('.split-more'); return [el.getBoundingClientRect().width, el.querySelectorAll('span').length]; })()`);
+    assert.ok(Math.abs(size[0] - 30) < 1, `${size[0]}px`);
+    assert.equal(size[1], 0);
+  }));
 
   it('shows job stats as readable rows and stage chips at every width and in both themes', async () => {
     Object.assign(world.job, {

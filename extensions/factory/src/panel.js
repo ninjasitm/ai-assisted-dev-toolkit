@@ -138,21 +138,27 @@ export function createPanelTransport(host) {
   };
 
   // What must hold for a fix to be sent, apart from where the open chat lives.
+  const sessionName = () => {
+    const name = typeof session?.title === 'string' ? session.title.trim() : '';
+    return name && name !== session?.id ? name : '';
+  };
   function sendable(fix) {
     if (typeof host.prompt !== 'function' || typeof host.listSessions !== 'function') return 'unsupported';
     // A fix opened before a project switch is done with, also after switching back.
     if (fix.epoch !== epoch) return 'elsewhere';
-    if (!fix.text && (report?.epoch !== epoch || !report.gaps.some((gap) => gap.id === fix.id && gap.prompt === fix.prompt))) return 'changed';
+    if (!fix.text && (report?.epoch !== epoch || !report.gaps.some((gap) => gap.id === fix.id && gap.prompt === fix.source))) return 'changed';
+    if (!fix.prompt) return 'empty';
     if (fix.prompt.length > CHAT_MAX) return 'long';
-    return session ? null : 'none';
+    if (!session) return 'none';
+    if (session.busy) return 'busy';
+    return sessionName() ? null : 'unnamed';
   }
   function chat(fix) {
     const why = sendable(fix);
-    if (why) return { why };
-    if (home?.id !== session.id || home.epoch !== epoch) return { why: 'loading' };
-    if (home.why || home.folder !== directory) return { why: home.why ?? 'none' };
-    const named = session.title && session.title !== session.id ? session.title : '';
-    return { session: session.id, title: named, ...(session.busy ? { why: 'busy' } : {}) };
+    if (!session || fix.epoch !== epoch) return { why };
+    if (home?.id !== session.id || home.epoch !== epoch) return { why: why ?? 'loading' };
+    if (home.why || home.folder !== directory) return { why: why ?? home.why ?? 'none' };
+    return { session: session.id, title: sessionName(), ...(why ? { why } : {}) };
   }
 
   // Remember which project each job version was read in.
@@ -168,7 +174,8 @@ export function createPanelTransport(host) {
     fix(id) {
       const gap = report?.epoch === epoch ? report.gaps.find((g) => g.id === id) : null;
       if (!gap) return null;
-      const fix = Object.freeze({ id, prompt: String(gap.prompt), epoch });
+      const source = String(gap.prompt);
+      const fix = Object.freeze({ id, source, prompt: source.trim(), epoch });
       fixes.add(fix);
       confirm(); // ask again for each fix opened
       return fix;
@@ -176,13 +183,13 @@ export function createPanelTransport(host) {
     canSendText: () => Boolean(session && home?.id === session.id && home.epoch === epoch && home.folder === directory &&
       typeof host.prompt === 'function' && typeof host.listSessions === 'function'),
     textFix(prompt) {
-      const fix = Object.freeze({ prompt, epoch, text: true });
+      const fix = Object.freeze({ prompt: prompt.trim(), epoch, text: true });
       fixes.add(fix);
       confirm();
       return fix;
     },
     chat,
-    // Sends only to the chat that was named on screen, and only once at a time.
+    // Rechecks the shown chat before asking the host to send, once at a time.
     async sendFix(fix, shown) {
       if (!fixes.has(fix)) return { why: 'changed' };
       const before = sendable(fix);
