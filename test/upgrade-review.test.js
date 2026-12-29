@@ -77,7 +77,8 @@ const under = (text, file) => (text.split(`\n${file}:\n`)[1] || '').split(/\n(?!
 const merged = (name) => ({ old: rule(name), new: rule(name, { 7: `Release ${name} line.` }), mine: rule(name, { 0: `My ${name} line.` }) });
 
 
-test('the text catalogue holds old template texts once each, without skills', () => {
+test('the text catalogue holds old template texts once each, without skills', {
+  skip: process.platform === 'win32' && 'the release script runs on Linux and needs python3' }, () => {
   const { earlierSnapshot, encodeText } = require('../scripts/earlier-template-history.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-texts-'));
   const files = { 'repo/AGENTS.md': 'Same text\n', 'monorepo/AGENTS.md': 'Same text\n', 'repo/_gitignore': 'out/\n',
@@ -193,7 +194,8 @@ test('files that cannot be merged safely are left by hand, with the reason', (t)
     'docs/hard.md': merged('h'),
     'docs/old.md': { ...merged('v'), version: '1.2.3' },
     'docs\\win.md': { new: 'x\n' },
-    'C:\\g\\x.md': { new: 'x\n' },
+    // Windows can't hold a template file of this name, so there it can only be listed.
+    'C:\\g\\x.md': process.platform === 'win32' ? {} : { new: 'x\n' },
     '../out.md': { new: 'x\n' },
     [g]: {},
   });
