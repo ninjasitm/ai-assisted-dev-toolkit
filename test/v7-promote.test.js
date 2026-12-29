@@ -44,6 +44,9 @@ function fixture(t, fault = {}) {
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const qualification = { qualified: true, codeSha256: 'a'.repeat(64), reviewSha256: 'b'.repeat(64) };
   write(path.join(dir, 'evals/live/baseline/qualify.js'), `exports.qualification = () => (${JSON.stringify(qualification)});`);
+  write(path.join(dir, 'evals/live/baseline/extract.js'), 'exports.extract = ref => ref;');
+  write(path.join(dir, 'evals/live/baseline/score.js'), 'exports.pair = (cell, v6, v7) => ({ cell, v6, v7 });');
+  write(path.join(dir, 'evals/live/baseline/verdict.js'), 'exports.summarize = () => ({ paid: true, verdict: "PASS", assumptions: [] });');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'evaluated');
   const evaluated = git(dir, 'rev-parse', 'HEAD');
@@ -52,7 +55,7 @@ function fixture(t, fault = {}) {
   const suite = { commit: evaluated, tree, version, evidence: scratch };
   write(report, suiteReport(suite));
   write(scripted, suiteReport({ ...suite, kind: 'scripted' }));
-  write(comparison, JSON.stringify({ ...comparisonReport(evaluated, version, scratch), ...qualification }));
+  write(comparison, JSON.stringify({ ...comparisonReport(evaluated, version, scratch), ...qualification, assumptions: { count: 0, pairs: [] } }));
   sign({ cwd: dir, report, scripted, comparison, commit: evaluated, key, evidence: scratch });
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'eval proof');

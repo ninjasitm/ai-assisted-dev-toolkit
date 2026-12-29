@@ -379,7 +379,7 @@ function suiteRuns(file, mode, version, commit, tree, state) {
 }
 
 function checkComparison(result, version, commit, paid, state) {
-  keys(result, ['schema', 'kind', 'version', 'commit', 'verdict', 'baseline', 'cells', 'qualified', 'codeSha256', 'reviewSha256'], 'Comparison report');
+  keys(result, ['schema', 'kind', 'version', 'commit', 'verdict', 'baseline', 'cells', 'qualified', 'codeSha256', 'reviewSha256', 'assumptions'], 'Comparison report');
   need(result.schema === 1 && result.kind === 'v6-v7-comparison' && result.version === version &&
     result.commit === commit && result.verdict === 'PASS' && Array.isArray(result.cells),
   'Comparison report must be PASS for this version and commit.');
@@ -410,6 +410,17 @@ function checkComparison(result, version, commit, paid, state) {
       'Comparison baseline evidence has the wrong identity.');
     cells.push(item.cell);
   }
+  keys(result.assumptions, ['count', 'pairs'], 'Comparison assumptions');
+  const assumed = new Set();
+  const { count, pairs } = result.assumptions;
+  need(Array.isArray(pairs) && count === pairs.length, 'Comparison assumptions count must match its pairs.');
+  for (const item of pairs) {
+    keys(item, ['cell', 'reason'], 'Comparison assumption');
+    need(cells.includes(item.cell) && !assumed.has(item.cell), 'Comparison assumption names an unknown or duplicate cell.');
+    need(typeof item.reason === 'string' && /^v6 observation incomplete: .+$/.test(item.reason),
+      'Comparison assumption must give a v6 observation reason.');
+    assumed.add(item.cell);
+  }
   return cells;
 }
 
@@ -422,7 +433,19 @@ function checkQualification(root, git, commit, state, report) {
     // Start with an empty module cache so all comparison code comes from this checkout.
     result = JSON.parse(execFileSync(process.execPath, ['-e', `
       const { qualification } = require(process.argv[1]);
-      process.stdout.write(JSON.stringify(qualification(JSON.parse(require('node:fs').readFileSync(0, 'utf8')))));
+      const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+      const result = qualification(input);
+      if (result.qualified === true) {
+        const base = require('node:path').dirname(process.argv[1]);
+        const { extract } = require(base + '/extract.js');
+        const { pair } = require(base + '/score.js');
+        const { summarize } = require(base + '/verdict.js');
+        const observed = ref => extract({ state: input.state, ...ref });
+        const checked = input.pairs.map(({cell, v6, v7}) => pair(cell, observed(v6), observed(v7)));
+        const summary = summarize(checked, input.pairs.map(p => p.cell), { qualified: true });
+        result.comparison = { paid: summary.paid, verdict: summary.verdict, assumptions: summary.assumptions };
+      }
+      process.stdout.write(JSON.stringify(result));
     `, path.join(root, file)], {
       cwd: root, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
       input: JSON.stringify({ root, state, pairs: report.cells, suiteVerified: true }),
@@ -435,6 +458,12 @@ function checkQualification(root, git, commit, state, report) {
   need(result?.qualified === true, `Comparison is not qualified${reasons.length ? `: ${reasons.join('; ')}` : '.'}`);
   need(result.codeSha256 === report.codeSha256 && result.reviewSha256 === report.reviewSha256,
     'Comparison qualification digests differ from the report.');
+  need(result.comparison?.paid === true && result.comparison.verdict === 'PASS',
+    'Recomputed paid comparison does not pass.');
+  const entries = items => JSON.stringify(items.map(({cell, reason}) => JSON.stringify([cell, reason])).sort());
+  need(Array.isArray(result.comparison.assumptions) &&
+    entries(result.comparison.assumptions) === entries(report.assumptions.pairs),
+    'Comparison assumptions differ from the recomputed pair results.');
 }
 
 function evalEnvironment(cwd, env = process.env) {
@@ -470,7 +499,7 @@ function withEvalTmp(run) {
 }
 
 // Run by the maintainer after the evals, never by CI: turns the runner's two suite reports into the proof.
-function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, evidence }) {
+function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, evidence, log = () => {} }) {
   const git = gitIn(cwd);
   need(hex(commit, 40), '--commit must be the 40-character commit that was evaluated');
   const version = versionAt(git, commit);
@@ -540,6 +569,7 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
   const file = path.join(cwd, proofPath(version));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(proof, null, 2)}\n`);
+  log(`Assumed comparison pairs: ${comparisonReport.assumptions.count}`);
   return file;
 }
 
@@ -637,7 +667,7 @@ if (require.main === module) {
       const options = Object.fromEntries(names.map(n => [n, { type: 'string' }]));
       const { values } = parseArgs({ args, options: { ...options, evidence: { type: 'string', multiple: true } } });
       for (const n of names) need(values[n], `Missing --${n}`);
-      console.log(sign(values));
+      console.log(sign({ ...values, log: console.log }));
     } else if (command === 'verify') {
       const names = ['repo', 'head', 'run', 'jobs', 'tests', 'published', 'artifact', 'pulls', 'candidate-pulls'];
       const { values } = parseArgs({ args, options: Object.fromEntries(names.map(n => [n, { type: 'string' }])) });

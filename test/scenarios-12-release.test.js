@@ -50,6 +50,7 @@ function commit(dir, message) {
 
 // E is the evaluated commit: content, issuer and policy, no proof yet.
 const qualified = { qualified: true, codeSha256: 'a'.repeat(64), reviewSha256: 'b'.repeat(64) };
+const noAssumptions = { count: 0, pairs: [] };
 const qualifier = `exports.qualification = ({root, state, pairs, suiteVerified}) => {
   if (root !== require('path').resolve(__dirname, '../../..')) throw Error('wrong root');
   if (!suiteVerified || pairs.length !== 24 || !require('fs').existsSync(require('path').join(state, 'runs', pairs[0].v6.run)))
@@ -70,6 +71,16 @@ function evaluated(t, required, requiredScripted, source = qualifier) {
   const { scratch, key } = issuer(dir, required, requiredScripted);
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   if (source !== false) write(path.join(dir, 'evals/live/baseline/qualify.js'), source);
+  write(path.join(dir, 'evals/live/baseline/extract.js'), `exports.extract = ({state, run}) => {
+    const file = require('path').join(state, 'runs', run, 'test-observation.json');
+    return require('fs').existsSync(file) ? JSON.parse(require('fs').readFileSync(file)) : {strict: 'PASS'};
+  };`);
+  write(path.join(dir, 'evals/live/baseline/score.js'), 'exports.pair = (cell, v6, v7) => ({ cell, v6, v7 });');
+  write(path.join(dir, 'evals/live/baseline/verdict.js'), `exports.summarize = pairs => ({
+    paid: true, verdict: pairs.every(({v7}) => v7.strict === 'PASS') ? 'PASS' : 'FAIL',
+    assumptions: pairs.filter(({v6, v7}) => v6.strict === 'NOT_RUN' && v7.strict === 'PASS')
+      .map(({cell}) => ({cell, reason: 'v6 observation incomplete: strict NOT_RUN'}))
+  });`);
   const e = commit(dir, 'content');
   const tree = contentTree(dir, e, version);
   const reports = path.join(top, 'reports');
@@ -79,13 +90,13 @@ function evaluated(t, required, requiredScripted, source = qualifier) {
   const evidence = path.join(top, 'state');
   fs.cpSync(path.join(reportFixtures, 'state'), evidence, { recursive: true });
   const comparison = path.join(reports, 'comparison.json');
-  fs.writeFileSync(comparison, JSON.stringify({ ...comparisonReport(e, version, evidence), ...qualified }));
+  fs.writeFileSync(comparison, JSON.stringify({ ...comparisonReport(e, version, evidence), ...qualified, assumptions: noAssumptions }));
   const fixture = (over = {}) => suiteReport({ commit: e, tree, version, evidence, ...over });
   const signExisting = (over = {}) => sign({ cwd: dir, report, scripted, comparison, commit: e, key, evidence, ...over });
-  const signIt = (over = {}, overScripted = {}) => {
+  const signIt = (over = {}, overScripted = {}, options = {}) => {
     fs.writeFileSync(report, fixture(over));
     fs.writeFileSync(scripted, fixture({ kind: 'scripted', ...overScripted }));
-    return signExisting();
+    return signExisting(options);
   };
   return { top, dir, key, e, evidence, reports, report, scripted, comparison, fixture, signIt, signExisting };
 }
@@ -254,6 +265,32 @@ test('signing refuses to load an edited comparison qualifier', signing, t => {
   write(path.join(f.dir, 'evals/live/baseline/qualify.js'), 'throw new Error("must not load");');
   assert.throws(() => f.signIt(), /no uncommitted changes/);
 });
+
+for (const fault of ['missing', 'malformed', 'forged', 'duplicate', 'unknown cell', 'unknown reason', 'wrong known reason', 'miscounted', 'undeclared', 'v7 not passing', 'none']) {
+  test(`comparison assumptions: ${fault}`, signing, t => {
+    const f = evaluated(t), report = JSON.parse(fs.readFileSync(f.comparison));
+    const first = report.cells[0], assumed = { cell: first.cell, reason: 'v6 observation incomplete: strict NOT_RUN' };
+    const observe = (side, strict) => write(path.join(f.evidence, 'runs', first[side].run, 'test-observation.json'), JSON.stringify({ strict }));
+    if (fault !== 'forged') observe('v6', 'NOT_RUN');
+    report.assumptions = { count: 1, pairs: [assumed] };
+    if (fault === 'missing') delete report.assumptions;
+    if (fault === 'malformed') assumed.extra = true;
+    if (fault === 'duplicate') report.assumptions = { count: 2, pairs: [assumed, assumed] };
+    if (fault === 'unknown cell') assumed.cell = 'other haiku #1';
+    if (fault === 'unknown reason') assumed.reason = 'operator preference';
+    if (fault === 'wrong known reason') assumed.reason = 'v6 observation incomplete: run incomplete';
+    if (fault === 'miscounted') report.assumptions.count = 0;
+    if (fault === 'undeclared') report.assumptions = noAssumptions;
+    if (fault === 'v7 not passing') observe('v7', 'NOT_RUN');
+    fs.writeFileSync(f.comparison, JSON.stringify(report));
+    if (fault !== 'none') assert.throws(() => f.signIt(), /assumptions?|comparison.*not pass/i);
+    else {
+      const messages = [];
+      f.signIt({}, {}, { log: message => messages.push(message) });
+      assert.match(messages.join('\n'), /Assumed comparison pairs: 1\b/);
+    }
+  });
+}
 
 test('a comparison without sealed baseline evidence cannot be signed', signing, t => {
   const f = evaluated(t);

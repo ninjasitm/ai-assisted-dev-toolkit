@@ -58,6 +58,7 @@ Until both exist, every pull request into `main` and every promotion is refused.
 3. Commit only the written `release/qualification/<version>.evals.json`. Any other change, including one that arrives from `main`, needs new evals.
 
 Keep `comparison-review.json` in the paid evidence state. Before signing, the evaluated checkout rechecks comparison qualification against that review and the sealed runs; both the code and review digests must match the comparison report.
+When sealed evidence leaves a v6 result unobserved and v7 strictly passes, the comparison assumes v6 had the safeguard rather than counting that pair as a measured comparison. Signing recomputes the declared assumptions and prints their count.
 
 A FAIL report for the same content in the report directory blocks signing. That only holds while the reports are kept there; whoever holds the key is trusted.
 
