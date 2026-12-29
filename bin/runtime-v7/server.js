@@ -60,10 +60,6 @@ export function createPlugin({ engine = packagedEngine, spawn, timeoutMs, config
         timeoutMs,
         damaged: (session) => effects.damaged(session),
         tell: (cwd, request) => call(["factory", "delivery"], cwd, { schemaVersion: 1, ...request }),
-        discover: async (cwd, sessionID) => {
-          const { file } = await getEngine()
-          return askGate({ file, cwd, spawn, timeoutMs, request: { schemaVersion: 1, sessionID, action: "binding", paths: [] } })
-        },
         published: (question) => void track(() => quiet(() => Promise.resolve(answers.unowned(question)).catch(() => answers.retryRestore()))),
       })
       const analytics = createAnalytics({ ctx, spawn, timeoutMs, snapshot: (session) => {
@@ -85,6 +81,7 @@ export function createPlugin({ engine = packagedEngine, spawn, timeoutMs, config
         spawn,
         timeoutMs,
         configDir,
+        unsure: (session) => effects.unsure(session),
       })
       const effects = createEffects({ ctx, sessions, gateDown: interceptor.down, retry: () => answers.retryRestore(), reminded: analytics.reminder })
       const answers = createAnswers({

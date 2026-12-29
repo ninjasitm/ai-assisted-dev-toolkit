@@ -4,7 +4,7 @@
 
 import { existsSync } from "node:fs"
 import path from "node:path"
-import { damageMessage, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, within, worktreeRoot } from "./opencode-adapter.mjs"
+import { damageMessage, failedTransition, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, within, worktreeRoot } from "./opencode-adapter.mjs"
 
 const MAX_POINTER = 200
 const MAX_KEYS = 2048
@@ -117,7 +117,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (!(await sessions.registerQuestion(question))) retry()
       return
     }
-    const said = await sessions.bind(session, binding, mainOf(repo), question, began?.repair)
+    const said = await sessions.bind(session, binding, mainOf(repo), question, began?.repair, began?.marker)
     if (said === "damaged") {
       point(session, "damaged", damageMessage(session))
       return
@@ -214,6 +214,9 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (session) point(session, "damaged", damageMessage(session))
       else unknownDamage = true
     },
+    unsure(session) {
+      point(session, "unsure", "this chat's Factory job could not be looked up, so it was treated as having none.")
+    },
     waiting(session, waiting) {
       if (waiting) point(session, "switch-wait", `Automatic continuation paused. ${SWITCH_WAIT}`)
       else {
@@ -238,6 +241,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (event.status !== "completed") return
       const done = receipt(event)
       if (done) await record(event, done)
+      else if (failedTransition(event)) sessions.abandoned(event)
       else if (known !== undefined) observe(event, known)
       else void ready.then((found) => observe(event, found)).catch(() => {})
       if (unknownDamage && !event.codemode && event.result) {

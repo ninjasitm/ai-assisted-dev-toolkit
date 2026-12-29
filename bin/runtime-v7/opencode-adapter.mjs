@@ -5,8 +5,8 @@
 // are not covered.
 
 import { spawn as nodeSpawn } from "node:child_process"
-import { createHash } from "node:crypto"
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
+import { createHash, randomBytes } from "node:crypto"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, userInfo } from "node:os"
 import path from "node:path"
 
@@ -125,20 +125,71 @@ export function hasRunConsent(cwd) {
 }
 
 // Where the engine records which job a session works on (delivery.go, boundDir).
-const recordOf = (repo, configDir, sessionID) =>
-  path.join(`${storeOf(repo, configDir)}.delivery`, "bound", createHash("sha256").update(sessionID).digest("hex").slice(0, 32))
+const short = (text) => createHash("sha256").update(text).digest("hex").slice(0, 32)
+const recordOf = (repo, configDir, sessionID) => path.join(`${storeOf(repo, configDir)}.delivery`, "bound", short(sessionID))
 
-// Whether this repository has any Factory job: the engine's private store for it,
-// or a job mirror in its main checkout. Only names are looked at.
-export function hasJobs(repo, configDir) {
-  if (!repo) return false
-  // Job directories only: a file manager's droppings are not jobs.
-  const found = (dir, has) => {
-    try { return readdirSync(dir, { withFileTypes: true }).some((entry) => entry.isDirectory() && /^[a-z0-9]/.test(entry.name) && has(entry.name)) } catch (error) { return error.code !== "ENOENT" && error.code !== "ENOTDIR" }
+// ---- evidence ---------------------------------------------------------------
+
+// A transition leaves a marker on disk before it runs. It goes once the engine
+// has answered for the switch or the transition visibly failed, so one that is
+// left says that the session may have a job nobody reported.
+const pendingDir = (repo, configDir, sessionID) =>
+  path.join(configDir, "nitm", "pending", path.basename(storeOf(repo, configDir)), short(sessionID))
+export const markerOf = (sessionID, callID) => short(`${sessionID}\n${callID}`)
+const isMarker = (name) => typeof name === "string" && /^[0-9a-f]{32}$/.test(name)
+
+export function writeMarker(repo, configDir, sessionID, name, value) {
+  const dir = pendingDir(repo, configDir, sessionID)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const temporary = path.join(dir, `.${randomBytes(8).toString("hex")}`)
+  try {
+    writeFileSync(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 })
+    renameSync(temporary, path.join(dir, name))
+  } finally { rmSync(temporary, { force: true }) }
+}
+
+// The session's markers as { name, value }; a damaged one has the value {}.
+export function readMarkers(repo, configDir, sessionID) {
+  const dir = pendingDir(repo, configDir, sessionID)
+  let names
+  try { names = readdirSync(dir) } catch (error) { if (missing(error)) return []; throw error }
+  return names.filter(isMarker).map((name) => {
+    try {
+      const value = JSON.parse(readFileSync(path.join(dir, name), "utf8"))
+      return { name, value: value && typeof value === "object" ? value : {} }
+    } catch { return { name, value: {} } }
+  })
+}
+
+export const removeMarker = (repo, configDir, sessionID, name) => {
+  if (isMarker(name)) rmSync(path.join(pendingDir(repo, configDir, sessionID), name), { force: true })
+}
+
+// The engine answered for a switch that began at `last`. When the session is on
+// that job, every transition begun no later is settled too: its own report could
+// only be an older one now.
+export function settleMarkers(repo, configDir, sessionID, { name, last, bound }) {
+  removeMarker(repo, configDir, sessionID, name)
+  if (!bound) return
+  for (const marker of readMarkers(repo, configDir, sessionID)) {
+    if (!(marker.value.number > last)) removeMarker(repo, configDir, sessionID, marker.name)
   }
-  if (found(path.join(storeOf(repo, configDir), "jobs"), () => true)) return true
-  const mirrors = path.join(mainOf(repo), "factory", "jobs")
-  return found(mirrors, (job) => existsSync(path.join(mirrors, job, "job.json")))
+}
+
+// Whether the disk says this session may have a job in this repository. Throws
+// when that cannot be read.
+export function onDisk(repo, configDir, sessionID) {
+  try { lstatSync(recordOf(repo, configDir, sessionID)); return true } catch (error) { if (!missing(error)) throw error }
+  return readMarkers(repo, configDir, sessionID).length > 0
+}
+
+// The same for a checkout whose repository cannot be told: any repository counts.
+export function onDiskAnywhere(configDir, sessionID) {
+  const names = (dir) => { try { return readdirSync(dir) } catch (error) { if (missing(error)) return []; throw error } }
+  const has = (file) => { try { lstatSync(file); return true } catch (error) { if (missing(error)) return false; throw error } }
+  const factory = path.join(configDir, "nitm", "factory"), pending = path.join(configDir, "nitm", "pending")
+  return names(factory).some((name) => name.endsWith(".delivery") && has(path.join(factory, name, "bound", short(sessionID)))) ||
+    names(pending).some((name) => names(path.join(pending, name, short(sessionID))).some(isMarker))
 }
 
 // Every file a patch names, including both ends of a move. Headers are trimmed
@@ -524,15 +575,14 @@ export const questionOf = (value, key = `own/${value?.decisionID}`) =>
   absolute(value.cwd) && isId(value.publisher) && isId(value.job) && isId(value.incarnation) &&
   decisionID(value.decisionID) && key === `own/${value.decisionID}` && (value.last === undefined || isNumber(value.last)) ? value : undefined
 const switchOf = (value, session) =>
-  hasFields(value, ["cwd", "job", "incarnation", "last", "notice", "question", "repair"]) &&
+  hasFields(value, ["cwd", "job", "incarnation", "last", "notice", "question", "repair", "marker"]) &&
+  (value.marker === undefined || isMarker(value.marker)) &&
   absolute(value.cwd) && receiptOf(value).job && (value.question === undefined ||
     (questionOf(value.question) && value.question.publisher === session && value.question.job === value.job && value.question.incarnation === value.incarnation)) &&
   (value.notice === undefined || (hasFields(value.notice, ["stage", "next"]) && Object.values(value.notice).every((id) => id === undefined || isId(id)))) &&
   (value.repair === undefined || (Array.isArray(value.repair) && value.repair.length &&
     value.repair.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id))))
 const BLOCKED = "binding-blocked/"
-const UNKNOWN = "binding-unknown"
-const CHECK = "binding-check/"
 const WARNING = "binding-warning/"
 const warningKey = (session) => `${WARNING}${session ?? "_"}`
 const MAX_DAMAGED = 64
@@ -551,11 +601,12 @@ export function transitionRepo(input, base) {
 // finished transition to the engine, the only thing that changes its record. A child inherits its parent's binding; a fork has no parentID in
 // OpenCode, so it stays unbound. A hint is null when there is none and undefined
 // when that could not be read. Every host call is bounded.
-export function createSessions(ctx, { configDir = userConfigDir(), tell = async () => undefined, discover = async () => undefined, published = () => {}, damaged = () => {}, timeoutMs = GATE_MS } = {}) {
+export function createSessions(ctx, { configDir = userConfigDir(), tell = async () => undefined, published = () => {}, damaged = () => {}, timeoutMs = GATE_MS } = {}) {
   const infos = new Map()
+  const parents = new Map() // session -> its parent or null; that never changes
   const hints = new Map()
   const misses = new Map()
-  const records = new Set() // engine records seen: one that vanishes is still asked about
+  const records = new Set() // engine records and bindings seen: one that vanishes is still asked about
   const numbers = new Map() // running transition -> the session's number before it
   const switches = new Map() // storage key -> a switch the engine has not answered for
   const unsavedQuestions = new Map() // deploy-log asks without a binding journal
@@ -582,6 +633,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
         const found = reply?.data ?? reply
         if (!found?.location?.directory) return undefined
         bounded(infos, sessionID, found)
+        bounded(parents, sessionID, typeof found.parentID === "string" ? found.parentID : null)
         return found
       } catch {}
     })
@@ -631,7 +683,8 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     const fresh = (await read(archive)) == null
     // Keep the stop separate from the bounded diagnostic copies. Never evict
     // an active stop just because another damaged record was found.
-    if (!(await save(session ? `${BLOCKED}${session}/${id}` : `${UNKNOWN}/${id}`, true))) throw new Error("could not mark damaged intent")
+    // One that names no session stops nobody: the disk says who has a job.
+    if (session && !(await save(`${BLOCKED}${session}/${id}`, true))) throw new Error("could not mark damaged intent")
     if (fresh) {
       if (!(await save(warningKey(session), true))) throw new Error("could not queue damage warning")
       const saved = []
@@ -642,56 +695,6 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     }
     await remove(key)
     switches.delete(key)
-  }
-  // Resolve an anonymous incident to the sessions it could have affected.
-  // A restart before the inventory is complete leaves the incident to retry.
-  async function inventory() {
-    const incidents = []
-    for await (const key of keys(UNKNOWN)) incidents.push(key)
-    if (!incidents.length) return
-    const ids = new Set()
-    const cursors = new Set()
-    let cursor
-    do {
-      const page = await within(LOOKUP_MS, ctx.session.list({ limit: 100, project: ctx.location?.project?.id, cursor }))
-      for (const { id } of page.data) {
-        if (!isId(id)) throw new Error("invalid session inventory")
-        ids.add(id)
-      }
-      cursor = page.cursor?.next
-      if (cursor && (typeof cursor !== "string" || cursors.has(cursor))) throw new Error("invalid session cursor")
-      cursors.add(cursor)
-    } while (cursor)
-    for (const key of incidents) {
-      const incident = key.slice(UNKNOWN.length + 1) || "legacy"
-      for (const session of ids) {
-        if (!(await save(`${CHECK}${session}/${incident}`, true))) throw new Error("could not queue binding check")
-      }
-      await remove(key)
-    }
-  }
-  function verify(session) {
-    return share(`verify/${session}`, async () => {
-      const pending = []
-      for await (const key of keys(`${CHECK}${session}/`)) pending.push(key)
-      if (!pending.length) return
-      const repo = repoOf(ctx.location?.directory, true)
-      const reply = repo && await discover(repo.root, session)
-      if (reply?.decision !== "allow" && reply?.decision !== "unbound") return false
-      const file = recordOf(repo, configDir, session)
-      if (reply.decision === "allow") records.add(file)
-      try {
-        if (reply.decision === "unbound" && !existsSync(file)) {
-          // A stale hint must not make a confirmed-absent session look bound
-          // again. A fresh binding writes the engine record before its hint.
-          await remove(`binding/${session}`)
-          hints.delete(session)
-          records.delete(file)
-        }
-        for (const key of pending) await remove(key)
-      } catch {} // The engine answered; failed cleanup only repeats the check.
-      return { decision: reply.decision, common: repo.common }
-    })
   }
   // Question keys from older windows do not identify their publishers. Also
   // look for switch keys that no per-session scan would ever see.
@@ -708,8 +711,10 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
         const value = await readEntry(key)
         if (value !== undefined && !questionOf(value, key)) bad.push([key, value, isId(value?.publisher) ? value.publisher : undefined])
       }
-      for (const args of bad) await quarantine(...args)
-      await inventory()
+      for (const [key, value, session] of bad) {
+        if (session) await quarantine(key, value, session)
+        else await quarantine(key, value).catch(() => {})
+      }
       try {
         for await (const key of keys(WARNING)) {
           const session = key.slice(WARNING.length)
@@ -794,6 +799,11 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       }
       await remove(key)
       switches.delete(key)
+      const repo = repoOf(intent.cwd)
+      if (repo) {
+        if (change.said === "ok") records.add(recordOf(repo, configDir, sessionID))
+        try { settleMarkers(repo, configDir, sessionID, { name: intent.marker, last: receipt.last, bound: change.said === "ok" }) } catch {} // it only asks again
+      }
       if (recovery && change.said !== "ok") return { blocked }
       if (recovery) {
         const remaining = []
@@ -820,28 +830,35 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     hint,
     cached: (sessionID) => infos.get(sessionID),
     pending: () => [...new Set([...switches.keys()].map((key) => key.split("/")[1]))],
-    // What to send the engine about a session that could be bound in this
-    // repository, null for an ordinary one, undefined when it cannot be told.
-    async couldBeBound(sessionID, repo) {
-      if (!repo) return null
-      const file = recordOf(repo, configDir, sessionID)
+    // Whether the session itself may have a job in this repository, or in any when
+    // that cannot be told; undefined when the disk could not be read. A failure
+    // is never evidence.
+    evidence(sessionID, repo) {
+      const held = [...switches].some(([key, { intent }]) => journalSession(key) === sessionID && (!repo || repoOf(intent.cwd)?.common === repo.common))
+      if (held || (repo ? records.has(recordOf(repo, configDir, sessionID)) : [...records].some((file) => path.basename(file) === short(sessionID)))) return true
       try {
-        lstatSync(file)
-        records.add(file)
-      } catch (error) {
-        if (error.code !== "ENOENT" && error.code !== "ENOTDIR") records.add(file)
-      }
-      if (!records.has(file) && !hasJobs(repo, configDir)) return null
+        const found = repo ? onDisk(repo, configDir, sessionID) : onDiskAnywhere(configDir, sessionID)
+        if (found && repo) try { lstatSync(recordOf(repo, configDir, sessionID)); records.add(recordOf(repo, configDir, sessionID)) } catch {}
+        return found
+      } catch { return undefined }
+    },
+    // The parent, null for a root, undefined when OpenCode did not say.
+    async parentOf(sessionID) {
+      if (!parents.has(sessionID)) await info(sessionID)
+      return parents.get(sessionID)
+    },
+    // A finished launch names its child, so nothing has to be looked up later.
+    adopted(sessionID, parentID) { if (!parents.has(sessionID)) bounded(parents, sessionID, parentID) },
+    // What to send the engine about a session that may have a job here, null for
+    // an ordinary one, false when a switch could not be reported.
+    async couldBeBound(sessionID, repo) {
+      if (!repo || !this.evidence(sessionID, repo)) return null
       const state = await prepare(sessionID)
       if (state?.blocked) return { damaged: true }
       if (!state) return false
-      try {
-        const result = await verify(sessionID)
-        if (result === false) return false
-        if (result?.common === repo.common) return result.decision === "allow" ? {} : null
-      } catch { return false }
+      // Without a hint the engine's record says it all.
       const found = await hint(sessionID)
-      return found ? receiptOf(found) : records.has(file) ? {} : found
+      return found ? receiptOf(found) : {}
     },
     // For reminders: the hint of the session or of the nearest parent with one.
     async resolve(sessionID) {
@@ -866,13 +883,18 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       }
       return null
     },
-    began: ({ sessionID, id }, number, repo, repair) => bounded(numbers, `${sessionID}\n${id}`, { number, repo, repair }),
+    began: ({ sessionID, id }, number, repo, repair, marker) => bounded(numbers, `${sessionID}\n${id}`, { number, repo, repair, marker }),
     // The number a finished transition began with, once.
     beganWith({ sessionID, id }) {
       const key = `${sessionID}\n${id}`
       const started = numbers.get(key)
       numbers.delete(key)
       return started
+    },
+    // A transition that visibly changed nothing leaves nothing to report.
+    abandoned(event) {
+      const { repo, marker } = this.beganWith(event) ?? {}
+      if (repo) try { removeMarker(repo, configDir, event.sessionID, marker) } catch {}
     },
     settle,
     // A finished transition: in memory at once, then saved and told to the engine.
@@ -885,9 +907,9 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     },
     // "ok" when the session is on that job, "refused" when it is not, undefined
     // when the engine did not say.
-    async bind(sessionID, receipt, cwd, question, repair) {
+    async bind(sessionID, receipt, cwd, question, repair, marker) {
       const { stage, next } = receipt
-      const intent = { cwd, ...receiptOf(receipt), notice: { stage, next }, ...(question ? { question } : {}), ...(repair ? { repair } : {}) }
+      const intent = { cwd, ...receiptOf(receipt), notice: { stage, next }, ...(question ? { question } : {}), ...(repair ? { repair } : {}), ...(marker ? { marker } : {}) }
       const key = `bind/${sessionID}/${receipt.last}-${receipt.job}-${receipt.incarnation}${question ? `/${question.decisionID}` : ""}`
       const change = { intent, saving: save(key, intent) }
       switches.set(key, change)
@@ -900,7 +922,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       if (known?.incarnation === incarnation) known.released = true
     },
     forget(sessionID) { infos.delete(sessionID) },
-    clear() { for (const state of [infos, hints, misses, records, numbers, switches, unsavedQuestions]) state.clear() },
+    clear() { for (const state of [infos, parents, hints, misses, records, numbers, switches, unsavedQuestions]) state.clear() },
   }
 }
 
@@ -913,17 +935,33 @@ const silent = (words) => {
 
 const parsed = (line) => { try { return JSON.parse(line) } catch {} }
 
-// The job named by a completed `nitm factory transition` receipt. The transition
-// has to be the only command that can print, and its receipt the only one in the
-// output, so that other text cannot pose as it.
-export function receipt(event) {
+// The output of a completed command whose `nitm factory` step is the only one that
+// can print, so that other text cannot pose as its reply.
+function transitionOutput(event, verbs) {
   const output = event?.result?.output
   const command = event?.input?.command
-  if (event?.tool !== "shell" || event.status !== "completed" || output?.exitCode !== 0 || typeof output.output !== "string" || typeof command !== "string") return null
+  if (event?.tool !== "shell" || event.status !== "completed" || typeof output?.output !== "string" || typeof command !== "string") return null
   const segments = shellSegments(command)
   const last = segments.pop()
   const args = last && !last.piped && !last.captured ? factoryArgs(unwrap(last)) : null
-  if (!["transition", "deploy-log"].includes(args?.[0]) || args.some((word) => word === "--help" || word === "-h") || !segments.every(silent)) return null
+  if (!verbs.includes(args?.[0]) || args.some((word) => word === "--help" || word === "-h") || !segments.every(silent)) return null
+  return { args, output }
+}
+
+// Whether a lone transition ended without changing anything: the engine said so,
+// or the shell could not start it. A killed or silent one may have worked.
+export function failedTransition(event) {
+  const { output } = transitionOutput(event, ["transition"]) ?? {}
+  if (!Number.isInteger(output?.exitCode) || output.exitCode === 0) return false
+  if (output.exitCode === 126 || output.exitCode === 127) return true
+  const outcomes = output.output.split("\n").map(parsed).filter((reply) => reply?.schemaVersion === 1).map((reply) => reply.outcome)
+  return outcomes.length > 0 && outcomes.every((outcome) => outcome === "refused" || outcome === "failure")
+}
+
+// The job named by a completed transition receipt, the only one in the output.
+export function receipt(event) {
+  const { args, output } = transitionOutput(event, ["transition", "deploy-log"]) ?? {}
+  if (output?.exitCode !== 0) return null
   const replies = output.output.split("\n").map(parsed)
     .filter((reply) => reply?.schemaVersion === 1 && reply.job?.id !== undefined && reply.job?.incarnation !== undefined)
   const [reply] = replies
@@ -1011,18 +1049,19 @@ const refusal = (next) => new Error(`nitm: ${next}`)
 const UNREAD = "Whether this session has a job could not be checked, so this step was not run. Try it again; if it keeps failing, restart OpenCode or ask the user to do it in their terminal."
 export const damageMessage = (session) => session ?
   `Damaged Factory intent for ${session}. Run /nitm:factory start <job> again.` :
-  "A damaged Factory intent did not name a session. It was set aside; the engine will check each session's job."
+  "A damaged Factory intent did not name a session. It was set aside and stops nothing."
 export const SWITCH_WAIT = "The Factory binding could not be checked: storage could not be read or a job switch could not be reported. Try it again when storage and the engine are available."
 
 // The execute.before check. Throwing refuses the call. Only a call that could
-// need the gate looks anything up, and `engine` is only reached for a session that
-// could be bound, in a repository with jobs. The engine decides which job that is
-// and answers in the same step. When it cannot be told whether the session could be
-// bound, repositories with jobs refuse.
-export function createInterceptor({ sessions, directory, engine, spawn, timeoutMs, configDir = userConfigDir() }) {
+// need the gate looks anything up, and `engine` is only reached for a session with
+// evidence of a job in that repository, its own or a parent's. The engine decides
+// which job that is and answers in the same step; when it cannot, the call is
+// refused. Without evidence the call runs, and `unsure` hears of a failed lookup.
+export function createInterceptor({ sessions, directory, engine, spawn, timeoutMs, configDir = userConfigDir(), unsure = () => {} }) {
   const down = new Set()
   const launches = new Map() // allowed deploy-agent launch, until its child is known
   const deployers = new Map() // child session -> the deploy agent it runs
+  const running = new Map() // subagent call -> its session, until its child is known
   // True to let the call through, false when the engine has the session unbound.
   async function gate(sessionID, receipt, { cwd, extra }, callID) {
     let reply
@@ -1042,25 +1081,45 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
     throw refusal(reply.next || (reply.decision === "refuse" ? "This step is not allowed yet. Resume the job to see the next one."
       : `The job gate could not be checked. Make sure the nitm engine is installed, or ask the user to run \`nitm factory unbind ${receipt.job ?? "<job>"}\` in their terminal.`))
   }
+  // The session and its known parents, and whether that is all of them.
+  async function line(sessionID) {
+    const ids = []
+    for (let id = sessionID; typeof id === "string" && ids.length < 8;) {
+      ids.push(id)
+      id = await sessions.parentOf(id)
+      if (id === undefined) return { ids, complete: false }
+    }
+    return { ids, complete: true }
+  }
+  // An unknown session could be the child a job session is running right now.
+  async function orphaned(repo) {
+    for (const parent of new Set(running.values())) {
+      if ((await line(parent)).ids.some((id) => sessions.evidence(id, repo))) return true
+    }
+    return false
+  }
+  async function mayHaveJob(sessionID, repo) {
+    const { ids, complete } = await line(sessionID)
+    const found = ids.map((id) => sessions.evidence(id, repo))
+    if (found.includes(true) || (!complete && await orphaned(repo))) return true
+    if (!complete || found.includes(undefined)) unsure(sessionID)
+    return false
+  }
   // Asks about the session, then about each parent, until one is bound.
   async function check(sessionID, call, callID) {
     let id = sessionID
-    for (let depth = 0; depth < 8; depth++) {
-      if (typeof id !== "string") return
-      let receipt = await sessions.couldBeBound(id, call.repo)
-      if (receipt === undefined) receipt = await sessions.couldBeBound(id, call.repo) // one retry
-      if (receipt === undefined) break
+    for (let depth = 0; depth < 8 && typeof id === "string"; depth++) {
+      const receipt = await sessions.couldBeBound(id, call.repo)
       if (receipt === false) throw refusal(SWITCH_WAIT)
       if (receipt?.damaged) throw refusal(damageMessage(id))
-      if (receipt) {
-        if (!call.extra) throw refusal(UNREAD)
-        if (await gate(id, receipt, call, callID)) return
+      if (receipt && await gate(id, receipt, call, callID)) return
+      if (!receipt && sessions.evidence(id, call.repo) === undefined) unsure(sessionID)
+      id = await sessions.parentOf(id)
+      if (id === undefined) {
+        if (await orphaned(call.repo)) throw refusal(UNREAD)
+        unsure(sessionID)
       }
-      const found = await sessions.info(id)
-      if (!found) break
-      id = found.parentID
     }
-    if (hasJobs(call.repo, configDir)) throw refusal(UNREAD)
   }
   // A transition may put the session on another job. Its number is read first, so
   // that the switch cannot be mistaken for one from before somebody else's.
@@ -1081,12 +1140,16 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
     if (reply?.outcome !== "ok" || !isNumber(reply.number)) {
       throw refusal("The job of this session could not be checked, so the transition was not run. Try it again; if it keeps failing, continue in a new session with `/nitm:factory start <job>`.")
     }
-    sessions.began(event, reply.number, repo, prepared.blocked)
+    const marker = markerOf(event.sessionID, event.id)
+    try { writeMarker(repo, configDir, event.sessionID, marker, { number: reply.number }) } catch {
+      throw refusal("The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory writable and try it again.")
+    }
+    sessions.began(event, reply.number, repo, prepared.blocked, marker)
   }
   async function baseOf(sessionID) {
     const found = await sessions.info(sessionID)
     if (found) return found.location.directory
-    if (hasJobs(repoOf(directory, true), configDir)) throw new Unreadable("The session directory")
+    if (await mayHaveJob(sessionID, repoOf(directory, true))) throw new Unreadable("The session directory")
     return directory
   }
 
@@ -1171,11 +1234,16 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
       const key = `${event.sessionID}\n${event.id}`
       const agent = launches.get(key)
       launches.delete(key)
+      running.delete(key)
       const child = event.status === "completed" ? event.result?.output?.sessionID : undefined
+      if (typeof child === "string" && child !== event.sessionID) sessions.adopted(child, event.sessionID)
       if (agent && typeof child === "string" && child !== event.sessionID) bounded(deployers, child, agent)
     },
     // Its run is over.
-    ended: (sessionID) => void deployers.delete(sessionID),
+    ended(sessionID) {
+      deployers.delete(sessionID)
+      for (const [key, parent] of running) if (parent === sessionID) running.delete(key)
+    },
     async before(event) {
       const tool = event?.tool
       if (tool !== "edit" && tool !== "write" && tool !== "patch" && tool !== "shell" && tool !== "subagent") return
@@ -1183,15 +1251,19 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
       try {
         plan = await (tool === "shell" ? shellCalls(event) : tool === "subagent" ? launchCalls(event) : fileCalls(event))
       } catch (error) {
-        if (error instanceof Unreadable) throw error
         // A call that could not be read is not let past a job.
-        return check(event.sessionID, { repo: repoOf(directory) })
+        const unreadable = error instanceof Unreadable
+        if (await mayHaveJob(event.sessionID, unreadable ? null : repoOf(directory))) throw unreadable ? error : refusal(UNREAD)
+        if (unreadable) unsure(event.sessionID)
       }
       if (plan?.denied) throw refusal(plan.denied)
       const callID = /^[\x21-\x7e]{1,256}$/.test(event.id) && typeof event.id === "string" ? event.id : undefined
       for (const call of plan?.calls ?? []) await check(event.sessionID, call, callID)
       await begin(event)
-      if (plan?.launch) bounded(launches, `${event.sessionID}\n${event.id}`, plan.launch)
+      if (tool !== "subagent") return
+      const key = `${event.sessionID}\n${event.id}`
+      if (plan?.launch) bounded(launches, key, plan.launch)
+      if (typeof event.input?.sessionID !== "string") bounded(running, key, event.sessionID)
     },
   }
 }

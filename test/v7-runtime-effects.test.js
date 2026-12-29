@@ -492,6 +492,7 @@ function fakeEngine() {
     if (args[1] !== 'delivery') return engine.gate;
     const value = request.op === 'claim' ? engine.claim : request.op === 'own' ? engine.own
       : engine.settle ?? { status: request.op === 'confirm' ? 'confirmed' : 'released' };
+    if (request.op === 'bind' && !engine.bind) engine.bound?.(request.session);
     if (request.op === 'bind') return engine.bind ?? { outcome: 'ok', status: 'bound' };
     if (request.op === 'number') return { outcome: 'ok', number: 5 };
     // The engine names the job it decided for; by default the one asked about.
@@ -548,9 +549,14 @@ async function server(t, { info = {}, bound = true } = {}) {
   const session = (id, extra = {}) => sessions.set(id, { id, location: { directory: repo }, outcome: 'succeeded', time: { busy: 1, idle: 2 }, ...extra });
   session('ses_1', info);
   const storage = new Map(bound ? [['binding/ses_1', { job: '001-demo', incarnation: 'i1', last: 0 }]] : []);
+  // The engine's own record of the job a session works on.
+  const sum = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
+  const bind = (id, root = repo) => fs.mkdirSync(path.join(repo, 'cfg/nitm/factory', `${sum(path.join(root, '.git'))}.delivery/bound`, sum(id).slice(0, 32)), { recursive: true });
+  if (bound) bind('ses_1');
   const seen = { gets: [], rejects: 0, hangs: 0, throws: 0 };
   const sends = [];
   const engine = fakeEngine();
+  engine.bound = bind;
   const boot = async (options = {}) => {
     let push = () => {};
     const hooks = {};
@@ -622,7 +628,7 @@ async function server(t, { info = {}, bound = true } = {}) {
       },
     };
   };
-  return { repo, engine, storage, sends, session, sessions, seen, boot };
+  return { repo, engine, storage, bind, sends, session, sessions, seen, boot };
 }
 
 const wait = () => new Promise((resolve) => setTimeout(resolve, 40));
@@ -1163,6 +1169,7 @@ test('finished runs of unbound and foreign sessions cost no engine run and leave
   const { createAnswers } = await load('sink.mjs');
   const { createSessions } = await load('opencode-adapter.mjs');
   let lookups = 0, engineRuns = 0;
+  s.bind('ses_far');
   const ctx = {
     location: { directory: s.repo },
     session: { get: async () => (lookups++, { location: { directory: '/elsewhere' } }) },
@@ -1172,7 +1179,7 @@ test('finished runs of unbound and foreign sessions cost no engine run and leave
     },
   };
   const answers = createAnswers({ ctx, sessions: createSessions(ctx, { configDir: path.join(s.repo, 'cfg') }), call: async () => { engineRuns++; } });
-  for (const sessionID of [...Array.from({ length: 50 }, (_, i) => `ses_${i}`), ...Array(5).fill('ses_far')]) {
+  for (const sessionID of [...Array.from({ length: 50 }, (_, i) => `ses_free_${i}`), ...Array(5).fill('ses_far')]) {
     await answers.event({ type: 'session.execution.started', data: { sessionID } });
     await answers.event({ type: 'session.execution.succeeded', data: { sessionID } });
   }
@@ -1535,6 +1542,7 @@ test('damage archives are bounded without evicting the session stops', async (t)
   assert.equal([...s.storage.keys()].filter((key) => key.startsWith('damaged/')).length, 64);
   for (const sessionID of ['ses_0', 'ses_65']) {
     s.session(sessionID);
+    s.bind(sessionID);
     await assert.rejects(plugin.hooks['tool execute.before']({ tool: 'write', input: { path: 'a.go' }, sessionID }), /\/nitm:factory start <job>/);
   }
 });

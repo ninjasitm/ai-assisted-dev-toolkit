@@ -18,7 +18,13 @@ until its run ends. The agent is launched from the main checkout.
 
 Which job a session works on is the engine's record. The plugin only remembers
 the last transition receipt of a session, sends it with every question and lets
-the engine decide; it asks nothing about a session that never had one. The engine
+the engine decide. It asks only about a session with evidence of a job in that
+repository, its own or a parent's: the engine's record, a transition whose outcome
+was not seen (a marker written to disk before each transition), or a receipt it
+still holds. Such a session is refused when the engine cannot answer. Any other
+session is never refused because something failed; the chat is told once that its
+job could not be looked up. An interrupted transition can leave its marker behind:
+`/nitm:factory start <job>` clears it. The engine
 numbers each session's switches. The plugin reads that number before a transition
 runs and the switch presents it, so an old receipt never counts; when the number
 cannot be read the transition is refused. Only a finished transition changes the
