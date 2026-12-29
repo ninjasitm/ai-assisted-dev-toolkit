@@ -109,6 +109,8 @@ export function start(client) {
   let note = null;
   let prefsError = '';
   let prefsGeneration = 0;
+  let prefsScreenGeneration = 0;
+  let prefsTrigger = '';
   let noteTimer;
   let known = null; // decision IDs seen, to announce new ones
   let painted = '';
@@ -137,13 +139,16 @@ export function start(client) {
     // A settings file that can't be written is left alone; the change lasts until this is closed.
     if (!state.writable) return;
     const generation = prefsGeneration;
+    const screen = prefsScreenGeneration;
+    const trigger = prefsTrigger;
     client.savePreferences(request).then(() => {
       if (generation !== prefsGeneration) return;
       for (const [key, value] of Object.entries(change)) if (local[key] === value) delete local[key];
       prefsError = '';
       render();
     }, (error) => {
-      if (generation !== prefsGeneration) return;
+      if (generation !== prefsGeneration || screen !== prefsScreenGeneration) return;
+      prefsTrigger = trigger;
       prefsError = `Your setting wasn’t saved.${error?.message ? ` ${error.message}` : ''}`;
       saidEl.textContent = prefsError;
       render();
@@ -792,7 +797,7 @@ export function start(client) {
         ${bar ? '' : views}
         <div class="foot">${bar ? '' : news}${bar ? '' : unsaved}</div>
       </div></header>
-      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error>${esc(prefsError)}</div>` : ''}</main></div>`;
+      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error><span>${esc(prefsError)}</span>${button('Dismiss', 'data-action="prefs-dismiss" data-focus="prefs-dismiss"', 'link')}</div>` : ''}</main></div>`;
   }
 
   function paintViews(html) {
@@ -871,6 +876,12 @@ export function start(client) {
       // Cards that changed place travel there; nothing moves for the user's own choices.
       motion(appEl, saidEl, { jobs: state.view?.jobs, page: current(), project: state.view?.projectName, search: route.query.get('q') ?? '', context: [prefs(), narrow, bar] }, () => {
         paint(appEl, html);
+        const notice = appEl.querySelector('[data-pref-error]');
+        if (notice) {
+          const row = appEl.querySelector('main .stick');
+          if (row) row.after(notice);
+          else appEl.querySelector('main')?.prepend(notice);
+        }
         measureBar();
         // It opens at the newest message, and follows only someone who is already there.
         const chat = appEl.querySelector('.chat');
@@ -1215,6 +1226,11 @@ export function start(client) {
     if (location.hash && !location.hash.startsWith('#/')) return;
     const previous = route;
     route = parse();
+    if (previous.view !== route.view || previous.item !== route.item ||
+        (route.view === 'evals' && previous.query.get('t') !== route.query.get('t'))) {
+      prefsScreenGeneration++;
+      prefsError = '';
+    }
     if (previous.view === 'analytics' && route.view !== 'analytics') { stats.seq += 1; stats.enable = {}; stats.key = null; }
     menu = null;
     // A refusal has been read once the person leaves where it was said.
@@ -1281,10 +1297,19 @@ export function start(client) {
     // A real link, opened the way every outside link is: inside OpenChamber, by the host.
     if (el.tagName === 'A') event.preventDefault();
     const data = el.dataset;
+    if (data.themeChoice || data.layout || data.column || data.action === 'closed' || data.action === 'expand-all') {
+      prefsTrigger = data.themeChoice ? 'theme' : data.focus;
+    }
     const d = currentDecision(openJob(), ui);
     if (current() === 'analytics' && el.closest('#main, #panel') && (data.sheet || data.sort || data.range || data.period || data.measure || data.unit || data.sel !== undefined || data.disclose || data.jump) && statsClick(el, data)) return;
     if (current() === 'evals' && (!route.item || el.closest('#main')) && el.closest('#main, #panel') && (data.sheet || data.sel || data.tab || data.recheck !== undefined || data.remove !== undefined || data.fix || data.exercise || data.level || data.choice || data.jump || data.disclose || data.send !== undefined || data.fill || data.card) && checksClick(el, data)) return;
-    if (data.action === 'analytics-on') enableAnalytics();
+    if (data.action === 'prefs-dismiss') {
+      prefsError = '';
+      render();
+      const target = [...appEl.querySelectorAll('[data-focus]')].find((item) => item.dataset.focus === prefsTrigger);
+      (target ?? appEl.querySelector('[data-column], #view-title'))?.focus({ preventScroll: true });
+    }
+    else if (data.action === 'analytics-on') enableAnalytics();
     else if (data.action === 'menu') {
       if (menu && (menu === 'theme') === (data.focus === 'theme')) closeMenu(false); else openMenu(data.focus);
     }

@@ -77,7 +77,14 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       if (request.method === 'PUT') {
         const change = JSON.parse(body);
         world.saved.push(change);
-        if (world.refuse.preferences) return json({ error: { code: 'settings_lock', message: world.refuse.preferences } }, 503);
+        if (world.refuse.preferences) {
+          const message = world.refuse.preferences;
+          if (world.hold.has('preferences')) {
+            world.held.push({ route: 'preferences', send: () => json({ error: { code: 'settings_lock', message } }, 503) });
+            return;
+          }
+          return json({ error: { code: 'settings_lock', message } }, 503);
+        }
         const { fold, ...fields } = change;
         const collapsed = new Set(world.preferences?.collapsed ?? []);
         for (const [key, value] of Object.entries(fold ?? {})) { if (value) collapsed.add(key); else collapsed.delete(key); }
@@ -2353,5 +2360,71 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       assert.equal(await has('[data-pref-error]'), false);
       assert.equal(world.saved.length, 0);
     });
+  });
+
+  for (const [width, height] of [[390, 844], [740, 360], [1440, 900]]) {
+    it(`keeps failed-setting notices away from controls at ${width}x${height}`, async () => {
+      world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+      world.refuse.preferences = 'The lock is busy.';
+      world.evals = true;
+      checks.exercise = { status: 'ready', key: true, model: 'm', current: { state: 'running', id: EXERCISE, tier: 2,
+        prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: AT, steps: [], decision: null, finish: false,
+        cards: [], chat: { cursor: 0, agent: 'waiting', messages: [] } } };
+      const overlaps = () => run(`(() => {
+        const notice = document.querySelector('[data-pref-error]');
+        if (!notice) return [];
+        const a = notice.getBoundingClientRect();
+        return [...document.querySelectorAll('button, a, input, textarea, select')].filter(el => !notice.contains(el)).filter(el => {
+          const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+          return s.visibility !== 'hidden' && s.display !== 'none' && b.width && b.height &&
+            a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        }).map(el => el.getAttribute('data-focus') || el.id || el.textContent.trim());
+      })()`);
+      try {
+        await device(width, height, width !== 1440, async () => {
+          await open();
+          for (const view of ['needs', 'jobs']) {
+            await go(view);
+            await until(() => has('[data-focus="layout-board"]'), 'view choices');
+            await run(`document.querySelector('[data-focus="layout-board"]').focus()`);
+            const row = await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`);
+            await click('[data-focus="layout-board"]');
+            await see('[data-pref-error]', /wasn’t saved/);
+            assert.deepEqual(await overlaps(), [], `${view}: notice overlaps controls`);
+            assert.equal(await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`), row);
+            await until(() => has('[data-action="prefs-dismiss"]'), 'Dismiss');
+            if (width !== 1440) assert.ok(await run(`document.querySelector('[data-action="prefs-dismiss"]').getBoundingClientRect().height >= 44`));
+            await run(`document.querySelector('[data-action="prefs-dismiss"]').focus()`);
+            await press1('Enter', 13);
+            assert.equal(await has('[data-pref-error]'), false);
+            assert.equal(await focusKey(), 'layout-board');
+            await click('[data-focus="layout-list"]');
+            await see('[data-pref-error]', /wasn’t saved/);
+          }
+          await go('evals');
+          await until(() => has('[data-tab="exercises"]'), 'Exercises');
+          await click('[data-tab="exercises"]');
+          await until(() => has('#chat-box'), 'exercise chat');
+          assert.equal(await has('[data-pref-error]'), false);
+          assert.deepEqual(await overlaps(), []);
+        });
+      } finally { delete checks.exercise; }
+    });
+  }
+
+  it('does not show a late settings failure after leaving and returning', async () => {
+    world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+    world.refuse.preferences = 'The lock is busy.';
+    world.hold.add('preferences');
+    await open();
+    await go('jobs');
+    await click('[data-focus="layout-board"]');
+    await until(() => world.held.length === 1, 'the held settings save');
+    await go('needs');
+    await go('jobs');
+    release('preferences');
+    await wait(100);
+    assert.equal(await has('[data-pref-error]'), false);
+    assert.doesNotMatch(await text('#said'), /wasn’t saved/);
   });
 });
