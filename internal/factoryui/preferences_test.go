@@ -48,8 +48,14 @@ func prefsPut(t *testing.T, main, body string) (int, string) {
 func prefsTree(t *testing.T, dir string) []string {
 	t.Helper()
 	var all []string
-	err := filepath.Walk(dir, func(path string, _ os.FileInfo, err error) error {
+	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
 		rel, _ := filepath.Rel(dir, path)
+		if rel == ".git" && err == nil {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		all = append(all, filepath.ToSlash(rel))
 		return err
 	})
@@ -71,11 +77,8 @@ func prefsWrite(t *testing.T, path, content string) {
 
 func prefsSpaced(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "my checkout é")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return dir
+	main, _ := prefsGit(t)
+	return main
 }
 
 func TestPreferencesDefaultsNeverWrite(t *testing.T) {
@@ -87,7 +90,7 @@ func TestPreferencesDefaultsNeverWrite(t *testing.T) {
 	if code, body := prefsPut(t, main, `{"theme":"system"}`); code != 200 || body != prefsDefaultReply {
 		t.Fatal(code, body)
 	}
-	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.lock"}) {
+	if got := prefsTree(t, main); !slices.Equal(got, []string{"."}) {
 		t.Fatal("wrote", got)
 	}
 }
@@ -101,7 +104,7 @@ func TestPreferencesRoundTripWritesOneFile(t *testing.T) {
 	if _, body := prefsCall(t, main, http.MethodGet, "", ""); body != want {
 		t.Fatal(body)
 	}
-	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.json", ".nitm/factory-ui.lock"}) {
+	if got := prefsTree(t, main); !slices.Equal(got, []string{".", ".nitm", ".nitm/factory-ui.json"}) {
 		t.Fatal("wrote", got)
 	}
 	path := filepath.Join(main, ".nitm", "factory-ui.json")
@@ -182,6 +185,9 @@ func TestPreferencesProcessHelper(t *testing.T) {
 	if main == "" {
 		return
 	}
+	t.Setenv("XDG_CONFIG_HOME", os.Getenv("NITM_PREF_CONFIG"))
+	t.Setenv("APPDATA", os.Getenv("NITM_PREF_CONFIG"))
+	t.Setenv("HOME", os.Getenv("NITM_PREF_HOME"))
 	start := os.Getenv("NITM_PREF_TEST_START")
 	for until := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 		if _, err := os.Stat(start); err == nil {
@@ -203,6 +209,9 @@ func TestPreferencesHeldLockHelper(t *testing.T) {
 	if main == "" {
 		return
 	}
+	t.Setenv("XDG_CONFIG_HOME", os.Getenv("NITM_PREF_CONFIG"))
+	t.Setenv("APPDATA", os.Getenv("NITM_PREF_CONFIG"))
+	t.Setenv("HOME", os.Getenv("NITM_PREF_HOME"))
 	release, err := holdPreferences(main)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +224,8 @@ func TestPreferencesHeldLockHelper(t *testing.T) {
 func TestPreferencesLockReleasedAfterCrash(t *testing.T) {
 	main, ready := prefsSpaced(t), filepath.Join(t.TempDir(), "ready")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPreferencesHeldLockHelper$")
-	cmd.Env = append(os.Environ(), "NITM_PREF_HOLD_MAIN="+main, "NITM_PREF_HOLD_READY="+ready)
+	config, _ := os.UserConfigDir()
+	cmd.Env = append(os.Environ(), "NITM_PREF_HOLD_MAIN="+main, "NITM_PREF_HOLD_READY="+ready, "NITM_PREF_CONFIG="+config, "NITM_PREF_HOME="+os.Getenv("HOME"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +255,8 @@ func TestPreferencesSeparateProcessesMerge(t *testing.T) {
 	children := make([]*exec.Cmd, 0, len(patches))
 	for _, patch := range patches {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestPreferencesProcessHelper$")
-		cmd.Env = append(os.Environ(), "NITM_PREF_TEST_MAIN="+main, "NITM_PREF_TEST_START="+barrier, "NITM_PREF_TEST_PATCH="+patch)
+		config, _ := os.UserConfigDir()
+		cmd.Env = append(os.Environ(), "NITM_PREF_TEST_MAIN="+main, "NITM_PREF_TEST_START="+barrier, "NITM_PREF_TEST_PATCH="+patch, "NITM_PREF_CONFIG="+config, "NITM_PREF_HOME="+os.Getenv("HOME"))
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -267,11 +278,11 @@ func TestPreferencesSeparateProcessesMerge(t *testing.T) {
 
 func TestPreferencesBusyLockDoesNotWrite(t *testing.T) {
 	main := prefsSpaced(t)
-	dir := filepath.Join(main, prefsDir)
-	if err := os.Mkdir(dir, 0o755); err != nil {
+	dir, err := engine.ProjectStateFolder(main)
+	if err != nil {
 		t.Fatal(err)
 	}
-	file, err := os.OpenFile(filepath.Join(dir, "factory-ui.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	file, err := os.OpenFile(filepath.Join(dir, prefsLockFile), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,43 +290,67 @@ func TestPreferencesBusyLockDoesNotWrite(t *testing.T) {
 	if ok, err := state.TryFileLock(file); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if code, _ := prefsPut(t, main, `{"view":"board"}`); code == 200 {
-		t.Fatal("saved while the lock was held")
+	started := time.Now()
+	if code, body := prefsPut(t, main, `{"view":"board"}`); code != 503 || !strings.Contains(body, "Could not save settings") {
+		t.Fatal("saved or gave no clear error while the lock was held", code, body)
 	}
-	if _, err := os.Stat(filepath.Join(dir, prefsFile)); !os.IsNotExist(err) {
+	if elapsed := time.Since(started); elapsed < 900*time.Millisecond || elapsed > 3*time.Second {
+		t.Fatal("unexpected lock wait", elapsed)
+	}
+	if _, err := os.Stat(filepath.Join(main, prefsDir, prefsFile)); !os.IsNotExist(err) {
 		t.Fatal("wrote while the lock was held")
+	}
+}
+
+func TestPreferencesUnavailableStateDoesNotWrite(t *testing.T) {
+	main := prefsSpaced(t)
+	blocked := filepath.Join(t.TempDir(), "not-a-directory")
+	prefsWrite(t, blocked, "unchanged")
+	t.Setenv("XDG_CONFIG_HOME", blocked)
+	t.Setenv("APPDATA", blocked)
+	t.Setenv("HOME", blocked)
+	if code, body := prefsPut(t, main, `{"view":"board"}`); code != 503 || !strings.Contains(body, "Could not save settings") {
+		t.Fatal(code, body)
+	}
+	if got := prefsTree(t, main); !slices.Equal(got, []string{"."}) {
+		t.Fatal("wrote without a lock", got)
 	}
 }
 
 func TestPreferencesLockFileSafety(t *testing.T) {
 	t.Run("leftover", func(t *testing.T) {
 		main := prefsSpaced(t)
-		prefsWrite(t, filepath.Join(main, prefsDir, prefsLockFile), "")
+		dir, err := engine.ProjectStateFolder(main)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefsWrite(t, filepath.Join(dir, prefsLockFile), "")
 		if code, body := prefsPut(t, main, `{"view":"board"}`); code != 200 {
 			t.Fatal(code, body)
 		}
 	})
-	for _, link := range []string{"symbolic", "hard"} {
+	for _, link := range []string{"symbolic", "hard", "directory"} {
 		t.Run(link, func(t *testing.T) {
 			main, outside := prefsSpaced(t), filepath.Join(t.TempDir(), "outside")
 			prefsWrite(t, outside, "unchanged")
-			dir := filepath.Join(main, prefsDir)
-			if err := os.Mkdir(dir, 0o755); err != nil {
+			dir, err := engine.ProjectStateFolder(main)
+			if err != nil {
 				t.Fatal(err)
 			}
-			var err error
 			if link == "symbolic" {
 				err = os.Symlink(outside, filepath.Join(dir, prefsLockFile))
-			} else {
+			} else if link == "hard" {
 				if runtime.GOOS == "windows" {
 					t.Skip("link count is not reported on Windows")
 				}
 				err = os.Link(outside, filepath.Join(dir, prefsLockFile))
+			} else {
+				err = os.Mkdir(filepath.Join(dir, prefsLockFile), 0o700)
 			}
 			if err != nil {
 				t.Skip(err)
 			}
-			if code, _ := prefsPut(t, main, `{"view":"board"}`); code != 409 {
+			if code, _ := prefsPut(t, main, `{"view":"board"}`); code != 503 {
 				t.Fatal("unsafe lock accepted", code)
 			}
 			if b, err := os.ReadFile(outside); err != nil || string(b) != "unchanged" {
@@ -432,10 +467,6 @@ func TestPreferencesNeverThroughLinks(t *testing.T) {
 			if code, body := prefsPut(t, main, `{"theme":"light"}`); code != 409 {
 				t.Fatal(code, body)
 			}
-			if info, err := os.Lstat(dir); err == nil && info.IsDir() {
-				before = append(before, ".nitm/factory-ui.lock")
-				slices.Sort(before)
-			}
 			if got := prefsTree(t, main); !slices.Equal(got, before) {
 				t.Fatal("changed", got)
 			}
@@ -492,7 +523,7 @@ func prefsGit(t *testing.T) (main, linked string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	main, linked = filepath.Join(base, "main checkout"), filepath.Join(base, "linked tree")
+	main, linked = filepath.Join(base, "my checkout é"), filepath.Join(base, "linked tree")
 	for _, args := range [][]string{
 		{"init", "-q", main},
 		{"-C", main, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"},
@@ -507,6 +538,14 @@ func prefsGit(t *testing.T) (main, linked string) {
 
 func TestPreferencesLiveInTheMainCheckout(t *testing.T) {
 	main, linked := prefsGit(t)
+	mainState, err := engine.ProjectStateFolder(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkedState, err := engine.ProjectStateFolder(linked)
+	if err != nil || mainState != linkedState {
+		t.Fatal("worktrees have different state folders", mainState, linkedState, err)
+	}
 	found, _, err := engine.FactoryRoots(linked)
 	if err != nil || found != main {
 		t.Fatal(found, err)

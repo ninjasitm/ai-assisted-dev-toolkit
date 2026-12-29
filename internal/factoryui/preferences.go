@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
@@ -61,38 +62,28 @@ func defaultPreferences() preferences {
 
 // holdPreferences serializes writes from the app and independently running panels.
 func holdPreferences(main string) (func(), error) {
-	dir := filepath.Join(main, prefsDir)
-	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, err
-	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return nil, errPrefs
-	}
-	path := filepath.Join(dir, prefsLockFile)
-	if info, err := os.Lstat(path); err == nil && (!info.Mode().IsRegular() || hardLinked(info)) {
-		return nil, errPrefs
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, errPrefs
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o644)
-	created := err == nil
-	if errors.Is(err, fs.ErrExist) {
-		f, err = os.OpenFile(path, os.O_RDWR, 0)
-	}
+	dir, err := engine.ProjectStateFolder(main)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(path)
-	opened, openErr := f.Stat()
-	if err != nil || openErr != nil || !info.Mode().IsRegular() || hardLinked(info) || !os.SameFile(info, opened) {
-		f.Close()
-		return nil, errPrefs
-	}
-	if created && os.PathSeparator != '\\' {
-		if err := f.Chmod(0o644); err != nil {
-			f.Close()
-			return nil, err
+	var f *os.File
+	err = state.InFolder(filepath.Dir(dir), filepath.Join(dir, prefsLockFile), false, func(root *os.Root, name string) error {
+		var err error
+		f, err = root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			f, err = state.OpenRegular(root, name, os.O_RDWR)
 		}
+		if err == nil {
+			info, statErr := f.Stat()
+			if statErr != nil || hardLinked(info) {
+				_ = f.Close()
+				return errors.New("unsafe settings lock")
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	deadline := time.Now().Add(time.Second)
 	for {
@@ -351,10 +342,11 @@ func savePreferences(ctx context.Context, main string, p preferences) error {
 	if err != nil {
 		return err
 	}
-	return filereplace.Replace(ctx, tmp.Name(), filepath.Join(dir, prefsFile), filereplace.DefaultWait)
+	return filereplace.Replace(ctx, tmp.Name(), filepath.Join(dir, prefsFile), 500*time.Millisecond)
 }
 
 var errPrefsKept = apiError{409, "changed", "The settings file was left as it is. Fix or remove .nitm/factory-ui.json."}
+var errPrefsLock = apiError{503, "settings_lock", "Could not save settings because the project's private state folder or settings lock is unavailable. Check access and try again."}
 
 // servePreferences answers GET and PUT /api/preferences. The server has
 // already checked the caller, the method, the media type and the size.
@@ -371,6 +363,10 @@ func servePreferences(w http.ResponseWriter, r *http.Request, main string) {
 			return
 		}
 		release, err := holdPreferences(main)
+		if err != nil {
+			fail(w, errPrefsLock)
+			return
+		}
 		var p preferences
 		if err == nil {
 			defer release()
