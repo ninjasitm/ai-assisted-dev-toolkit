@@ -11,6 +11,7 @@ const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const toolStub = require('./helpers/tool-stub.js');
 const { hostCommand } = require('../bin/host-command.js');
+const symlink = require('./helpers/symlink.js');
 
 const root = path.resolve(__dirname, '..');
 const live = { skip: process.env.NITM_EARLIER_LIVE !== '1' && 'set NITM_EARLIER_LIVE=1 to use real npm releases' };
@@ -61,7 +62,8 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
       const result = legacy(...args, ...(preview?.token ? ['--expect', preview.token] : []));
       assert.equal(result.status, 0, result.out);
     };
-    const manual = () => fs.cpSync(path.join(dir, source, 'package/src/repo'), project, { recursive: true });
+    const manual = (type = 'repo') => fs.cpSync(path.join(dir, source, 'package/src', type), project,
+      { recursive: true, verbatimSymlinks: true });
     return { home, file, install, manual, current, interrupted: (extra, ...args) => run(cli, extra, ...args) };
   }
   const prepare = () => {
@@ -75,9 +77,12 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
         const source = path.join(dir, tag, 'package', 'src');
         const cli = require('../bin/cli.js');
         for (const rel of cli.templateFiles(type, source)) {
+          const file = path.join(source, type, rel);
+          // The release archive reader hashes regular members only, never link targets.
+          if (!fs.lstatSync(file).isFile()) continue;
           const key = cli.installName(rel).split(path.sep).join('/');
           if (!files.has(key)) files.set(key, new Set());
-          files.get(key).add(createHash('sha256').update(fs.readFileSync(path.join(source, type, rel))).digest('hex'));
+          files.get(key).add(createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
         }
       }
       assert.ok(files.size, tag);
@@ -91,6 +96,130 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
 test('catalogue rejects a missing published version even when Git tags exist', () => {
   const { encode } = require('../scripts/earlier-template-history.js');
   assert.throws(() => encode([['2.0.9', new Map([['AGENTS.md', new Set(['digest'])]])]], ['3.0.15']), /missing.*3\.0\.15/i);
+});
+
+test('2.0.9 monorepo upgrade keeps working skill links and reports those left behind', (t) => {
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-links-'));
+  t.after(() => fs.rmSync(probe, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(probe, 'target'));
+  if (!symlink(t, 'target', path.join(probe, 'link'), 'dir')) return;
+  const f = fixture(t, [], ['2.0.9']);
+  f.prepare();
+  const skill = 'test-driven-development', rel = `.agents/skills/${skill}/SKILL.md`;
+  const incoming = fs.readFileSync(path.join(root, 'src/monorepo', rel));
+  const retired = 'requesting-code-review';
+  const guidance = 'Remove only the link, never the folder it points to.';
+  const external = '.cursor/skills/writing-plans';
+  for (const custom of [false, true]) {
+    const p = f.checkout(`monorepo-${custom}`, null, '2.0.9');
+    p.manual('monorepo');
+    const aliases = ['.claude', '.cursor', '.github'].flatMap((host) =>
+      fs.readdirSync(p.file(`${host}/skills`), { withFileTypes: true })
+        .filter((entry) => entry.isSymbolicLink()).map((entry) => `${host}/skills/${entry.name}`));
+    assert.equal(aliases.length, 36);
+    const linked = `.claude/skills/${skill}/SKILL.md`;
+    assert.equal(fs.realpathSync(p.file(linked)), fs.realpathSync(p.file(rel)));
+    let outside, outsideBytes, externalTarget;
+    if (custom) {
+      fs.appendFileSync(p.file(linked), '\nKeep my project-specific tests.\n');
+      outside = path.join(f.dir, 'outside');
+      fs.mkdirSync(outside);
+      const link = p.file(external);
+      outsideBytes = fs.readFileSync(path.join(link, 'SKILL.md'));
+      fs.writeFileSync(path.join(outside, 'SKILL.md'), outsideBytes);
+      fs.unlinkSync(link);
+      fs.symlinkSync(outside, link, 'dir');
+      externalTarget = fs.readlinkSync(link);
+      for (const host of ['.cursor', '.github']) {
+        const oldSkill = `${host}/skills/dispatching-parallel-agents`;
+        const regular = `${host}/skills/subagent-driven-development/SKILL.md`;
+        assert.ok(fs.lstatSync(p.file(`${oldSkill}/SKILL.md`)).isFile());
+        fs.rmSync(p.file(oldSkill), { recursive: true });
+        fs.symlinkSync(outside, p.file(oldSkill), 'dir');
+        fs.appendFileSync(p.file(regular), '\nMy local instructions.\n');
+      }
+    }
+    const before = fs.readFileSync(p.file(rel));
+    const preview = p.current('patch', '--monorepo', '--dry-run');
+    assert.equal(preview.status, 0, preview.out);
+    assert.match(preview.out, /Earlier toolkit upgrade/);
+    assert.ok(preview.token, preview.out);
+    assert.deepEqual(fs.readFileSync(p.file(rel)), before);
+    const result = p.current('patch', '--monorepo', '--expect', preview.token);
+    assert.equal(result.status, 0, result.out);
+    assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
+    for (const key of [rel, linked]) assert.deepEqual(fs.readFileSync(p.file(key)), custom ? before : incoming, key);
+    for (const alias of aliases) {
+      assert.ok(fs.lstatSync(p.file(alias)).isSymbolicLink(), alias);
+      for (const out of [preview.out, result.out]) {
+        assert.ok(out.includes(`Managed skill kept: ${alias} (`), `report omitted link path ${alias}`);
+        assert.ok(!out.includes(`Managed skill kept: ${alias}/SKILL.md`), `report named a file behind ${alias}`);
+      }
+    }
+    const report = fs.readFileSync(p.file('.nitm/UPGRADE-REVIEW.md'), 'utf8');
+    const kept = JSON.parse(report.match(/```json\n([\s\S]+?)\n```/)[1]);
+    for (const host of ['.claude', '.cursor', '.github']) {
+      const working = `${host}/skills/${skill}`;
+      const dangling = `${host}/skills/${retired}`;
+      assert.deepEqual(fs.readFileSync(p.file(`${working}/SKILL.md`)), custom ? before : incoming);
+      assert.equal(fs.existsSync(p.file(`${dangling}/SKILL.md`)), false, dangling);
+      for (const out of [preview.out, result.out]) {
+        assert.ok(out.includes(`${dangling} (dangling skill link)`), out);
+        assert.ok(out.includes(guidance), out);
+      }
+      assert.ok(kept.files.some(({ path, reason }) => path === working && reason === 'skill link'));
+      assert.ok(kept.files.some(({ path, reason }) => path === dangling && reason === 'dangling skill link'));
+    }
+    assert.ok(report.includes(guidance));
+    if (custom) {
+      assert.ok(fs.lstatSync(p.file(external)).isSymbolicLink());
+      assert.equal(fs.readlinkSync(p.file(external)), externalTarget);
+      assert.deepEqual(fs.readdirSync(outside), ['SKILL.md']);
+      assert.deepEqual(fs.readFileSync(path.join(outside, 'SKILL.md')), outsideBytes);
+      assert.ok(kept.skills.some(({ path }) => path === rel));
+      for (const host of ['.cursor', '.github']) {
+        const oldSkill = `${host}/skills/dispatching-parallel-agents`;
+        const regular = `${host}/skills/subagent-driven-development/SKILL.md`;
+        assert.equal(fs.readlinkSync(p.file(oldSkill)), externalTarget);
+        assert.deepEqual(kept.files.filter(({ path }) => path === oldSkill || path.startsWith(`${oldSkill}/`))
+          .map(({ path }) => path), [oldSkill]);
+        assert.ok(!kept.skills.some(({ path }) => path.startsWith(`${oldSkill}/`)));
+        assert.ok(kept.skills.some(({ path, files }) => path === regular && files.some((file) => file.path === regular)));
+        assert.match(fs.readFileSync(p.file(regular), 'utf8'), /My local instructions\./);
+      }
+    }
+  }
+});
+
+test('earlier upgrade skips optional skill paths that are files or unreadable', (t) => {
+  const f = fixture(t, [], ['3.0.0']);
+  f.prepare();
+  const p = f.checkout('optional-skill-folders', null, '3.0.0');
+  p.manual();
+  const file = p.file('.cursor/skills'), unreadable = p.file('.github/skills');
+  fs.rmSync(file, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'A user file, not a skill directory.');
+  fs.mkdirSync(unreadable, { recursive: true });
+  const preload = path.join(f.dir, 'unreadable.js');
+  fs.writeFileSync(preload, `const fs = require('node:fs'), path = require('node:path');
+    const readdir = fs.readdirSync;
+    fs.readdirSync = (file, ...args) => {
+      if (path.normalize(String(file)) === ${JSON.stringify(unreadable)})
+        throw Object.assign(new Error('Directory unreadable'), { code: 'EACCES' });
+      return readdir(file, ...args);
+    };`);
+  const run = (...args) => p.interrupted({ NODE_OPTIONS: `--require=${JSON.stringify(preload)}` }, 'patch', '--env', 'codex', ...args);
+  const preview = run('--dry-run');
+  assert.equal(preview.status, 0, preview.out);
+  assert.ok(preview.token, preview.out);
+  assert.match(preview.out, /\.github\/skills \(unreadable or unsafe skill directory\)/);
+  const applied = run('--expect', preview.token);
+  assert.equal(applied.status, 0, applied.out);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'A user file, not a skill directory.');
+  const report = fs.readFileSync(p.file('.nitm/UPGRADE-REVIEW.md'), 'utf8');
+  const kept = JSON.parse(report.match(/```json\n([\s\S]+?)\n```/)[1]);
+  assert.ok(kept.files.some(({ path, reason }) => path === '.github/skills' && reason === 'unreadable or unsafe skill directory'));
 });
 
 test('every requested era upgrades exact bytes and keeps one customized file', live, (t) => {

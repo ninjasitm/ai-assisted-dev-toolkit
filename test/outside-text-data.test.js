@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Outside text is data: the rule sits in both AGENTS templates, review comments are checked rather than obeyed,
 // and the README names the limit next to the consent limit.
 const { test } = require('node:test');

@@ -2740,8 +2740,11 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     return data;
   };
   const showManaged = (text) => {
-    for (const item of JSON.parse(text.slice(text.indexOf('\n') + 1)))
+    const items = JSON.parse(text.slice(text.indexOf('\n') + 1));
+    for (const item of items)
       namedInfo(item.path, `Managed skill kept: ${item.path} (${item.reason}).`);
+    if (items.some((item) => earlierUpgrade.isSkillLink(item.reason)))
+      namedInfo('old-skill-links', earlierUpgrade.skillLinkGuidance);
   };
   const finishReviewedSetup = (applied) => {
     printRestore(applied);
@@ -3019,6 +3022,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     }));
     const scopes = [
       ...(migration.project ? [{ root: cwd, bases: ['.agents/skills', '.claude/skills', '.opencode/skills'],
+        linkedBases: ['.cursor/skills', '.github/skills'],
         known, writes, current: (key) => current.has(key), version: migration.project.version }] : []),
       ...(migration.global ? [{ root: global.locations().root, bases: ['skills'], known, writes: preliminary.writes,
         current: (key) => { const [, name, ...file] = key.split('/'); return Object.hasOwn(preliminary.units[`skills/${name}`]?.incoming || {}, file.join('/')); },

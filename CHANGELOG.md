@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Upgrades from older monorepo projects list old Cursor, Copilot and Claude skill links that were kept, say which ones no longer lead to a skill, and no longer stop at an unreadable skills folder.
 - Factory checks the requested commit, request and known deployment environment against open deployments. It refuses recognizable credentials in new job input and public request text. Installer failures leave out host command output. Keep credentials out of documents and evidence: the local app shows them as written.
 - Exercises show fixed startup, safety and provider diagnostics instead of raw process output or error text that could expose API keys.
 - Exercises use only the model shown for the selected provider, including summaries and subagents, and no longer request conversation titles.
