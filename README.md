@@ -675,7 +675,7 @@ The app saves your answer, and the agent picks it up on its next run. If a card 
 
 ### Jobs
 
-Closed jobs (merged or abandoned) stay hidden until you choose **Show closed**. Search by title or job name.
+Closed jobs (merged or abandoned) stay hidden until you choose **Show closed** (the eye button on a phone). Search by title or job name.
 
 A stopped job offers two choices:
 

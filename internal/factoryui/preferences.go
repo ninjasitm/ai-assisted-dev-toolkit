@@ -16,15 +16,18 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sync"
+	"time"
 	"unicode/utf8"
 
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
 const (
-	prefsDir  = ".nitm"
-	prefsFile = "factory-ui.json"
+	prefsDir      = ".nitm"
+	prefsFile     = "factory-ui.json"
+	prefsLockFile = "factory-ui.lock"
 )
 
 type preferences struct {
@@ -34,6 +37,9 @@ type preferences struct {
 	Collapsed  []string `json:"collapsed"`
 	// NeedsView came later: a file or a request without it means a list.
 	NeedsView string `json:"needsView"`
+	// A phone's own List or Board, there only once chosen on one.
+	PhoneView      string `json:"phoneView,omitempty"`
+	PhoneNeedsView string `json:"phoneNeedsView,omitempty"`
 }
 
 type preferencesResponse struct {
@@ -48,17 +54,57 @@ var prefsStages = []string{"spec", "awaiting-spec", "plan", "awaiting-plan", "ap
 	// The columns of Needs you.
 	"needs-decide", "needs-stuck", "needs-cant", "needs-resume", "needs-answered"}
 
-// prefsLock keeps one request's read from meeting another's rename.
-var prefsLock sync.Mutex
-
 var errPrefs = errors.New("settings are not understood")
 
 func defaultPreferences() preferences {
 	return preferences{Theme: "system", View: "list", Collapsed: []string{}, NeedsView: "list"}
 }
 
+// holdPreferences serializes writes from the app and independently running panels.
+func holdPreferences(main string) (func(), error) {
+	dir, err := engine.ProjectStateFolder(main)
+	if err != nil {
+		return nil, err
+	}
+	var f *os.File
+	err = state.InFolder(filepath.Dir(dir), filepath.Join(dir, prefsLockFile), false, func(root *os.Root, name string) error {
+		var err error
+		f, err = root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			f, err = state.OpenRegular(root, name, os.O_RDWR)
+		}
+		if err == nil {
+			info, statErr := f.Stat()
+			if statErr != nil || hardLinked(info) {
+				_ = f.Close()
+				return errors.New("unsafe settings lock")
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		ok, err := state.TryFileLock(f)
+		if err != nil {
+			f.Close()
+			return nil, err
+		}
+		if ok {
+			return func() { _ = f.Close() }, nil
+		}
+		if !time.Now().Before(deadline) {
+			f.Close()
+			return nil, errors.New("settings lock is busy")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // parsePreferences accepts exactly one object holding the four keys, and
-// needsView or not.
+// needsView, phoneView and phoneNeedsView or not.
 func parsePreferences(data []byte) (preferences, error) {
 	p := preferences{NeedsView: "list"}
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -85,6 +131,10 @@ func parsePreferences(data []byte) (preferences, error) {
 			err = json.Unmarshal(raw, &p.Collapsed)
 		case "needsView":
 			err = json.Unmarshal(raw, &p.NeedsView)
+		case "phoneView":
+			err = json.Unmarshal(raw, &p.PhoneView)
+		case "phoneNeedsView":
+			err = json.Unmarshal(raw, &p.PhoneNeedsView)
 		default:
 			return p, errPrefs
 		}
@@ -96,13 +146,18 @@ func parsePreferences(data []byte) (preferences, error) {
 		return p, errPrefs
 	}
 	required := len(seen)
-	if seen["needsView"] {
+	for key, value := range map[string]string{"needsView": p.NeedsView, "phoneView": p.PhoneView, "phoneNeedsView": p.PhoneNeedsView} {
+		if !seen[key] {
+			continue
+		}
 		required--
+		if value != "list" && value != "board" {
+			return p, errPrefs
+		}
 	}
 	if _, err := d.Token(); err != io.EOF || required != 4 ||
 		!slices.Contains([]string{"system", "light", "dark"}, p.Theme) ||
-		!slices.Contains([]string{"list", "board"}, p.View) ||
-		!slices.Contains([]string{"list", "board"}, p.NeedsView) {
+		!slices.Contains([]string{"list", "board"}, p.View) {
 		return p, errPrefs
 	}
 	used := map[string]bool{}
@@ -113,6 +168,89 @@ func parsePreferences(data []byte) (preferences, error) {
 		used[stage] = true
 	}
 	return p, nil
+}
+
+// applyPreferences applies only named changes; fold changes each column separately.
+func applyPreferences(p preferences, data []byte) (preferences, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if token, err := d.Token(); !utf8.Valid(data) || err != nil || token != json.Delim('{') {
+		return p, errPrefs
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		token, err := d.Token()
+		key, ok := token.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || seen[key] || d.Decode(&raw) != nil || string(raw) == "null" {
+			return p, errPrefs
+		}
+		seen[key] = true
+		switch key {
+		case "theme":
+			err = json.Unmarshal(raw, &p.Theme)
+		case "view":
+			err = json.Unmarshal(raw, &p.View)
+		case "showClosed":
+			err = json.Unmarshal(raw, &p.ShowClosed)
+		case "needsView":
+			err = json.Unmarshal(raw, &p.NeedsView)
+		case "phoneView":
+			err = json.Unmarshal(raw, &p.PhoneView)
+			if p.PhoneView != "list" && p.PhoneView != "board" {
+				return p, errPrefs
+			}
+		case "phoneNeedsView":
+			err = json.Unmarshal(raw, &p.PhoneNeedsView)
+			if p.PhoneNeedsView != "list" && p.PhoneNeedsView != "board" {
+				return p, errPrefs
+			}
+		case "fold":
+			err = applyFolds(&p, raw)
+		default:
+			return p, errPrefs
+		}
+		if err != nil {
+			return p, errPrefs
+		}
+	}
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
+		return p, errPrefs
+	}
+	if _, err := d.Token(); err != io.EOF || len(seen) == 0 {
+		return p, errPrefs
+	}
+	raw, _ := json.Marshal(p)
+	return parsePreferences(raw)
+}
+
+func applyFolds(p *preferences, raw json.RawMessage) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return errPrefs
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		token, err := d.Token()
+		key, ok := token.(string)
+		var value json.RawMessage
+		if err != nil || !ok || seen[key] || !slices.Contains(prefsStages, key) || d.Decode(&value) != nil ||
+			(string(value) != "true" && string(value) != "false") {
+			return errPrefs
+		}
+		seen[key] = true
+		if string(value) == "false" {
+			p.Collapsed = slices.DeleteFunc(p.Collapsed, func(stage string) bool { return stage == key })
+		} else if !slices.Contains(p.Collapsed, key) {
+			p.Collapsed = append(p.Collapsed, key)
+		}
+	}
+	if token, err := d.Token(); err != nil || token != json.Delim('}') || len(seen) == 0 {
+		return errPrefs
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errPrefs
+	}
+	return nil
 }
 
 // hardLinked reports a second name for the file where the system says so
@@ -204,30 +342,42 @@ func savePreferences(ctx context.Context, main string, p preferences) error {
 	if err != nil {
 		return err
 	}
-	return filereplace.Replace(ctx, tmp.Name(), filepath.Join(dir, prefsFile), filereplace.DefaultWait)
+	return filereplace.Replace(ctx, tmp.Name(), filepath.Join(dir, prefsFile), 500*time.Millisecond)
 }
 
 var errPrefsKept = apiError{409, "changed", "The settings file was left as it is. Fix or remove .nitm/factory-ui.json."}
+var errPrefsLock = apiError{503, "settings_lock", "Could not save settings because the project's private state folder or settings lock is unavailable. Check access and try again."}
 
 // servePreferences answers GET and PUT /api/preferences. The server has
 // already checked the caller, the method, the media type and the size.
 func servePreferences(w http.ResponseWriter, r *http.Request, main string) {
 	switch r.Method {
 	case http.MethodGet:
-		prefsLock.Lock()
 		p, err := loadPreferences(main)
-		prefsLock.Unlock()
 		send(w, http.StatusOK, preferencesResponse{err == nil, p})
 	case http.MethodPut:
 		data, err := io.ReadAll(io.LimitReader(r.Body, maxPreferenceBytes+1))
-		p, parseErr := parsePreferences(data)
+		_, parseErr := applyPreferences(defaultPreferences(), data)
 		if err != nil || parseErr != nil || len(data) > maxPreferenceBytes {
 			fail(w, errInvalid)
 			return
 		}
-		prefsLock.Lock()
-		err = savePreferences(r.Context(), main, p)
-		prefsLock.Unlock()
+		release, err := holdPreferences(main)
+		if err != nil {
+			fail(w, errPrefsLock)
+			return
+		}
+		var p preferences
+		if err == nil {
+			defer release()
+			p, err = loadPreferences(main)
+		}
+		if err == nil {
+			p, err = applyPreferences(p, data)
+		}
+		if err == nil {
+			err = savePreferences(r.Context(), main, p)
+		}
 		switch {
 		case errors.Is(err, errPrefs):
 			fail(w, errPrefsKept)

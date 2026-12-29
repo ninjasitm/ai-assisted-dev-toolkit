@@ -247,10 +247,10 @@ for (const [name, make] of [['browser (fetch)', fetchDouble], ['panel (SDK)', sd
       assert.equal(server.requests.length, 5);
     });
 
-    it('saves exactly the four preference keys', async () => {
+    it('sends only allowed preference changes', async () => {
       const { transport, server } = await paired();
-      await transport.savePreferences({ ...PREFS, extra: 1 });
-      assert.deepEqual(JSON.parse(server.requests[0].body), PREFS);
+      await transport.savePreferences({ view: 'board', fold: { review: true }, extra: 1 });
+      assert.deepEqual(JSON.parse(server.requests[0].body), { view: 'board', fold: { review: true } });
       assert.equal(server.requests[0].method, 'PUT');
     });
 

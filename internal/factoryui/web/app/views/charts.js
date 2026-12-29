@@ -67,7 +67,7 @@ export function periodControls({ range, end, today, latest }) {
   // A single day can also show today, which isn't over.
   const newest = range === 'day' ? today : last;
   return `<div class="period">
-    <div class="segmented" role="group" aria-label="Length of period">${choices}</div>
+    <div class="stick"><div class="segmented" role="group" aria-label="Length of period">${choices}</div></div>
     <div class="period-move" role="group" aria-label="Move through time">
       ${button('Earlier', `data-period="earlier" data-focus="earlier"`)}
       ${button('Later', `data-period="later" data-focus="later" ${end >= newest ? 'aria-disabled="true"' : ''}`)}

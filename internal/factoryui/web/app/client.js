@@ -121,7 +121,7 @@ export function restAdapter(send) {
       .catch((error) => { throw { ...error, uncertain: false }; })),
     runCleanup: guarded((options) => call('POST', '/api/cleanup', { body: { ...choice(options), digest: options.digest } })),
     preferences: guarded(() => call('GET', '/api/preferences')),
-    savePreferences: guarded(({ theme, view, showClosed, collapsed, needsView }) => call('PUT', '/api/preferences', { body: { theme, view, showClosed, collapsed, needsView } })),
+    savePreferences: guarded(({ theme, view, showClosed, fold, needsView, phoneView, phoneNeedsView }) => call('PUT', '/api/preferences', { body: { theme, view, showClosed, fold, needsView, phoneView, phoneNeedsView } })),
   };
 }
 

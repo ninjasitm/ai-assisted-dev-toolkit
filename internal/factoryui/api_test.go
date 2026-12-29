@@ -304,10 +304,10 @@ func TestPreferencesSeam(t *testing.T) {
 
 func TestPreferencesAreSaved(t *testing.T) {
 	r := newRig(t, false)
-	body := `{"theme":"dark","view":"board","showClosed":true,"collapsed":["review"]}`
+	body := `{"theme":"dark","view":"board","showClosed":true,"fold":{"review":true}}`
 	r.want(r.do("PUT", "/api/preferences", body, nil), 200, "")
 	res := r.do("GET", "/api/preferences", "", nil)
-	if res.status != 200 || string(res.body) != `{"writable":true,"preferences":`+strings.TrimSuffix(body, "}")+`,"needsView":"list"}}` {
+	if res.status != 200 || string(res.body) != `{"writable":true,"preferences":{"theme":"dark","view":"board","showClosed":true,"collapsed":["review"],"needsView":"list"}}` {
 		t.Fatalf("%d %s", res.status, res.body)
 	}
 }

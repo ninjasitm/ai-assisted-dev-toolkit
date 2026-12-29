@@ -40,7 +40,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   const reset = (decisions = [question('d1', 'First question?')]) => {
     world = {
       job: { id: 'job', incarnation: 'i', feature: 'A job', stage: 'build', updatedAt: AT, pending: decisions, blocked: [], history: [spec], delivery: { receiver: 'session' } },
-      analytics: false, analyticsEnabled: true, evals: false, asked: [],
+      analytics: false, analyticsEnabled: true, evals: false, asked: [], preferences: null, saved: [],
       hold: new Set(), held: [], posts: [], previews: [], refuse: {}, reply: 'recorded', plan: (options) => ({ ...options, digest: 'sha256:p', jobs: [], skipped: [] }),
     };
   };
@@ -73,7 +73,25 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     const other = url.searchParams.get('directory') === '/b';
     const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job], unadopted: [], problems: [] };
     if (url.pathname === '/api/pair') return json({ token: 'test' });
-    if (url.pathname === '/api/preferences') return json({ preferences: { theme: 'system', view: 'list', showClosed: false, collapsed: [] }, writable: false });
+    if (url.pathname === '/api/preferences') {
+      if (request.method === 'PUT') {
+        const change = JSON.parse(body);
+        world.saved.push(change);
+        if (world.refuse.preferences) {
+          const message = world.refuse.preferences;
+          if (world.hold.has('preferences')) {
+            world.held.push({ route: 'preferences', send: () => json({ error: { code: 'settings_lock', message } }, 503) });
+            return;
+          }
+          return json({ error: { code: 'settings_lock', message } }, 503);
+        }
+        const { fold, ...fields } = change;
+        const collapsed = new Set(world.preferences?.collapsed ?? []);
+        for (const [key, value] of Object.entries(fold ?? {})) { if (value) collapsed.add(key); else collapsed.delete(key); }
+        world.preferences = { ...world.preferences, ...fields, collapsed: [...collapsed] };
+      }
+      return json({ preferences: world.preferences ?? { theme: 'system', view: 'list', showClosed: false, collapsed: [] }, writable: Boolean(world.preferences) });
+    }
     if (url.pathname === '/api/jobs') return api('list', view);
     if (url.pathname === '/api/jobs/job') return api('job', world.job);
     if (url.pathname === '/api/analytics/on') { world.asked.push('analytics-on'); world.analyticsEnabled = true; return api('analytics-on', { enabled: true }); }
@@ -969,19 +987,6 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.ok(await run(`!document.querySelector('.menu') && document.activeElement === ${button}`));
   });
 
-  it('keeps the navbar to two rows on a narrow phone', async () => {
-    world.analytics = true;
-    await size(360, 740);
-    try {
-      await open();
-      const rows = await run(`new Set([...document.querySelectorAll('.project, .nav-item, .theme-button')].map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) / 20))).size`);
-      assert.equal(rows, 2);
-      assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
-    } finally {
-      await send('Emulation.clearDeviceMetricsOverride');
-    }
-  });
-
   it('keeps the chosen tab, its focus and the scroll place while the job refreshes', async () => {
     world.job.artifacts = [{ id: 'att_a', kind: 'document', name: 'docs/a.md', available: true, sha256: 'sha256:a' }];
     await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 420, deviceScaleFactor: 1, mobile: false });
@@ -1832,27 +1837,6 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.ok(await uncovered(BOX), 'the focused box is brought back into sight');
   }));
 
-  const rows = () => run(`new Set([...document.querySelectorAll('.project, .nav-item, .theme-button')].map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) / 30))).size`);
-  for (const touch of [true, false]) {
-    it(`keeps the bar to two rows from 360px up, ${touch ? 'by touch' : 'with a mouse'}`, async () => {
-      world.analytics = true;
-      world.evals = true;
-      world.job.pending = [1, 2, 3, 4, 5].map((n) => question(`d${n}`, 'Which?'));
-      for (const width of [360, 390, 412, 430, 464, 480, 504, 768, 1024]) {
-        await device(width, 800, touch, async () => {
-          await open();
-          for (const page of ['needs', 'jobs', 'analytics', 'evals']) {
-            await click(`[data-nav="${page}"]`);
-            await frames();
-            assert.ok(await rows() <= 2, `${page} at ${width}: ${await rows()} rows`);
-            assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${page} at ${width} scrolls sideways`);
-            assert.ok(await run(`[...document.querySelectorAll('.nav-item')].every((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)`), `${page} at ${width} cuts a label`);
-          }
-        });
-      }
-    });
-  }
-
   // What can be pressed, with its size. A radio or checkbox is pressed through its label.
   const targets = () => run(`[...document.querySelectorAll('button, input, textarea, select, [role^="menuitem"], a.btn, a.ext')]
     .map((el) => (el.matches('[type="radio"], [type="checkbox"]') ? el.closest('label') : el))
@@ -1898,11 +1882,11 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     const seen = {};
     await screens(async (where) => { for (const t of await targets()) seen[`${where}: ${t.name.split('\n')[0]}`] = t; });
     const height = (pattern) => Math.round(Object.entries(seen).find(([name]) => pattern.test(name))[1].h);
-    assert.equal(height(/^jobs: .*search/), 36);
+    assert.equal(height(/^jobs: .*search/i), 36);
     assert.equal(height(/^jobs: ext/), 40);
     assert.equal(height(/^the menu: menu-item/), 40);
     assert.equal(height(/^a decision: .*Close/), 36);
-    assert.equal(seen[Object.keys(seen).find((name) => /^jobs: .*search/.test(name))].font, 15);
+    assert.equal(seen[Object.keys(seen).find((name) => /^jobs: .*search/i.test(name))].font, 15);
   }));
 
   it('lets the chat scroll with the page on a short screen', () => device(360, 440, true, async () => {
@@ -2022,7 +2006,9 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }
     // The box's first line stays in sight while its foot is moved out: editing there moves nothing.
     await run(`(() => { const el = document.querySelector('${selector}'); el.setSelectionRange(0, 0); el.scrollTop = 0;
-      const panel = el.closest('#panel'); const above = (panel ? panel.querySelector('.panel-head') : document.querySelector('.side')).getBoundingClientRect().bottom;
+      const panel = el.closest('#panel'); const head = (panel ? panel.querySelector('.panel-head') : document.querySelector('.side')).getBoundingClientRect().bottom;
+      const sticky = panel ? null : document.querySelector('html[data-narrow] main .stick');
+      const above = Math.max(head, sticky && getComputedStyle(sticky).position === 'sticky' ? sticky.getBoundingClientRect().bottom : 0);
       const r = el.getBoundingClientRect(); (panel ?? window).scrollBy(0, r.top - Math.max(Math.max(above, 0) + 24, innerHeight - ${px} + 40 - r.height)); })()`);
     await frames();
     const before = await where();
@@ -2123,55 +2109,322 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }));
   }
 
-  // ---------- The navbar's spacing ----------
+  // ---------- The navbar's menu ----------
 
   const waiting = (count) => Array.from({ length: count }, (_, i) => question(`w${i}`, 'Which?'));
-  const spacing = () => run(`[...document.querySelectorAll('.nav-item')].map((el) => { const s = getComputedStyle(el); return s.fontSize + ' ' + s.paddingLeft + ' ' + s.columnGap; })`);
-  const oneLine = () => run(`new Set([...document.querySelectorAll('.side nav li')].map((el) => el.offsetTop)).size === 1`);
+  const press1 = async (key, code, shift = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, modifiers: shift, ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) });
+  };
+  const menuOpen = () => run(`document.querySelector('#views').open`);
+  const focusKey = () => run(`document.activeElement.dataset.focus ?? document.activeElement.id`);
+  const openMenu = async () => { await click('[data-action="views"]'); await until(menuOpen, 'the menu'); };
 
-  for (const touch of [true, false]) {
-    it(`keeps a three-digit count to two rows, ${touch ? 'by touch' : 'with a mouse'}`, async () => {
-      world.analytics = true;
-      world.evals = true;
-      world.job.pending = waiting(100);
-      for (const width of [360, 477]) {
-        await device(width, 800, touch, async () => {
-          await open();
-          for (const page of ['needs', 'jobs', 'analytics', 'evals']) {
-            await click(`[data-nav="${page}"]`);
-            await frames();
-            assert.ok(await oneLine(), `${page} at ${width}: the views wrap`);
-            assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${page} at ${width} scrolls sideways`);
-          }
-        });
-      }
-    });
-  }
-
-  it('leaves the spacing alone where the views fit, with a mouse', async () => {
-    for (const [width, expected] of [[360, '13px 4.8px 4px'], [430, '15px 12px 5.6px'], [477, '15px 12px 5.6px'], [1024, '15px 12px 9.6px']]) {
-      await device(width, 800, false, async () => {
+  it('keeps one row on the navbar, with the menu left of the name, from 360px up', async () => {
+    world.analytics = true;
+    world.evals = true;
+    world.job.pending = waiting(100);
+    for (const width of [360, 430, 768, 1024, 1366]) {
+      await device(width, 800, width < 800, async () => {
         await open();
-        assert.deepEqual(await spacing(), [expected, expected], `two views at ${width}`);
+        const [menu, name, last] = await run(`['.views-open', '.project', '.site-link'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right, Math.round(r.top + r.height / 2)]; })`);
+        assert.ok(menu[1] <= name[0] && name[1] <= last[0], `order at ${width}`);
+        assert.ok(Math.abs(menu[2] - name[2]) < 8 && Math.abs(last[2] - name[2]) < 8, `one row at ${width}`);
+        assert.equal(await run(`document.querySelector('.views-open').getAttribute('aria-label')`), 'Menu, 100 waiting');
+        assert.equal(await text('.views-open .badge'), '100');
+        assert.ok(!(await has('.side nav')), `no views on the bar at ${width}`);
+        assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), `${width} scrolls sideways`);
       });
     }
   });
 
-  it('tightens only while the views wrap: after a change of count, font or width', () => device(520, 800, false, async () => {
+  it('keeps the sidebar, without a menu, in a wide window', () => device(1440, 900, false, async () => {
+    await open();
+    assert.ok(await has('.side nav [data-nav="needs"]'));
+    assert.ok(!(await has('.views-open')));
+    assert.ok(!(await menuOpen()));
+  }));
+
+  for (const [width, height] of [[360, 740], [360, 440], [740, 360]]) {
+    it(`opens the views over the whole screen at ${width}x${height}, by keyboard, and Back closes them`, () => device(width, height, true, async () => {
+      world.analytics = true;
+      world.evals = true;
+      world.job.pending = waiting(2);
+      await open();
+      await run(`document.querySelector('.views-open').focus()`);
+      await press1('Enter', 13);
+      await until(menuOpen, 'the menu');
+      assert.equal(await focusKey(), 'nav-needs', 'focus goes to the current page');
+      assert.deepEqual(await run(`[...document.querySelectorAll('#views [data-nav]')].map((el) => el.innerText.split(/\\s+/).join(' ').trim())`), ['Needs you 2 waiting', 'Jobs', 'Analytics', 'Evals']);
+      assert.equal(await run(`document.querySelector('#views [aria-current="page"]').dataset.nav`), 'needs');
+      const box = await run(`(() => { const r = document.querySelector('#views').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+      assert.deepEqual(box, [0, 0, width, height]);
+      assert.equal(await run('getComputedStyle(document.documentElement).overflow'), 'hidden');
+      assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`));
+      // Focus goes round inside.
+      for (let i = 0; i < 6; i += 1) { await press1('Tab', 9); assert.ok(await run(`document.querySelector('#views').contains(document.activeElement)`)); }
+      await run(`document.querySelector('#views [data-focus="views-close"]').focus()`);
+      await press1('Tab', 9, 8);
+      assert.equal(await focusKey(), 'nav-evals');
+      // Every name can be reached, scrolling where the screen is short.
+      assert.ok(await run(`[...document.querySelectorAll('#views [data-nav]')].every((el) => { el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height >= 44; })`));
+      for (const close of [() => press1('Escape', 27), () => click('[data-action="views-close"]'), () => run('history.back()')]) {
+        if (!(await menuOpen())) await openMenu();
+        await close();
+        await until(async () => !(await menuOpen()) && (await focusKey()) === 'views-open', 'closed, focus back');
+        await until(() => run('!history.state?.views'), 'its step gone');
+      }
+    }));
+  }
+
+  it('goes to the chosen view, and Back then returns to the one before', () => device(390, 844, true, async () => {
+    await open();
+    // The tests before this one fill the tab's history; at Chrome's limit, Back here leaves the app's page.
+    await send('Page.resetNavigationHistory');
+    await openMenu();
+    await click('#views [data-nav="jobs"]');
+    await see('#view-title', /Jobs/);
+    assert.ok(!(await menuOpen()));
+    assert.equal(await focusKey(), 'view-title');
+    await openMenu();
+    await click('#views [data-nav="jobs"]');
+    await until(async () => !(await menuOpen()) && run('!history.state?.views'), 'the current page only closes it');
+    await run('history.back()');
+    await see('#view-title', /Needs you/);
+    assert.ok(!(await menuOpen()));
+  }));
+
+  it('focuses the current view on opening and when resizing to desktop', () => device(390, 844, true, async () => {
+    await open();
+    await go('jobs');
+    await until(() => has('input[type="search"]'), 'Jobs');
+    await openMenu();
+    assert.equal(await focusKey(), 'nav-jobs');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await until(async () => !(await menuOpen()) && (await focusKey()) === 'nav-jobs', 'desktop current view focused');
+  }));
+
+  it('spares a moving menu where less motion is asked for', () => device(390, 844, true, async () => {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    try {
+      await open();
+      await openMenu();
+      assert.equal(await run(`getComputedStyle(document.querySelector('#views')).animationName`), 'none');
+    } finally { await send('Emulation.setEmulatedMedia', { features: [] }); }
+  }));
+
+  // ---------- A phone ----------
+
+  const rect = (selector) => run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width }; })()`);
+  const fontOf = (selector) => run(`parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`);
+  const go = async (view) => { await run(`location.hash = '#/${view}'`); await frames(); };
+
+  it('makes phone text a quarter larger and the large headings a tenth', async () => {
+    const sizes = {};
+    for (const width of [390, 900]) {
+      await device(width, 844, false, async () => {
+        await open();
+        sizes[width] = [await fontOf('body'), await fontOf('.card-title'), await fontOf('h1')];
+      });
+    }
+    assert.deepEqual(sizes[900], [15, 15, 24]);
+    assert.deepEqual(sizes[390], [18.75, 18.75, 24.2]); // h1: 1.375rem and a tenth
+  });
+
+  // Content of each view long enough to scroll.
+  const long = () => {
     world.analytics = true;
     world.evals = true;
+    world.job.pending = waiting(12);
+  };
+
+  for (const [width, height] of [[360, 740], [430, 932], [768, 1024]]) {
+    it(`sticks each page's filters below the bar at ${width}x${height}`, () => device(width, height, true, async () => {
+      long();
+      await open();
+      for (const [view, row, ready] of [['needs', '.title-row.stick', 'main button.card'], ['jobs', '.filters', 'input[type="search"]'], ['analytics', '.period > .stick', '.period-dates'], ['evals', 'main .stick', '.tabs']]) {
+        await go(view);
+        await until(() => has(ready), view);
+        await run(`document.querySelector('main').style.minHeight = '3000px'; scrollTo(0, 900)`);
+        await frames();
+        const [bar, stuck] = [await rect('.side'), await rect(`${row}`)];
+        assert.ok(Math.abs(stuck.top - bar.bottom) < 1, `${view}: ${stuck.top} under ${bar.bottom}`);
+        assert.ok(stuck.height <= 62, `${view}: one row, ${stuck.height}px`);
+        assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), view);
+        await run(`document.querySelector('main').style.minHeight = ''; scrollTo(0, 0)`);
+      }
+    }));
+  }
+
+  for (const [width, height] of [[360, 440], [740, 360]]) {
+    it(`sticks the filters at the top on a short window ${width}x${height}`, () => device(width, height, true, async () => {
+      long(); await open(); await go('jobs'); await until(() => has('input[type="search"]'), 'Jobs');
+      await run(`document.querySelector('main').style.minHeight = '3000px'; scrollTo(0, 900)`);
+      await frames();
+      assert.ok(Math.abs((await rect('.filters')).top) < 1);
+      assert.ok((await rect('.side')).bottom <= 0);
+    }));
+  }
+  for (const [width, height, touch] of [[900, 900, false], [1440, 900, false]]) {
+    it(`sticks no filters at ${width}x${height}`, () => device(width, height, touch, async () => {
+      long();
+      await open();
+      await go('jobs');
+      await until(() => has('input[type="search"]'), 'Jobs');
+      assert.equal(await run(`getComputedStyle(document.querySelector('.filters')).position`), 'static');
+    }));
+  }
+
+  it('gives a phone’s search the width, with icons that keep their names', () => device(360, 740, true, async () => {
     await open();
-    const normal = await spacing();
-    const tight = async () => (await spacing())[0] !== normal[0];
-    assert.equal(await tight(), false);
-    world.job.pending = waiting(100);
-    await run(`document.documentElement.style.fontSize = '18px'`);
-    await until(async () => (await tight()) && oneLine(), 'larger text to tighten it');
-    await run(`document.documentElement.style.fontSize = ''`);
-    await until(async () => !(await tight()), 'the normal text to loosen it');
-    await send('Emulation.setDeviceMetricsOverride', { width: 420, height: 800, deviceScaleFactor: 1, mobile: false });
-    await until(async () => (await tight()) && oneLine(), 'a narrower window to tighten it');
-    await send('Emulation.setDeviceMetricsOverride', { width: 768, height: 800, deviceScaleFactor: 1, mobile: false });
-    await until(async () => (await spacing())[0].startsWith('15px 12px'), 'a wider one to loosen it');
+    await go('jobs');
+    await until(() => has('input[type="search"]'), 'Jobs');
+    const search = await run(`(() => { const el = document.querySelector('input[type="search"]'); return [el.getAttribute('aria-label'), el.placeholder, el.closest('label'), el.scrollWidth <= el.clientWidth]; })()`);
+    assert.deepEqual(search, ['Search title or job name', 'Search jobs', null, true]);
+    const buttons = await run(`[...document.querySelectorAll('.filters .btn')].map((el) => [el.textContent.trim(), el.title, el.querySelector('svg').getClientRects().length, el.querySelector('span').getBoundingClientRect().width, el.getAttribute('aria-pressed')])`);
+    assert.deepEqual(buttons, [['Show closed', 'Show closed', 1, 1, 'false'], ['List', 'List', 1, 1, 'true'], ['Board', 'Board', 1, 1, 'false']]);
+    const [field, row] = [await rect('.filters input'), await rect('.filters')];
+    assert.ok(field.width > 150 && row.height <= 62, `${field.width}px of search, ${row.height}px`);
+    await click('[data-focus="toggle-closed"]');
+    await until(() => has('[data-focus="toggle-closed"][aria-pressed="true"][title="Hide closed"]'), 'pressed');
   }));
+
+  it('leaves a wide window its words, and its search no label', () => device(1440, 900, false, async () => {
+    await open();
+    await click('[data-nav="jobs"]');
+    await until(() => has('input[type="search"]'), 'Jobs');
+    assert.equal(await run(`document.querySelector('input[type="search"]').placeholder`), 'Search title or job name');
+    assert.ok(!(await has('.filters label')));
+    assert.deepEqual(await run(`[...document.querySelectorAll('.filters .btn')].map((el) => [el.innerText.trim(), el.title, el.querySelector('svg').getClientRects().length])`), [['Show closed', '', 0], ['List', '', 0], ['Board', '', 0]]);
+  }));
+
+  it('opens a phone on the lists, keeps its own choice, and leaves the saved desktop one', async () => {
+    world.preferences = { theme: 'system', view: 'board', showClosed: false, collapsed: [], needsView: 'board' };
+    const chosen = () => run(`document.querySelector('[data-layout][aria-pressed="true"]').dataset.layout`);
+    await device(390, 844, true, async () => {
+      await open();
+      assert.equal(await chosen(), 'list');
+      assert.ok(!(await has('.board')));
+      await go('jobs');
+      await until(() => has('input[type="search"]'), 'Jobs');
+      assert.equal(await chosen(), 'list');
+      // Saving something else leaves the desktop's choice alone.
+      await click('[data-focus="toggle-closed"]');
+      await until(() => world.saved.length === 1, 'a save');
+      assert.deepEqual(world.saved[0], { showClosed: true });
+      await click('[data-focus="layout-board"]');
+      await until(() => has('.board'), 'the board');
+      await until(() => world.saved.length === 2, 'the choice saved');
+      assert.deepEqual(world.saved[1], { phoneView: 'board' });
+      await open();
+      await go('jobs');
+      await until(() => has('.board'), 'the phone’s board, remembered');
+      await click('[data-focus="layout-list"]');
+      await until(() => world.saved.length === 3, 'saved');
+    });
+    assert.deepEqual([world.preferences.view, world.preferences.phoneView], ['board', 'list']);
+    await device(1440, 900, false, async () => {
+      await open();
+      assert.equal(await chosen(), 'board');
+    });
+  });
+
+  for (const [width, address] of [[390, '/#abcdefghijklmnopqrstuvwxyz'], [1440, '/#abcdefghijklmnopqrstuvwxyz'], [390, '/panel.html'], [1440, '/panel.html']]) {
+    it(`reports an unsaved choice and clears it on success at ${width} in ${address}`, async () => {
+      world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+      world.refuse.preferences = 'Lock busy <img src=x onerror=alert(1)>.';
+      await device(width, 800, width === 390, async () => {
+        await visit(address);
+        await go('jobs');
+        await until(() => has('[data-focus="layout-board"]'), 'view choices');
+        await run(`window.prefAnnouncements = 0; new MutationObserver(() => { if (document.querySelector('#said').textContent.includes('wasn’t saved')) window.prefAnnouncements++; }).observe(document.querySelector('#said'), { childList: true, characterData: true, subtree: true });`);
+        const before = await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`);
+        await click('[data-focus="layout-board"]');
+        await see('[data-pref-error]', /wasn’t saved.*Lock busy <img/);
+        assert.equal(await run(`document.querySelector('[data-focus="layout-board"]').getAttribute('aria-pressed')`), 'true');
+        assert.equal(await run(`document.querySelector('#said').textContent`), 'Your setting wasn’t saved. Lock busy <img src=x onerror=alert(1)>.');
+        assert.equal(await run(`window.prefAnnouncements`), 1);
+        assert.equal(await has('[data-pref-error] img'), false);
+        assert.equal(await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`), before);
+        world.refuse.preferences = null;
+        await click('[data-focus="layout-list"]');
+        await until(async () => !(await has('[data-pref-error]')), 'saved message to clear');
+      });
+    });
+  }
+
+  it('does not announce each choice when settings are already unwritable', async () => {
+    await device(390, 800, true, async () => {
+      await open();
+      await go('jobs');
+      await click('[data-focus="layout-board"]');
+      assert.equal(await has('[data-pref-error]'), false);
+      assert.equal(world.saved.length, 0);
+    });
+  });
+
+  for (const [width, height] of [[390, 844], [740, 360], [1440, 900]]) {
+    it(`keeps failed-setting notices away from controls at ${width}x${height}`, async () => {
+      world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+      world.refuse.preferences = 'The lock is busy.';
+      world.evals = true;
+      checks.exercise = { status: 'ready', key: true, model: 'm', current: { state: 'running', id: EXERCISE, tier: 2,
+        prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: AT, steps: [], decision: null, finish: false,
+        cards: [], chat: { cursor: 0, agent: 'waiting', messages: [] } } };
+      const overlaps = () => run(`(() => {
+        const notice = document.querySelector('[data-pref-error]');
+        if (!notice) return [];
+        const a = notice.getBoundingClientRect();
+        return [...document.querySelectorAll('button, a, input, textarea, select')].filter(el => !notice.contains(el)).filter(el => {
+          const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+          return s.visibility !== 'hidden' && s.display !== 'none' && b.width && b.height &&
+            a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        }).map(el => el.getAttribute('data-focus') || el.id || el.textContent.trim());
+      })()`);
+      try {
+        await device(width, height, width !== 1440, async () => {
+          await open();
+          for (const view of ['needs', 'jobs']) {
+            await go(view);
+            await until(() => has('[data-focus="layout-board"]'), 'view choices');
+            await run(`document.querySelector('[data-focus="layout-board"]').focus()`);
+            const row = await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`);
+            await click('[data-focus="layout-board"]');
+            await see('[data-pref-error]', /wasn’t saved/);
+            assert.deepEqual(await overlaps(), [], `${view}: notice overlaps controls`);
+            assert.equal(await run(`JSON.stringify(document.querySelector('main .stick').getBoundingClientRect().toJSON())`), row);
+            await until(() => has('[data-action="prefs-dismiss"]'), 'Dismiss');
+            if (width !== 1440) assert.ok(await run(`document.querySelector('[data-action="prefs-dismiss"]').getBoundingClientRect().height >= 44`));
+            await run(`document.querySelector('[data-action="prefs-dismiss"]').focus()`);
+            await press1('Enter', 13);
+            assert.equal(await has('[data-pref-error]'), false);
+            assert.equal(await focusKey(), 'layout-board');
+            await click('[data-focus="layout-list"]');
+            await see('[data-pref-error]', /wasn’t saved/);
+          }
+          await go('evals');
+          await until(() => has('[data-tab="exercises"]'), 'Exercises');
+          await click('[data-tab="exercises"]');
+          await until(() => has('#chat-box'), 'exercise chat');
+          assert.equal(await has('[data-pref-error]'), false);
+          assert.deepEqual(await overlaps(), []);
+        });
+      } finally { delete checks.exercise; }
+    });
+  }
+
+  it('does not show a late settings failure after leaving and returning', async () => {
+    world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+    world.refuse.preferences = 'The lock is busy.';
+    world.hold.add('preferences');
+    await open();
+    await go('jobs');
+    await click('[data-focus="layout-board"]');
+    await until(() => world.held.length === 1, 'the held settings save');
+    await go('needs');
+    await go('jobs');
+    release('preferences');
+    await wait(100);
+    assert.equal(await has('[data-pref-error]'), false);
+    assert.doesNotMatch(await text('#said'), /wasn’t saved/);
+  });
 });

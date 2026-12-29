@@ -476,7 +476,7 @@ const TABS = {
 export function evals(ctx) {
   const tab = TABS[ctx.tab] ? ctx.tab : 'status';
   const head = `<header class="view-head"><h1 tabindex="-1" id="view-title">Evals</h1>
-    <nav class="segmented tabs" aria-label="Evals sections">${Object.entries(TABS).map(([id, t]) => button(t.name, `data-tab="${id}" data-focus="tab-${id}"${id === tab ? ' aria-current="page"' : ''}`)).join('')}</nav>
+    <div class="stick"><nav class="segmented tabs" aria-label="Evals sections">${Object.entries(TABS).map(([id, t]) => button(t.name, `data-tab="${id}" data-focus="tab-${id}"${id === tab ? ' aria-current="page"' : ''}`)).join('')}</nav></div>
     <p class="lead">${TABS[tab].intro}</p></header>`;
   const { report, error } = ctx.load;
   if (error) return `${head}<div class="notice">${icon('unavailable')}<div><strong>Couldn’t read the setup checks</strong><p>${esc(error)}</p>${actions(button(ctx.busy ? 'Checking…' : 'Retry', `data-recheck data-focus="setup-action" ${ctx.busy ? 'aria-disabled="true"' : ''}`))}</div></div>`;

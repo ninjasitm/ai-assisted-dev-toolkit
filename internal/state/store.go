@@ -37,6 +37,10 @@ var (
 	ErrUnsafePath = errors.New("state: unsafe path")
 )
 
+// TryFileLock takes the existing nonblocking exclusive file lock. Closing the
+// file releases it, including when its process exits.
+func TryFileLock(file *os.File) (bool, error) { return tryLock(file, true) }
+
 // ConflictError carries the revision the caller expected and the current one.
 // errors.Is(err, ErrConflict) is true.
 type ConflictError struct {

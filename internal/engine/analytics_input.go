@@ -285,6 +285,19 @@ func analyticsStore(root string) (string, error) {
 	return factoryStateDir(repo, "")
 }
 
+// ProjectStateFolder returns the protected Factory state folder for a checkout.
+func ProjectStateFolder(root string) (string, error) {
+	dir, err := analyticsStore(root)
+	if err != nil {
+		return "", err
+	}
+	if dir == "" {
+		return "", errors.New("not a project checkout")
+	}
+	err = inPrivate(dir, filepath.Join(dir, "placeholder"), true, func(*os.Root, string) error { return nil })
+	return dir, err
+}
+
 // EnableAnalytics applies the same project-scoped switch as analytics on.
 func EnableAnalytics(root string) (any, contract.ExitCode, error) {
 	dir, err := analyticsStore(root)
