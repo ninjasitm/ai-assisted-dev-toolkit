@@ -18,7 +18,46 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
+
+func TestPrivateReplaceRefusesSwappedFiles(t *testing.T) {
+	for _, swapped := range []string{"temporary", "target"} {
+		t.Run(swapped, func(t *testing.T) {
+			dir := t.TempDir()
+			target := filepath.Join(dir, "settings")
+			write(t, target, "old")
+			name := target
+			err := writePrivateWith(dir, target, []byte("new"), func(retry func() error) error {
+				// Simulate a swap after the first rename attempt was blocked.
+				if swapped == "temporary" {
+					names, err := filepath.Glob(filepath.Join(dir, "tmp-*"))
+					if err != nil || len(names) != 1 {
+						t.Fatalf("expected one temporary file: %v, %v", names, err)
+					}
+					name = names[0]
+				}
+				if err := os.Rename(name, name+".old"); err != nil {
+					t.Fatal(err)
+				}
+				write(t, name, "replacement")
+				return retry()
+			})
+			if !errors.Is(err, state.ErrUnsafePath) {
+				t.Fatalf("wanted ownership refusal, got %v", err)
+			}
+			if data, err := os.ReadFile(name); err != nil || string(data) != "replacement" {
+				t.Fatalf("replacement: %q, %v", data, err)
+			}
+			if swapped == "temporary" {
+				if data, err := os.ReadFile(target); err != nil || string(data) != "old" {
+					t.Fatalf("target: %q, %v", data, err)
+				}
+			}
+		})
+	}
+}
 
 func windowsRenameDenied(err error) bool {
 	const sharingViolation = syscall.Errno(32)
@@ -351,8 +390,9 @@ var touching = map[string][]string{
 		"OpenFile", "OpenInRoot", "OpenRoot", "ReadDir", "ReadFile", "Remove", "RemoveAll", "Rename", "Symlink", "Truncate", "WriteFile"},
 	"syscall": {"Chmod", "Creat", "CreateFile", "DeleteFile", "Link", "Mkdir", "MoveFile", "Open", "RemoveDirectory", "Rename", "Rmdir",
 		"Symlink", "Truncate", "Unlink"},
-	"ioutil": {"ReadDir", "ReadFile", "TempDir", "TempFile", "WriteFile"},
-	"state":  {"ReadRegular"},
+	"ioutil":      {"ReadDir", "ReadFile", "TempDir", "TempFile", "WriteFile"},
+	"filereplace": {"Rename", "Replace"},
+	"state":       {"ReadRegular"},
 }
 
 func TestOnlyThisFileTouchesTheStore(t *testing.T) {

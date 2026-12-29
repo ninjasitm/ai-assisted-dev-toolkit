@@ -94,7 +94,7 @@ func (r *frig) as(root string, req map[string]any) (factoryResult, contract.Exit
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	out, code, err := factoryTransition(root, r.storeDir, data, chatSource)
+	out, code, err := factoryTransition(r.t.Context(), root, r.storeDir, data, chatSource)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -1410,7 +1410,7 @@ func (r *frig) browser(req map[string]any) (factoryResult, contract.ExitCode) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	out, code, err := AnswerFromBrowser(r.main, r.storeDir, data)
+	out, code, err := AnswerFromBrowser(r.t.Context(), r.main, r.storeDir, data)
 	if err != nil {
 		r.t.Fatal(err)
 	}

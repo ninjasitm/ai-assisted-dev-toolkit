@@ -602,7 +602,7 @@ func TestDeliveryClaimIsForOneJob(t *testing.T) {
 	r.delivery(request(map[string]any{"op": "own", "job": "other", "incarnation": inc, "decisionID": other.DecisionID, "session": "ses_a"}))
 	data := request(map[string]any{"op": "answer", "job": "other", "incarnation": inc, "replyID": "r2",
 		"decisionID": other.DecisionID, "viewedDigest": other.ContentDigest, "answer": map[string]any{"selected": []string{"a"}}})
-	if _, code, err := AnswerFromBrowser(r.main, r.storeDir, []byte(data)); err != nil || code != contract.ExitOK {
+	if _, code, err := AnswerFromBrowser(t.Context(), r.main, r.storeDir, []byte(data)); err != nil || code != contract.ExitOK {
 		t.Fatal(code, err)
 	}
 	// The older answer belongs to the first job; the session now works on the other.

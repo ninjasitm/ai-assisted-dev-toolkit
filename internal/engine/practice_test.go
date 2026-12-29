@@ -251,11 +251,11 @@ func TestPracticeOnlyTheUserApproves(t *testing.T) {
 		t.Fatalf("the build began without approval: %v", out)
 	}
 	// The page of the user's own project, and an answer without the capability.
-	if out, code, err := AnswerFromBrowser(x.e.Project(), "", answerTo(d, "approve")); err != nil || code != contract.ExitRefused {
+	if out, code, err := AnswerFromBrowser(t.Context(), x.e.Project(), "", answerTo(d, "approve")); err != nil || code != contract.ExitRefused {
 		t.Fatal(out, code, err)
 	}
 	other := &Exercise{dir: x.e.dir, id: x.e.id, capability: bytes.Repeat([]byte{7}, 32)}
-	if out, code, _ := factoryTransition(x.e.Project(), "", answerTo(d, "approve"), browserSource, other); code != contract.ExitRefused {
+	if out, code, _ := factoryTransition(t.Context(), x.e.Project(), "", answerTo(d, "approve"), browserSource, other); code != contract.ExitRefused {
 		t.Fatal("a wrong capability was taken", out)
 	}
 	if out, code, _ := x.e.Answer(strings.Repeat("0", 32), answerTo(d, "approve")); code != contract.ExitRefused {
@@ -379,7 +379,7 @@ func TestPracticeAndRealJobsStayApart(t *testing.T) {
 	r := &frig{t: t, main: x.main, wt: x.wt, storeDir: x.storeDir}
 	r.create("awaiting-spec")
 	r.approve("s1", "spec_confirmation")
-	if out, code, _ := factoryTransition(x.main, "", []byte(`{"schemaVersion":1,"op":"answer","job":"mine"}`), browserSource, x.e); code != contract.ExitRefused || out.(factoryResult).Code != "practice_mismatch" {
+	if out, code, _ := factoryTransition(t.Context(), x.main, "", []byte(`{"schemaVersion":1,"op":"answer","job":"mine"}`), browserSource, x.e); code != contract.ExitRefused || out.(factoryResult).Code != "practice_mismatch" {
 		t.Error("an exercise answered a real job", out)
 	}
 }

@@ -9,6 +9,7 @@ package engine
 // itself, and what lies beside it (index, <store>.delivery).
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -16,8 +17,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -161,16 +164,54 @@ func removeTemporary(dir *os.Root, name string, identity fs.FileInfo) {
 // writePrivate puts a new file at p. One that is there, or that a link there
 // leads to, is never opened: it may have another name that is somebody else's.
 func writePrivate(stateDir, p string, data []byte) error {
+	// Some callers hold the consent or private-store lock.
+	return writePrivateWith(stateDir, p, data, func(rename func() error) error {
+		return filereplace.Rename(context.Background(), 250*time.Millisecond, rename)
+	})
+}
+
+func writePrivateWith(stateDir, p string, data []byte, replace func(func() error) error) error {
 	return inPrivate(stateDir, p, true, func(dir *os.Root, name string) error {
+		target, err := dir.Lstat(name)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		tmp, identity, err := writeTemporary(dir, data)
 		if err != nil {
 			return err
 		}
-		if err = dir.Rename(tmp, name); err != nil {
+		var ownership error
+		err = replace(func() error {
+			if ownership = checkPrivateIdentity(dir, name, target); ownership != nil {
+				return ownership
+			}
+			if ownership = checkPrivateIdentity(dir, tmp, identity); ownership != nil {
+				return ownership
+			}
+			return dir.Rename(tmp, name)
+		})
+		if ownership != nil {
+			err = ownership
+		}
+		if err != nil {
 			removeTemporary(dir, tmp, identity)
 		}
 		return err
 	})
+}
+
+func checkPrivateIdentity(dir *os.Root, name string, expected fs.FileInfo) error {
+	now, err := dir.Lstat(name)
+	switch {
+	case err == nil && expected != nil && os.SameFile(now, expected):
+		return nil
+	case errors.Is(err, fs.ErrNotExist) && expected == nil:
+		return nil
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return err
+	default:
+		return state.ErrUnsafePath
+	}
 }
 
 // createPrivate puts a new file at p, whole or not at all, and fails with

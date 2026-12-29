@@ -46,13 +46,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 )
 
 const (
@@ -212,12 +212,7 @@ func (s *Store) writeSettings(c settings) error {
 		if info, err := dir.Lstat(name); err == nil && (!info.Mode().IsRegular() || Redirects(info)) {
 			return ErrUnsafePath
 		}
-		err = dir.Rename(tmp, name)
-		// Windows refuses while someone has the old one open to read.
-		for try := 0; err != nil && runtime.GOOS == "windows" && try < 50; try++ {
-			time.Sleep(10 * time.Millisecond)
-			err = dir.Rename(tmp, name)
-		}
+		err = filereplace.Rename(context.Background(), 500*time.Millisecond, func() error { return dir.Rename(tmp, name) })
 		if err == nil {
 			err = syncAnalyticsRoot(dir)
 			if err == nil {

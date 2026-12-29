@@ -6,6 +6,7 @@ package factoryui
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,6 +18,8 @@ import (
 	"slices"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 )
 
 const (
@@ -164,7 +167,7 @@ func loadPreferences(main string) (preferences, error) {
 
 // savePreferences replaces the file atomically. It writes nothing when the
 // settings already are what was asked for.
-func savePreferences(main string, p preferences) error {
+func savePreferences(ctx context.Context, main string, p preferences) error {
 	current, err := loadPreferences(main)
 	if err != nil {
 		return err
@@ -201,7 +204,7 @@ func savePreferences(main string, p preferences) error {
 	if err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, prefsFile))
+	return filereplace.Replace(ctx, tmp.Name(), filepath.Join(dir, prefsFile), filereplace.DefaultWait)
 }
 
 var errPrefsKept = apiError{409, "changed", "The settings file was left as it is. Fix or remove .nitm/factory-ui.json."}
@@ -223,7 +226,7 @@ func servePreferences(w http.ResponseWriter, r *http.Request, main string) {
 			return
 		}
 		prefsLock.Lock()
-		err = savePreferences(main, p)
+		err = savePreferences(r.Context(), main, p)
 		prefsLock.Unlock()
 		switch {
 		case errors.Is(err, errPrefs):

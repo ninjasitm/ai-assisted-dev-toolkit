@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -160,7 +161,7 @@ func TestLateMirrorHelper(t *testing.T) {
 	}
 	os.Stdout.WriteString("read\n")
 	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
-	_, err = f.writeMirror(j)
+	_, err = f.writeMirror(j, filereplace.DefaultWait)
 	os.Stdout.WriteString("wrote " + map[bool]string{true: "deleted", false: "other"}[errors.Is(err, errDeleted)] + "\n")
 	os.Exit(0)
 }
@@ -268,7 +269,7 @@ func TestMirrorRacesCleanup(t *testing.T) {
 				case <-stop:
 					return
 				default:
-					_, _ = f.writeMirror(j)
+					_, _ = f.writeMirror(j, filereplace.DefaultWait)
 				}
 			}
 		}()

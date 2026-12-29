@@ -2,6 +2,7 @@ package roadmap
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 )
 
 // Status is the consistency state of the roadmap pair.
@@ -78,11 +81,17 @@ type Repo struct {
 	// Root is the repository or worktree root directory.
 	Root string
 	// write is replaceable in tests to simulate partial writes.
-	write func(path string, data []byte) error
+	write func(ctx context.Context, path string, data []byte) error
+	ctx   context.Context
 }
 
 // Open returns a Repo for root. It performs no I/O.
-func Open(root string) *Repo { return &Repo{Root: root, write: atomicWrite} }
+func Open(root string) *Repo { return OpenContext(context.Background(), root) }
+
+// OpenContext uses ctx to bound waits during replacement of the roadmap files.
+func OpenContext(ctx context.Context, root string) *Repo {
+	return &Repo{Root: root, write: atomicWrite, ctx: ctx}
+}
 
 func (r *Repo) abs(rel string) string { return filepath.Join(r.Root, filepath.FromSlash(rel)) }
 
@@ -341,6 +350,10 @@ func firstMessage(rep *Report) string {
 // JSON rm was decoded from (Report.JSONDigest); the file is not re-read, so
 // the rendered identity cannot drift from the rendered content.
 func (r *Repo) writePair(res *Result, jb []byte, rm *contract.Roadmap, digest string) error {
+	ctx := r.ctx
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := r.ensureDocs(); err != nil {
 		return err
 	}
@@ -351,17 +364,19 @@ func (r *Repo) writePair(res *Result, jb []byte, rm *contract.Roadmap, digest st
 		}
 		src.Normalize()
 		digest = contract.Digest(jb)
-		if err := r.write(r.abs(JSONPath), jb); err != nil {
+		if err := r.write(ctx, r.abs(JSONPath), jb); err != nil {
 			return err
 		}
 		res.Wrote = append(res.Wrote, JSONPath)
+		// JSON is committed; finish its Markdown with the same short rename budget.
+		ctx = context.WithoutCancel(ctx)
 	} else {
 		if rm == nil || digest == "" {
 			return fmt.Errorf("%w: render source required", ErrInvalid)
 		}
 		src = *rm
 	}
-	if err := r.write(r.abs(MarkdownPath), Render(src, digest)); err != nil {
+	if err := r.write(ctx, r.abs(MarkdownPath), Render(src, digest)); err != nil {
 		return err
 	}
 	res.Wrote = append(res.Wrote, MarkdownPath)
@@ -520,7 +535,7 @@ func (r *Repo) ResolveMarkdown(a Authority) (*Result, error) {
 		return res, err
 	}
 	keep := MarkdownPath + ".preserved-" + contract.Digest(md)[len("sha256:"):][:12]
-	if err := r.write(r.abs(keep), md); err != nil {
+	if err := r.write(r.ctx, r.abs(keep), md); err != nil {
 		return res, err
 	}
 	res.Wrote = append(res.Wrote, keep)
@@ -542,55 +557,6 @@ func (r *Repo) syncLocked(res *Result) error {
 	var err error
 	res.Report, err = r.Inspect()
 	return err
-}
-
-// CopyPair copies a consistent pair from src into dst (for example when
-// creating a worktree whose tracked files are not yet present). The pair is
-// copied verbatim. dst having an identical pair is a no-op; any other
-// existing dst content is ErrConflict and is not overwritten; an inconsistent
-// src is ErrInconsistent.
-func CopyPair(src, dst *Repo, a Authority) (*Result, error) {
-	srep, err := src.Inspect()
-	if err != nil {
-		return nil, err
-	}
-	if !srep.Consistent() {
-		return &Result{Report: srep, Wrote: []string{}}, fmt.Errorf("%w: source %s", ErrInconsistent, srep.Status)
-	}
-	drep, err := dst.Inspect()
-	if err != nil {
-		return nil, err
-	}
-	res := &Result{Report: drep, Wrote: []string{}}
-	if drep.Consistent() && drep.JSONDigest == srep.JSONDigest && drep.MarkdownDigest == srep.MarkdownDigest {
-		return res, nil
-	}
-	if drep.Status != StatusMissing || drep.JSONDigest != "" || drep.MarkdownDigest != "" {
-		return res, fmt.Errorf("%w: destination already has different roadmap content", ErrConflict)
-	}
-	if !a.Write {
-		return res, fmt.Errorf("%w: copy roadmap pair", ErrNotAuthorized)
-	}
-	unlock, err := dst.lock()
-	if err != nil {
-		return res, err
-	}
-	defer unlock()
-	if d2, _ := dst.Inspect(); d2 == nil || d2.Status != StatusMissing || d2.JSONDigest != "" || d2.MarkdownDigest != "" {
-		return res, fmt.Errorf("%w: destination changed concurrently", ErrStale)
-	}
-	for _, rel := range []string{JSONPath, MarkdownPath} {
-		b, _, err := src.readRegular(rel)
-		if err != nil {
-			return res, err
-		}
-		if err := dst.write(dst.abs(rel), b); err != nil {
-			return res, err
-		}
-		res.Wrote = append(res.Wrote, rel)
-	}
-	res.Report, err = dst.Inspect()
-	return res, err
 }
 
 // lock takes the exclusive writer lock docs/.roadmap.lock (not part of
@@ -626,7 +592,7 @@ func (r *Repo) BreakLock(a Authority) error {
 
 // atomicWrite writes data to a temp file in the target directory, syncs and
 // renames it over path, so readers never observe a partial file.
-func atomicWrite(path string, data []byte) error {
+func atomicWrite(ctx context.Context, path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".roadmap-"+strconv.Itoa(os.Getpid())+"-*.tmp")
 	if err != nil {
 		return err
@@ -652,7 +618,11 @@ func atomicWrite(path string, data []byte) error {
 	if err := os.Chmod(tmp, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// The lock covers both files; pending retirement waits only about 200 ms.
+	if err := filereplace.Replace(ctx, tmp, path, 75*time.Millisecond); err != nil {
 		return err
 	}
 	ok = true

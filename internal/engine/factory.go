@@ -27,6 +27,7 @@ import (
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/execution"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -371,8 +372,8 @@ type factoryRun struct {
 }
 
 // An empty stateDir selects the repository's private default.
-func factoryTransition(root, stateDir string, data []byte, source answerSource, exercise ...*Exercise) (any, contract.ExitCode, error) {
-	result, err := runFactory(root, stateDir, data, source, exercise...)
+func factoryTransition(ctx context.Context, root, stateDir string, data []byte, source answerSource, exercise ...*Exercise) (any, contract.ExitCode, error) {
+	result, err := runFactory(ctx, root, stateDir, data, source, exercise...)
 	result.SchemaVersion = contract.SchemaVersion
 	exit := contract.ExitOK
 	if err != nil {
@@ -406,7 +407,7 @@ func factoryTransition(root, stateDir string, data []byte, source answerSource, 
 // autoArchiveTimeout bounds what a create waits for the archive sweep.
 const autoArchiveTimeout = 500 * time.Millisecond
 
-func runFactory(root, stateDir string, data []byte, source answerSource, exercise ...*Exercise) (out factoryResult, err error) {
+func runFactory(ctx context.Context, root, stateDir string, data []byte, source answerSource, exercise ...*Exercise) (out factoryResult, err error) {
 	f := &factoryRun{source: source}
 	if err := contract.Decode(bytes.NewReader(data), &f.req); err != nil {
 		return out, invalid("invalid_request", decodeFault(err))
@@ -450,7 +451,7 @@ func runFactory(root, stateDir string, data []byte, source answerSource, exercis
 	if source == browserSource {
 		timeout = gitTimeout
 	}
-	f.useGit(context.Background(), timeout)
+	f.useGit(ctx, timeout)
 	if stateDir, err = factoryStateDir(f.repo, stateDir); err != nil {
 		return out, err
 	}
@@ -509,7 +510,11 @@ func runFactory(root, stateDir string, data []byte, source answerSource, exercis
 		}
 	}
 	rel := "factory/jobs/" + job.ID + "/job.json"
-	job, err = f.writeMirror(job)
+	mirrorWait := filereplace.DefaultWait
+	if source == oracleSource {
+		mirrorWait = consentMirrorWait
+	}
+	job, err = f.writeMirror(job, mirrorWait)
 	if errors.Is(err, errDeleted) {
 		return factoryResult{}, err // what was saved went with it
 	}
@@ -1315,7 +1320,10 @@ func mirrorBytes(j state.Job) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func (f *factoryRun) replaceMirror(j state.Job, path string) error {
+// Publication and Oracle replies hold the consent lock, whose waiters give up after 2s.
+const consentMirrorWait = 500 * time.Millisecond
+
+func (f *factoryRun) replaceMirror(j state.Job, path string, deadline time.Time) error {
 	if err := f.jobWritable(j.ID); err != nil {
 		return err
 	}
@@ -1336,7 +1344,11 @@ func (f *factoryRun) replaceMirror(j state.Job, path string) error {
 	_, werr := tmp.Write(data)
 	err = errors.Join(werr, tmp.Chmod(0o600), tmp.Sync(), tmp.Close())
 	if err == nil {
-		err = os.Rename(tmp.Name(), path)
+		ctx := context.Background()
+		if f.repo.check != nil {
+			ctx = f.repo.check.ctx
+		}
+		err = filereplace.Replace(ctx, tmp.Name(), path, time.Until(deadline))
 	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
@@ -1346,13 +1358,18 @@ func (f *factoryRun) replaceMirror(j state.Job, path string) error {
 
 // writeMirror atomically replaces job.json, then rewrites it if a concurrent
 // writer committed meanwhile, so the last rename always shows the last commit.
-func (f *factoryRun) writeMirror(j state.Job) (state.Job, error) {
+func (f *factoryRun) writeMirror(j state.Job, wait time.Duration) (state.Job, error) {
+	return f.reconcileMirror(j, wait, f.replaceMirror)
+}
+
+func (f *factoryRun) reconcileMirror(j state.Job, wait time.Duration, replace func(state.Job, string, time.Time) error) (state.Job, error) {
 	path := f.mirrorPath()
+	deadline := time.Now().Add(wait)
 	for n := 0; n < 100; n++ {
 		if cleaned(j) {
 			return j, nil // its folder has left factory/jobs
 		}
-		err := f.privately(j, func() error { return f.replaceMirror(j, path) })
+		err := f.privately(j, func() error { return replace(j, path, deadline) })
 		if errors.Is(err, errArchived) {
 			return j, nil // saved, and the record went to the archive with the job
 		}

@@ -59,7 +59,7 @@ type exercise interface {
 	Question(engine.PracticeQuestion) error
 	UseCard(string) (engine.ExerciseCard, error)
 	CardSent(string)
-	Answer(id string, data []byte) (any, contract.ExitCode, error)
+	AnswerContext(ctx context.Context, id string, data []byte) (any, contract.ExitCode, error)
 	Now() (engine.ExerciseNow, error)
 	Finish() error
 	Stop() error
@@ -441,7 +441,7 @@ func (s *server) exercise(ctx context.Context, w http.ResponseWriter, data []byt
 	code := ""
 	switch action {
 	case "answer":
-		s.answerExercise(w, r, answer)
+		s.answerExercise(ctx, w, r, answer)
 		return
 	case "stop", "finish":
 		if action == "finish" {
@@ -548,13 +548,13 @@ func (s *server) startExercise(ctx context.Context, w http.ResponseWriter, body 
 	s.evals(ctx, w)
 }
 
-func (s *server) answerExercise(w http.ResponseWriter, r *exerciseRun, answer answerRequest) {
+func (s *server) answerExercise(ctx context.Context, w http.ResponseWriter, r *exerciseRun, answer answerRequest) {
 	data, err := json.Marshal(answer)
 	if err != nil {
 		fail(w, errInternal)
 		return
 	}
-	result, _, err := r.Answer(r.ID(), data)
+	result, _, err := r.AnswerContext(ctx, r.ID(), data)
 	switch {
 	case errors.Is(err, engine.ErrExerciseOver):
 		fail(w, errExerciseEnded)
