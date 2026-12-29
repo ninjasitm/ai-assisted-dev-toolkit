@@ -188,6 +188,30 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-6",
+      "title": "Start an accepted job from the app, without going back to the chat (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "New status \"Ready to start\" between Plan and Build for a job whose plan is accepted but whose build hasn't started: its own column on the board, its own group in the list and under Needs you, and its own count in the Jobs overview",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Start button on the job and its card, in the app and the panel: the job's agent begins the build in its own chat, or in a new one if that chat is gone. The job then shows Starting and Building, or why it couldn't start. Autonomous runs carry on by themselves",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
