@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
@@ -30,7 +31,7 @@ func (f *factoryRun) uncommitted(j state.Job) *uncommitted {
 	out, err := r.git("--work-tree="+r.Checkout, "status", "--porcelain", "--", ":(top)", ":(top,exclude)factory/jobs")
 	if err != nil {
 		u.Note = "Uncommitted changes could not be checked; run git status there and find out who owns any."
-		if err == ErrGitUnavailable {
+		if errors.Is(err, ErrGitUnavailable) {
 			u.Note = err.Error() + " Uncommitted changes were not checked."
 		}
 		return u

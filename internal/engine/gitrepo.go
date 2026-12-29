@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
@@ -35,12 +36,12 @@ var ErrGitUnavailable = waiting("git_unavailable", "Git didn't answer in time or
 type gitCheck struct {
 	ctx     context.Context
 	timeout time.Duration
-	failed  bool
+	failed  error
 }
 
 func (r gitRepo) gitFailure() error {
-	if r.check != nil && r.check.failed {
-		return ErrGitUnavailable
+	if r.check != nil {
+		return r.check.failed
 	}
 	return nil
 }
@@ -154,22 +155,54 @@ func (r gitRepo) output(args ...string) ([]byte, error) {
 		}
 	}
 	out, err := cmd.Output()
-	if gitInterrupted(ctx, err) {
+	if fault := gitInterruption(ctx, err); fault != nil {
 		if r.check != nil {
-			r.check.failed = true
+			r.check.failed = fault
 		}
-		return nil, ErrGitUnavailable
+		return nil, fault
 	}
 	return out, err
 }
 
-func gitInterrupted(ctx context.Context, err error) bool {
+type gitFailureReason struct{ error }
+
+func (e gitFailureReason) Is(target error) bool { return target == ErrGitUnavailable }
+func (e gitFailureReason) Unwrap() error        { return e.error }
+
+// Keep only a fixed reason: process errors can carry paths, arguments or stderr.
+func gitInterruption(ctx context.Context, err error) error {
 	if err == nil {
-		return false
+		return nil
 	}
 	var exit *exec.ExitError
-	return ctx.Err() != nil || !errors.As(err, &exit) ||
-		exit.ExitCode() < 0 || exit.ExitCode() == 126 || exit.ExitCode() == 127
+	var reason string
+	switch {
+	case ctx.Err() == context.DeadlineExceeded:
+		reason = "deadline exceeded"
+	case ctx.Err() == context.Canceled:
+		reason = "cancelled"
+	case errors.Is(err, exec.ErrWaitDelay):
+		reason = "output pipe stayed open"
+	case errors.Is(err, exec.ErrNotFound):
+		reason = "Git executable not found"
+	case errors.Is(err, syscall.EAGAIN):
+		reason = "resources temporarily unavailable (EAGAIN)"
+	case errors.Is(err, syscall.ETXTBSY):
+		reason = "executable busy (ETXTBSY)"
+	case errors.Is(err, syscall.EMFILE), errors.Is(err, syscall.ENFILE):
+		reason = "too many open files"
+	case !errors.As(err, &exit):
+		reason = "could not start or communicate with Git"
+	case exit.ExitCode() < 0:
+		reason = "terminated by a signal"
+	case exit.ExitCode() == 126:
+		reason = "launcher could not execute Git (exit 126)"
+	case exit.ExitCode() == 127:
+		reason = "launcher could not find Git (exit 127)"
+	default:
+		return nil
+	}
+	return gitFailureReason{waiting("git_unavailable", ErrGitUnavailable.Error()+" Reason: "+reason+".")}
 }
 
 // rev returns the commit a full reference name or HEAD points at.

@@ -208,8 +208,10 @@ func tool(ctx context.Context, dir string, env []string, input, name string, arg
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.WaitDelay = dir, env, &out, gitPipeDelay
 	cmd.Stdin = strings.NewReader(input)
 	err := cmd.Run()
-	if name == "git" && gitInterrupted(ctx, err) {
-		return "", ErrGitUnavailable
+	if name == "git" {
+		if fault := gitInterruption(ctx, err); fault != nil {
+			return "", fault
+		}
 	}
 	return string(out.data), err
 }
