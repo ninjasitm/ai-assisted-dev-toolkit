@@ -14,6 +14,8 @@ test('only Windows full-template suites get the larger file budget', () => {
   assert.equal(fileTimeout(full, 'linux'), 300000);
   assert.equal(fileTimeout(full, 'win32'), 1200000);
   assert.equal(fileTimeout('test/relevance.test.js', 'win32'), 300000);
+  assert.equal(fileTimeout('test/evals-adversarial.test.js', 'linux'), 1200000);
+  assert.equal(fileTimeout('test/relevance.test.js', 'linux'), 300000);
 });
 
 test('runs later files after failures, bounds hangs and reports their first errors', async t => {
