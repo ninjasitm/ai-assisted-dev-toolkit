@@ -121,7 +121,7 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Commit one small summary file per job to .nitm/analytics, written before review: stages, results, times, review rounds, rework and tokens, plus the toolkit version, setup checks and exercise results. Files are never edited, so machines and branches can't conflict; results that come after the review go along with the next job",
+          "title": "Commit one small summary file per job to .nitm/analytics, in a folder for each machine, written before review: stages, results, times, review rounds, rework and tokens, plus the toolkit version, setup checks and exercise results. Files are never edited, so machines and branches can't conflict; results that come after the review go along with the next job",
           "dependsOn": [],
           "stories": []
         },
@@ -141,7 +141,7 @@
         },
         {
           "id": "P-4",
-          "title": "History from every machine in the app and panel, with milestones taken from the roadmap",
+          "title": "Analytics and history in the app and panel for all machines together or one at a time, with milestones taken from the roadmap",
           "dependsOn": [
             "P-1",
             "P-3"
