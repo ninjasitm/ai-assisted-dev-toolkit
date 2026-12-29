@@ -158,6 +158,30 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-5",
+      "title": "See at a glance where all jobs stand and what's due, on the Jobs page (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Overview at the top of the Jobs page: a progress bar for merged jobs out of the total, and counts for Spec, Plan, Build, Review, Approve and Stuck that show only those jobs when clicked",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Filters like in Analytics: all, day, week, month or year, by due date or last activity, plus For you, Stuck, Overdue and Closed. The bar and counts follow the filters, and the page says when jobs waiting for you fall outside the chosen dates",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
