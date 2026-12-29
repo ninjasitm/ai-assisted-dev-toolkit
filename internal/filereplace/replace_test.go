@@ -74,3 +74,18 @@ func TestAlreadyCancelled(t *testing.T) {
 		t.Fatalf("got %v, want context.Canceled", err)
 	}
 }
+
+func TestDeleteRetriesOnlySharing(t *testing.T) {
+	now := time.Unix(0, 0)
+	calls := 0
+	err := retryDelete(context.Background(), time.Second, func() error {
+		calls++
+		if calls == 1 {
+			return syscall.Errno(32)
+		}
+		return syscall.Errno(5)
+	}, func() time.Time { return now }, func(_ context.Context, d time.Duration) bool { now = now.Add(d); return true })
+	if calls != 2 || !errors.Is(err, syscall.Errno(5)) {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}

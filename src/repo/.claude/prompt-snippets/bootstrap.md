@@ -23,6 +23,7 @@ Read detail files from `.claude/prompt-snippets/` of the same trusted source, on
 | Confirmed tracker, none of those three | nothing | report "tracker discovery unavailable"; continue |
 | No tracker, or `"trackers": []` | nothing | report "local roadmap only"; continue |
 | A UI (or unsure), Copilot, Codex, or an external or missing skill | `bootstrap-extras.md` | continue |
+| `.nitm/UPGRADE-REVIEW.md` exists | `bootstrap-upgrade-review.md`, after Step 6 and before the Step 7 report | required; don't hand-merge its files earlier |
 
 ## OpenCode version preflight (before any changes)
 
@@ -58,7 +59,7 @@ Guided patch and upgrade load it once, before any change, and hold it through ap
 - **Statuses.** *Applied* means written. *Pending* means unwritten or waiting. *Reviewer-accepted* means an independent reviewer returned PASS on the current outcome, after verification. Guided patch and upgrade need the user's approval to write and answers to unresolved required questions, but no final human acceptance vote. Human approvals given during bootstrap are established. Name each blocked item's next action.
 - **Removals need explicit approval:** only unmodified toolkit-owned files, after a backup, separate approval and scoped reference cleanup. Never remove custom, modified, global, or unknown files.
 - **Retirement is not removal.** Never install external skills or change permissions automatically.
-- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. Manual copies do not run it.
+- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list. Manual copies do not run it.
 
 ## Steps
 
@@ -76,8 +77,8 @@ An uncited value is a question, not a default; park the work that depends on it.
 
 - Manifests, README, config: `{{PROJECT_NAME}}` (else directory name), `{{PROJECT_DESCRIPTION}}`, `{{LANGUAGE}}`, `{{FRAMEWORK}}`, `{{RUNTIME_VERSION}}`, `{{DATABASE}}`, `{{TEST_FRAMEWORK}}`, `{{SRC_DIR}}`, `{{TEST_DIR}}`, `{{FILE_EXTENSION}}`
 - `{{DEPLOY_PLATFORM}}`: deployment config (platform files, Dockerfile, CI deploy jobs)
-- **Deployment:** fill `DEPLOY.md` (root) per environment from CI triggers, platform files, deploy scripts and, read-only, the forge's deployment history; name each source. Then ask once per environment, skippable: what is missing, how to bring back the last healthy version, anything to add to "Ask first", and whether autonomous runs may deploy there (`yes`, `ask`, `never`). Ask the same once for merging pull requests. Skipped answers stay `not known yet` and `ask`, and don't hold up completion. Move facts from an older deployment rule under `.claude/rules-snippets/` or the project's own deploy guide into these sections (merged with the user's yes; nothing is lost): commands and platforms into Deploys and Starts when, checks into Checks before, health checks into Proof, approvals into Ask first. Environment variables and CI facts that fit no section stay in the file under their own heading, never dropped. For Production, check read-only whether the platform or forge requires an approval (such as a GitHub environment with required reviewers); note the answer and its source in that section. If none, recommend one once, in one sentence. Never change that setting yourself.
-- Lockfile, scripts, task runner: `{{PACKAGE_MANAGER}}`, `{{SETUP_COMMAND}}` (a `setup` script or Makefile target wins over the lockfile install), `{{DEV_COMMAND}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`, `{{BUILD_COMMAND}}`
+- **Deployment:** if `notNeeded` in `.nitm/toolkit.json` lists `deploy.guide`, ask nothing here. If the operator says this project needs no deployment guide, record it with `node "$SOURCE_ROOT/bin/cli.js" not-needed deploy.guide` (npm path) and go on with the next point. Otherwise fill `DEPLOY.md` (root) per environment from CI triggers, platform files, deploy scripts and, read-only, the forge's deployment history; name each source. Then ask once per environment, skippable: what is missing, how to bring back the last healthy version, anything to add to "Ask first", and whether autonomous runs may deploy there (`yes`, `ask`, `never`). Ask the same once for merging pull requests. Skipped answers stay `not known yet` and `ask`, and don't hold up completion. An environment the project does not have: delete its whole section from DEPLOY.md. If merging deploys nothing, write exactly `- **Merging into the default branch deploys to:** none` (nothing after `none`; a source note goes on its own line under Merging). Move facts from an older deployment rule under `.claude/rules-snippets/` or the project's own deploy guide into these sections (merged with the user's yes; nothing is lost): commands and platforms into Deploys and Starts when, checks into Checks before, health checks into Proof, approvals into Ask first. Environment variables and CI facts that fit no section stay in the file under a `### Notes` heading within Rules, never dropped. If Production exists, check read-only whether the platform or forge requires an approval (such as a GitHub environment with required reviewers); note the answer and its source in that section. If none, recommend one once, in one sentence. Never change that setting yourself.
+- Lockfile, scripts, task runner: `{{PACKAGE_MANAGER}}`, `{{SETUP_COMMAND}}` (a `setup` script or Makefile target wins over the lockfile install), `{{DEV_COMMAND}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`, `{{BUILD_COMMAND}}`, `{{CHECK_TYPES_COMMAND}}`, `{{FORMAT_COMMAND}}`, `{{TEST_COVERAGE_COMMAND}}`, `{{E2E_COMMAND}}`. Replace every package-manager example, including workspace filters and app READMEs, with verified project commands; omit unsupported commands.
 - Dev script or config, never a framework default: `{{DEV_PORT}}`, `{{DEV_PORT_FLAG}}` (flag or env var)
 - `{{DEFAULT_BRANCH}}`: `git symbolic-ref --short refs/remotes/origin/HEAD` minus `origin/`; otherwise ask (never assume `main`)
 - **Factory applies** when the project selects it (`.nitm/toolkit.json`: `exclude` has no `factory` and any non-empty `only` has it; `.nitm/retired.json` does not retire it) and the skill is present: `.agents/skills/factory/`, or in global mode (`"mode": "global"`) `~/.config/opencode/skills/factory/`. Otherwise skip the next two bullets.
@@ -92,7 +93,7 @@ An uncited value is a question, not a default; park the work that depends on it.
 - Linear: `.linear/`, `linear.json`, `KEY-N` commits
 - GitLab: remote, `.gitlab-ci.yml`
 
-Keys are `#N` (GitHub, GitLab, Azure) or `KEY-N` (Jira or Linear: a bare key does not say which, so ask). If several match, ask which is primary (suggest Jira, Azure Boards, Linear, GitHub, GitLab). If detection finds none, ask. Take URL and project ID from the remote or config.
+Keys are `#N` (GitHub, GitLab, Azure) or `KEY-N` (Jira or Linear: a bare key does not say which, so ask). For GitHub or GitLab, `{{PROJECT_KEY}}` is not used: mark it "Not applicable". If several match, ask which is primary (suggest Jira, Azure Boards, Linear, GitHub, GitLab). If detection finds none, ask. Take URL and project ID from the remote or config.
 
 **Ask** in one round: show cited values for correction, and request only applicable gaps (description, deploy platform, tracker URL, project ID, key format).
 
@@ -119,7 +120,7 @@ Make one proposal covering both, and **apply only after approval**:
 
 - Feature Builder, TDD: read, search, write, edit, shell, subagents
 - Backend Architect, Frontend Developer, API Specialist, Admin Portal, Implementer, Red, Green, Refactor, Documenter: all but subagents
-- Planner: read, search, write plans, shell
+- Planner: read, search, write, shell; its role, not the grant, limits it to planning documents, so keep a broad write grant
 - Reviewer: read, search, shell; never write or edit
 - Researcher: read, search only
 - Any other agent: keep its grants and flag a mismatch
@@ -135,5 +136,3 @@ Applies when Claude Code, Codex or OpenCode is confirmed, `.nitm/toolkit.json` h
 ### Step 7: Verify and report
 
 Apply the Completion Contract. **Bootstrap Status (write only after final verification):** changed paths, retirements, checks, `.toolkit-version` state, pending items. Runtime loading and Codex trust are unverified unless confirmed.
-
-**After upgrading from before 7.0.0:** if `.nitm/UPGRADE-REVIEW.md` exists, finish by following `bootstrap-upgrade-review.md`, before deleting `$TOOLKIT_TEMP`. Otherwise skip it.

@@ -19,6 +19,10 @@ Templates use `{{PLACEHOLDER}}` syntax (SCREAMING_SNAKE_CASE). The most common p
 | `{{TEST_COMMAND}}` | Test command |
 | `{{LINT_COMMAND}}` | Lint command |
 | `{{BUILD_COMMAND}}` | Build command |
+| `{{CHECK_TYPES_COMMAND}}` | Type check command |
+| `{{FORMAT_COMMAND}}` | Format command |
+| `{{TEST_COVERAGE_COMMAND}}` | Test coverage command |
+| `{{E2E_COMMAND}}` | End-to-end test command |
 | `{{DEPLOY_PLATFORM}}` | Deployment target |
 | `{{ISSUE_TRACKER}}` | Issue tracker (Jira, Linear, GitHub Issues) |
 | `{{ISSUE_ID}}` | Issue or ticket identifier |
@@ -76,10 +80,10 @@ git clone {{REPO_URL}}
 cd {{PROJECT_NAME}}
 
 # Install dependencies
-{{PACKAGE_MANAGER}} install
+{{SETUP_COMMAND}}
 
 # Start development server
-{{PACKAGE_MANAGER}} run dev
+{{DEV_COMMAND}}
 ```
 
 The development server will start at `http://localhost:{{DEV_PORT}}`.
@@ -101,10 +105,10 @@ The development server will start at `http://localhost:{{DEV_PORT}}`.
 
 | Command                         | Description              |
 | ------------------------------- | ------------------------ |
-| `{{PACKAGE_MANAGER}} run dev`   | Start development server |
-| `{{PACKAGE_MANAGER}} run build` | Build for production     |
-| `{{PACKAGE_MANAGER}} run test`  | Run tests                |
-| `{{PACKAGE_MANAGER}} run lint`  | Run linter               |
+| `{{DEV_COMMAND}}`   | Start development server |
+| `{{BUILD_COMMAND}}` | Build for production     |
+| `{{TEST_COMMAND}}`  | Run tests                |
+| `{{LINT_COMMAND}}`  | Run linter               |
 
 ## Development
 

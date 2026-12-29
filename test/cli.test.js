@@ -266,10 +266,10 @@ test('scanPlaceholders: matches digits in names', () => {
   assert.deepEqual(cli.scanPlaceholders(d, ['sample.md']), ['sample.md']);
 });
 
-test('scanPlaceholders: runtime-only placeholders are not unresolved bootstrap values', () => {
+test('scanPlaceholders: runtime names can still be real blanks outside shipped examples', () => {
   const d = tmp();
   fs.writeFileSync(path.join(d, 'sample.md'), 'Issue {{ISSUE_KEY}} / {{ISSUE_ID}}: {{FEATURE_NAME}} {{NAME}}');
-  assert.deepEqual(cli.scanPlaceholders(d, ['sample.md']), []);
+  assert.deepEqual(cli.scanPlaceholders(d, ['sample.md']), ['sample.md']);
 });
 
 test('scanPlaceholders: templates/ blanks keep their placeholders by design', () => {

@@ -428,6 +428,17 @@ describe('Evals shows real states as what they are', () => {
     }
   });
 
+  it('offers Not needed on the two guide suggestions only, and Undo afterwards', () => {
+    const gap = (id, level = 'suggestion') => ({ id, level, title: `T ${id}`, effect: 'e', detail: 'd', prompt: 'p' });
+    const html = page(report({ setup: setup({ gaps: [gap('design.guide'), gap('deploy.guide'), gap('version.update'), gap('files.missing', 'blocker')] }) }));
+    assert.deepEqual([...html.matchAll(/data-not-needed="([^"]+)"/g)].map((m) => m[1]), ['design.guide', 'deploy.guide']);
+    assert.match(html, /<div class="acts"><button type="button" class="btn " data-not-needed="design\.guide"[^>]*><span>Not needed<\/span><\/button><button[^>]*class="btn primary" data-fix="design\.guide"/);
+    const marked = page(report({ setup: setup({ notNeeded: [{ id: 'design.guide', title: 'Document this project’s design' }] }) }));
+    assert.match(marked, /Document this project’s design[\s\S]*Not needed<\/span>[\s\S]*data-needed="design\.guide"[^>]*><span>Undo</);
+    assert.doesNotMatch(marked, /data-not-needed|data-fix/);
+    assert.match(page(report({ setup: setup({ gaps: [gap('design.guide')] }) }), 'status', 'gap:design.guide'), /Not needed/);
+  });
+
   const picker = { tier: 1, levels: [{ tier: 1, name: 'Fix', again: 'a', time: [], choices: [{ id: 'a', name: 'Open', prompt: 'Fix the open count.' }] }] };
   const exercises = (extra) => page(report({ picker, ...extra }), 'exercises');
 

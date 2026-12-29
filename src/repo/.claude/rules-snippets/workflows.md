@@ -1,21 +1,23 @@
 # Workflows
 
+Commands are the project's own (see the command placeholders in README). Leave out a line for a command the project doesn't have.
+
 ## Development
 
-- **Start dev server:** `{{PACKAGE_MANAGER}} run dev` (port {{DEV_PORT}})
-- **Build:** `{{PACKAGE_MANAGER}} run build`
-- **Type check:** `{{PACKAGE_MANAGER}} run type-check`
+- **Start dev server:** `{{DEV_COMMAND}}` (port {{DEV_PORT}})
+- **Build:** `{{BUILD_COMMAND}}`
+- **Type check:** `{{CHECK_TYPES_COMMAND}}`
 
 ## Testing
 
-- **Unit tests:** `{{PACKAGE_MANAGER}} run test`
-- **Coverage:** `{{PACKAGE_MANAGER}} run test:coverage`
-- **E2E tests:** `{{PACKAGE_MANAGER}} run test:e2e`
+- **Unit tests:** `{{TEST_COMMAND}}`
+- **Coverage:** `{{TEST_COVERAGE_COMMAND}}`
+- **E2E tests:** `{{E2E_COMMAND}}`
 
 ## Code quality
 
-- **Lint:** `{{PACKAGE_MANAGER}} run lint`
-- **Format:** `{{PACKAGE_MANAGER}} run format`
+- **Lint:** `{{LINT_COMMAND}}`
+- **Format:** `{{FORMAT_COMMAND}}`
 
 ## Environment variables
 

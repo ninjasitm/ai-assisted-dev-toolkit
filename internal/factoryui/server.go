@@ -1,10 +1,11 @@
 // Package factoryui serves the local Factory app for one checkout. It shows
 // private documents and records the user's answers, so every request is
 // checked before anything is read, only POST /api/answer, POST /api/cleanup,
-// POST /api/evals/remove, POST /api/analytics/on and PUT /api/preferences write (the analytics report,
+// POST /api/evals/remove, POST /api/evals/not-needed, POST /api/analytics/on and PUT /api/preferences write (the analytics report,
 // the setup checks and exercises also save their own private records), and
 // nothing is logged.
-// Only evals/remove changes files of the project, and the parent does it.
+// Only evals/remove and evals/not-needed change files of the project, and the
+// parent does it.
 package factoryui
 
 import (
@@ -219,6 +220,8 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		s.post(w, r, maxRemoveBody, s.evalsRemovePreview)
 	case path == "/api/evals/remove":
 		s.post(w, r, maxRemoveBody, func(w http.ResponseWriter, data []byte) { s.evalsRemove(r.Context(), w, data) })
+	case path == "/api/evals/not-needed":
+		s.post(w, r, maxSetupBody, func(w http.ResponseWriter, data []byte) { s.evalsMark(r.Context(), w, data) })
 	case path == "/api/evals/exercise":
 		if r.URL.RawQuery != "" {
 			s.get(w, r, func() { s.exerciseNews(r.Context(), w, r.URL.Query().Get("after")) })

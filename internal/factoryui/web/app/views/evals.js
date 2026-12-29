@@ -11,9 +11,12 @@ const tile = (options, below = '') => (below ? card(options).replace(/^<li>/, '<
 const grid = (items) => `<ul class="cards grid">${items.join('')}</ul>`;
 const opens = (id) => `data-sheet="${esc(id)}" data-focus="sheet-${esc(id)}" aria-haspopup="dialog"`;
 // In the panel a fix can go to the chat; in a browser it can only be read and copied.
-const fixButton = (gap, send, at = 'fix') => {
+// Only these two suggestions can be marked as not needed.
+const MARKABLE = ['deploy.guide', 'design.guide'];
+const fixButton = (gap, send, at = 'fix', off = '') => {
   const label = send ? 'Apply fix' : 'Show fix';
-  return actions(button(label, `data-fix="${esc(gap.id)}" data-focus="${at}-${esc(gap.id)}" aria-haspopup="dialog" aria-label="${esc(`${label}: ${gap.title}`)}"`, 'primary'));
+  const skip = MARKABLE.includes(gap.id) ? button('Not needed', `data-not-needed="${esc(gap.id)}" data-focus="${at === 'fix' ? '' : 'sheet-'}skip-${esc(gap.id)}" aria-label="${esc(`Not needed: ${gap.title}`)}"${off}`) : '';
+  return actions(skip + button(label, `data-fix="${esc(gap.id)}" data-focus="${at}-${esc(gap.id)}" aria-haspopup="dialog" aria-label="${esc(`${label}: ${gap.title}`)}"`, 'primary'));
 };
 const sentChip = (gap, sent) => (sent?.has(gap.id) ? chip('Sent to chat', 'info') : '');
 
@@ -93,17 +96,18 @@ function setupSection(ctx) {
   // A stale result is about another moment: none of its checks are shown, and it is never a pass.
   const [sentence, tone] = setup.status === 'passed' && !setup.stale && !n.blocker ? ['Setup checks passed', 'good']
     : n.blocker ? [`Fix ${plural(n.blocker, 'thing')} first`, 'bad'] : ['Not enough evidence yet', 'quiet'];
+  const off = busy ? ' aria-disabled="true"' : '';
   const change = setup.delta === null || setup.delta === undefined ? 'nothing earlier to compare'
     : setup.delta === 0 ? 'same as the last check' : `${size(setup.delta)} ${setup.delta > 0 ? 'more' : 'less'} than the last check`;
-  const gap = (g) => tile({ iconName: g.level === 'blocker' ? 'stuck' : 'info', title: g.title, status: `<span class="chips">${chip(g.level === 'blocker' ? 'Must fix' : 'Suggestion', g.level === 'blocker' ? 'bad' : 'warn')}${sentChip(g, ctx.sent)}</span>`, next: g.effect, attrs: opens(`gap:${g.id}`) }, fixButton(g, ctx.send));
+  const gap = (g) => tile({ iconName: g.level === 'blocker' ? 'stuck' : 'info', title: g.title, status: `<span class="chips">${chip(g.level === 'blocker' ? 'Must fix' : 'Suggestion', g.level === 'blocker' ? 'bad' : 'warn')}${sentChip(g, ctx.sent)}</span>`, next: g.effect, attrs: opens(`gap:${g.id}`) }, fixButton(g, ctx.send, 'fix', off));
+  const marked = (m) => tile({ iconName: 'info', title: m.title, status: chip('Not needed') }, actions(button('Undo', `data-needed="${esc(m.id)}" data-focus="needed-${esc(m.id)}" aria-label="${esc(`Undo: ${m.title}`)}"${off}`)));
   const part = (id, title, items, explain = '', action = '') => (items.length ? `<div class="part-group" data-section="${id}" tabindex="-1">${action ? `<div class="part-head"><h3 class="sub">${title}</h3>${action}</div>` : `<h3 class="sub">${title}</h3>`}${explain ? `<p class="explain">${explain}</p>` : ''}${grid(items)}</div>` : '');
   // Only what can be removed is listed, so every card here has its button.
-  const off = busy ? ' aria-disabled="true"' : '';
   const remove = (id, label, name) => button(label, `data-remove="${esc(id)}" data-focus="remove-${esc(id)}" aria-label="${esc(name)}"${off}`);
   const unneeded = (r) => tile({ title: r.title, status: chip('Not needed here'), next: r.reason, compact: true, attrs: opens(`notneeded:${r.id}`) }, actions(remove(r.id, 'Remove', `Remove ${r.title}`)));
   const problems = [
     part('blocker', 'Must fix', setup.gaps.filter((g) => g.level === 'blocker').map(gap), 'Something you selected can’t work until these are fixed. Opening a fix changes nothing: your agent proposes the change for you to review.'),
-    part('suggestion', 'Suggestions', setup.gaps.filter((g) => g.level !== 'blocker').map(gap)),
+    part('suggestion', 'Suggestions', [...setup.gaps.filter((g) => g.level !== 'blocker').map(gap), ...(setup.notNeeded ?? []).map(marked)]),
     part('unchecked', 'Unchecked', setup.unchecked.map((u) => tile({ iconName: 'question', title: u.title, status: chip('Unchecked'), next: u.reason, attrs: opens(`unchecked:${u.id}`) }))),
     part('notneeded', 'Not needed here', setup.notRelevant.map(unneeded), '', setup.notRelevant.length > 1 ? remove('all', 'Remove all', 'Remove all unneeded files') : ''),
   ].join('');

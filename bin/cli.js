@@ -888,8 +888,8 @@ function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun,
   const previous = manifestBefore.kind === 'file' ? strictJson(manifestBefore.buf.toString('utf8')) : undefined;
   const manifest = manifestText(files, chosenHarnesses(manifestBefore, env, selection), previous);
   const manifestState = writeState(path.join(cwd, MANIFEST_FILE), manifest);
-  const saved = readConfigOrThrow(cwd);
   const configBefore = pathState(cwd, CONFIG_KEY);
+  const saved = configFrom(configBefore);
   if (explicit && (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)))
     throw new Error('Unsafe project config; nothing was written to it.');
   const configContent = explicit ? configText(selection, saved) : null;
@@ -1003,6 +1003,58 @@ function printPatchHandoff(env, h) {
 
 const setupPluginSpec = () => `${PKG_NAME}@${packageVersion()}`;
 
+// Changes one setting of .nitm/toolkit.json and keeps the others. A file that can't be read, is damaged,
+// linked or changes under the write is left as it is. `change` gets a copy and may refuse by throwing.
+function writeToolkitSetting(cwd, change) {
+  return require('./toolkit-lock.js').withToolkitLock(cwd, () => writeToolkitSettingLocked(cwd, change));
+}
+
+function writeToolkitSettingLocked(cwd, change) {
+  const before = pathState(cwd, CONFIG_KEY);
+  const saved = configFrom(before);
+  if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
+  const next = { ...(saved || { exclude: [], only: [] }) };
+  change(next, saved);
+  const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
+  if (before.kind === 'file' && before.buf.equals(bytes)) return;
+  const target = path.join(cwd, CONFIG_KEY);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
+  let created = false;
+  try {
+    const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
+    created = true;
+    try { writeAllSync(fd, bytes); fs.fchmodSync(fd, before.kind === 'file' ? before.mode : 0o666 & ~process.umask()); } finally { fs.closeSync(fd); }
+    if (!sameState(before, pathState(cwd, CONFIG_KEY)) || !require('./project-path.js').ownPaths(cwd)(CONFIG_KEY))
+      throw new Error(`${CONFIG_FILE} changed or is not owned by this project; nothing was written.`);
+    fs.renameSync(tmp, target);
+  } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+}
+
+// Setup suggestions a project may decide it doesn't need. No blocker is one.
+const NOT_NEEDED = { 'deploy.guide': 'DEPLOY.md', 'design.guide': 'DESIGN.md' };
+
+function setNotNeeded(cwd, id, notNeeded = true) {
+  if (!Object.hasOwn(NOT_NEEDED, id) || typeof notNeeded !== 'boolean') {
+    throw new Error(`Use not-needed ${Object.keys(NOT_NEEDED).join(' or not-needed ')} [--undo].`);
+  }
+  if (pathState(cwd, VERSION_KEY).kind !== 'file') throw new Error('Not needed is for an installed project toolkit.');
+  writeToolkitSetting(cwd, (next) => {
+    const list = (next.notNeeded || []).filter((entry) => entry !== id);
+    if (notNeeded) list.push(id);
+    if (list.length) next.notNeeded = list.sort();
+    else delete next.notNeeded;
+  });
+}
+
+function cmdNotNeeded(cwd, flags) {
+  const id = flags._[1];
+  if (flags._.length !== 2 || Object.keys(flags).some((key) => key !== '_' && key !== 'undo')) setNotNeeded(cwd, null);
+  setNotNeeded(cwd, id, !flags.undo);
+  ok(flags.undo ? `Setup checks suggest ${NOT_NEEDED[id]} again.` : `Setup checks no longer suggest ${NOT_NEEDED[id]}.`);
+  info(`Teammates get this if .nitm/toolkit.json is committed. Undo: npx ${PKG_NAME} not-needed ${id}${flags.undo ? '' : ' --undo'}`);
+}
+
 function cmdHooks(cwd, flags) {
   const action = flags._[1];
   if (flags._.length !== 2 || !['on', 'off', 'status'].includes(action) ||
@@ -1019,25 +1071,8 @@ function cmdHooks(cwd, flags) {
   if (action === 'on' && (selection.exclude.includes('opencode') ||
       (selection.only.length && !selection.only.includes('opencode')) ||
       (harnesses && !harnesses.includes('opencode')))) throw new Error('Hooks need OpenCode among the project tools.');
-  if (action !== 'status') {
-    const next = { ...(saved || { exclude: [], only: [] }) };
-    next.hooks = action === 'on'; // a recorded no is not asked again
-    const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
-    if (before.kind !== 'file' || !before.buf.equals(bytes)) {
-      const target = path.join(cwd, CONFIG_KEY);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
-      let created = false;
-      try {
-        const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
-        created = true;
-        try { writeAllSync(fd, bytes); fs.fchmodSync(fd, before.kind === 'file' ? before.mode : 0o666 & ~process.umask()); } finally { fs.closeSync(fd); }
-        if (!sameState(before, pathState(cwd, CONFIG_KEY)) || !require('./project-path.js').ownPaths(cwd)(CONFIG_KEY))
-          throw new Error(`${CONFIG_FILE} changed or is not owned by this project; nothing was written.`);
-        fs.renameSync(tmp, target);
-      } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
-    }
-  }
+  // A recorded no is not asked again.
+  if (action !== 'status') writeToolkitSetting(cwd, (next) => { next.hooks = action === 'on'; });
   const state = setupPlugin.HOSTS.opencode.inspect({ cwd, spec: setupPluginSpec(), pathState });
   const scopes = [state.project, state.global];
   const unknown = scopes.some((scope) => scope.unknown);
@@ -1192,6 +1227,12 @@ function printDcp(dcp) {
   return dcp;
 }
 
+function previewRoadmapExit(done, conflicts = 0) {
+  if (!conflicts && done?.roadmap.roadmap === 'conflict') {
+    warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
+  }
+}
+
 // Doctor's read-only view: engine status and roadmap validation (no writes).
 function doctorEngine(cwd, flags = {}) {
   let engine;
@@ -1212,7 +1253,13 @@ function doctorEngine(cwd, flags = {}) {
     let out = null;
     try { out = JSON.parse(r.stdout); } catch (_) { /* reported below */ }
     if (r.status === 0) ok(`Roadmap consistent (${ROADMAP_KEYS.join(', ')}).`);
-    else warn(`Roadmap validation: ${out ? `${out.status || out.outcome}; ${(out.requiredActions || []).join('; ')}` : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
+    else {
+      const details = out && [
+        ...(Array.isArray(out.findings) ? out.findings.map((f) => f?.message) : []),
+        out.message, ...(Array.isArray(out.requiredActions) ? out.requiredActions : []),
+      ].filter((s) => typeof s === 'string' && s.trim()).slice(0, 5).map(safe);
+      warn(`Roadmap validation: ${out ? [out.status || out.outcome, ...details].filter(Boolean).join('; ') : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
+    }
     report = { ...engineMod.identity(engine), roadmap: out && out.status, roadmapExit: r.status };
     try {
       const facts = require('./doctor-facts.js').setupFacts(cwd, flags);
@@ -1224,7 +1271,9 @@ function doctorEngine(cwd, flags = {}) {
           !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
           !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) throw new Error('unsupported result');
       info(`Setup checks: ${value.setup.status}.`);
-      for (const item of value.setup.gaps) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
+      // Doctor printed these above, file by file.
+      const said = ['files.placeholders', 'files.undecided', 'files.wrappers'];
+      for (const item of value.setup.gaps.filter((gap) => !said.includes(gap.id))) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
       for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
       report.setup = value;
     } catch (_) {
@@ -1343,6 +1392,7 @@ function cmdInstall(cwd, flags) {
     if (plugin) setupPlugin.describe(plugin, info);
     if (!cf.length) info(`Review token: ${token}`);
     if (cf.length) process.exitCode = 1;
+    previewRoadmapExit(done, cf.length);
     return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done };
   }
   // A stale token is reported before anything the change behind it causes.
@@ -1839,6 +1889,12 @@ function writeAllSync(fd, buf) {
 // change to the marker onward (an exclusive create, or the first write/truncate/mode/close on it), the marker's
 // state is unknown, so the message says so and does not claim it was not advanced. No rollback is attempted.
 function applyPatchReview(cwd, review) {
+  const apply = () => applyPatchReviewLocked(cwd, review);
+  return review.writes.some((w) => w.path === CONFIG_KEY) ?
+    require('./toolkit-lock.js').withToolkitLock(cwd, apply) : apply();
+}
+
+function applyPatchReviewLocked(cwd, review) {
   let done = 0;
   const total = review.writes.length;
   const stop = (why) => new Error(`${why} Stopped after ${done} of ${total} write(s); the version marker was not advanced. Run patch --dry-run again.`);
@@ -1953,6 +2009,7 @@ function cmdPatch(cwd, flags) {
         : 'Apply with the same command. Add --expect <token> to bind the apply to this exact plan.');
     }
     const done = blocked ? null : finishSetup(cwd, engineState, true);
+    previewRoadmapExit(done);
     return { setup: done, copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
   }
   if (blocked) {
@@ -1990,42 +2047,9 @@ function cmdPatch(cwd, flags) {
   return { setup: done, plugin: registered, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
 
-// Placeholders the agent fills per task or feature at runtime, so they are not bootstrap leftovers.
-const RUNTIME_PLACEHOLDERS = new Set(require('./global-inventory.json').runtimePlaceholders);
-// Placeholders are intentional in these: `templates/` and `docs/` ship blank forms and reference
-// docs; bootstrap*.md, constitution.md and create-skill.md document placeholder syntax.
-const PLACEHOLDER_EXEMPT_DIRS = ['templates', 'docs'];
-const PLACEHOLDER_EXEMPT_FILES = [/^bootstrap.*\.md$/, /^constitution\.md$/, /^create-skill\.md$/];
-
-function placeholderExempt(rel) {
-  const n = path.normalize(rel);
-  return PLACEHOLDER_EXEMPT_DIRS.includes(n.split(path.sep)[0])
-    || PLACEHOLDER_EXEMPT_FILES.some((re) => re.test(path.basename(n)));
-}
-
-function hasUnresolvedPlaceholder(content) {
-  const names = content.match(/\{\{[A-Z][A-Z0-9_]*\}\}/g) || [];
-  return names.some((name) => !RUNTIME_PLACEHOLDERS.has(name.slice(2, -2)));
-}
-
 function scanPlaceholders(cwd, relFiles, reader, unchecked = []) {
-  const found = [];
-  for (const rel of relFiles) {
-    if (placeholderExempt(rel)) continue;
-    if (reader) {
-      const state = reader.read(rel.split(path.sep).join('/'));
-      if (state.kind === 'unreadable') unchecked.push(rel);
-      else if (state.kind === 'file' && hasUnresolvedPlaceholder(state.buf.toString('utf8'))) found.push(rel);
-      continue;
-    }
-    const p = path.join(cwd, rel);
-    if (!fs.existsSync(p)) continue;
-    try {
-      const content = fs.readFileSync(p, 'utf8');
-      if (hasUnresolvedPlaceholder(content)) found.push(rel);
-    } catch (_) { /* ignore */ }
-  }
-  return found;
+  const { scanPlaceholderDetails } = require('./doctor-facts.js');
+  return [...new Set(scanPlaceholderDetails(cwd, relFiles, reader, unchecked).map(({ path: key }) => path.normalize(key)))];
 }
 
 // Read-only. Missing means a file that applies to the project and is absent. Retired paths, files that do
@@ -2063,7 +2087,7 @@ function cmdDoctor(cwd, flags) {
   cwd = root;
   const found = require('./doctor-facts.js').inspect(cwd, flags);
   const { type, selection, explicit, saved, global, facts, present, missingFiles, undecided, retiredFiles,
-    notRelevant, placeholders, version, stale, customized, wrappers, dangling, unchecked, harnesses, unverified } = found;
+    notRelevant, placeholders, placeholderDetails, version, stale, customized, wrappers, dangling, unchecked, harnesses, unverified } = found;
   info(`Mode: ${saved.mode || 'project'}; harness scope: ${harnesses ? harnesses.join(', ') : 'not recorded'}.`);
   info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}.`);
   if (global) {
@@ -2121,8 +2145,9 @@ function cmdDoctor(cwd, flags) {
   if (placeholders.length === 0) ok(`No unresolved {{PLACEHOLDER}} values found${unchecked.length ? ' in the files that could be read' : ''}.`);
   else {
     warn(`${placeholders.length} file(s) still contain {{PLACEHOLDER}} values (AI handoff replaces these):`);
-    placeholders.slice(0, 20).forEach((f) => console.log('     - ' + f));
-    if (placeholders.length > 20) console.log(`     ...and ${placeholders.length - 20} more.`);
+    placeholderDetails.slice(0, 20).forEach((item) => console.log(/^[A-Za-z0-9._@/:+-]{1,120}$/.test(item.path)
+      ? `     - {{${item.name}}} in ${item.path}` : '     - Placeholder in a path not shown here.'));
+    if (placeholderDetails.length > 20) console.log(`     ...and ${placeholderDetails.length - 20} more.`);
   }
   printStale(stale);
   printHeld(heldFiles(cwd));
@@ -2477,7 +2502,13 @@ function cmdGlobalResolve(cwd, flags) {
   return global.apply(options);
 }
 
-function applyGlobalProject(project, { state, readBlob, recordHold }) {
+function applyGlobalProject(project, helpers) {
+  const apply = () => applyGlobalProjectLocked(project, helpers);
+  return project.writes.some((w) => w.path === CONFIG_KEY) ?
+    require('./toolkit-lock.js').withToolkitLock(project.root, apply) : apply();
+}
+
+function applyGlobalProjectLocked(project, { state, readBlob, recordHold }) {
   const { ownPaths } = require('./project-path.js');
   const removalSkills = new Map();
   for (const w of project.writes) {
@@ -2839,7 +2870,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     return applied;
   }
   const reportedUnits = globalPlan === 'none' && (!migration || !switchingBack)
-    ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+    ? global.preview({ ...options, globalPlan: undefined, readUnits: true }).units : preliminary.units;
   const keptFiles = [];
   const availableAfterUpdate = Object.fromEntries(Object.entries(reportedUnits).map(([key, unit]) =>
     [key, unit.classification === 'missing' || unit.classification === 'new'
@@ -3061,7 +3092,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
     info(summary);
     info(`Review token: ${plan.token}`);
-    finishSetup(cwd, engineState, true, command === 'install');
+    previewRoadmapExit(finishSetup(cwd, engineState, true, command === 'install'));
     return plan;
   }
   const expect = reviewedToken(plan, summary);
@@ -3083,6 +3114,7 @@ function parseFlags(argv) {
     else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--verbose') flags.verbose = true;
     else if (a === '--yes') flags.yes = true;
+    else if (a === '--undo') flags.undo = true;
     else if (a === '--abandoned') flags.abandoned = true;
     else if (a === '--accept-unconfirmed') {
       const v = argv[++i];
@@ -3122,11 +3154,11 @@ function parseFlags(argv) {
       if (!v) throw new Error('--env= requires a value');
       flags.env = v;
     }
-    else if (a === '--skip-path' || a === '--expect') {
+    else if (a === '--skip-path' || a === '--expect' || a === '--keep') {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) throw new Error(`${a} requires a value`);
       addReviewFlag(flags, a, v);
-    } else if (a.startsWith('--skip-path=') || a.startsWith('--expect=')) {
+    } else if (a.startsWith('--skip-path=') || a.startsWith('--expect=') || a.startsWith('--keep=')) {
       const eq = a.indexOf('=');
       const v = a.slice(eq + 1);
       if (!v) throw new Error(`${a.slice(0, eq)}= requires a value`);
@@ -3139,8 +3171,9 @@ function parseFlags(argv) {
 
 // --skip-path repeats (one literal path per flag); --expect is given once.
 function addReviewFlag(flags, name, v) {
-  if (name === '--skip-path') {
-    flags.skipPath = [...(flags.skipPath || []), v];
+  if (name === '--skip-path' || name === '--keep') {
+    const list = name === '--keep' ? 'keep' : 'skipPath';
+    flags[list] = [...(flags[list] || []), v];
     return;
   }
   if (flags.expect !== undefined) throw new Error('--expect may be given only once');
@@ -3176,8 +3209,16 @@ Usage:
       --force also overwrites existing files with the latest templates (back up customisations first).
       --dry-run runs the pinned version's dry run.
 
+  npx nitm-ai-assisted-dev-toolkit upgrade-review [--monorepo|--repo] [--expect <token> [--skip-path <path>]... [--keep <path>]...]
+      After upgrading from before 7.0.0: merge the files held in .nitm/UPGRADE-REVIEW.md into drafts and print one
+      summary and a Review token. It changes nothing in the project; needs git. Apply with --expect <token>:
+      --skip-path holds a file back (it stays listed), --keep keeps your file and takes it off the list.
+
   npx nitm-ai-assisted-dev-toolkit hooks on|off|status
       Enable, disable or check the OpenCode hooks for this project.
+
+  npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide|design.guide [--undo]
+      Record in .nitm/toolkit.json that setup checks need not suggest DEPLOY.md or DESIGN.md.
 
   npx nitm-ai-assisted-dev-toolkit doctor [--monorepo|--repo] [--env <env>]
       Inspect the current install (read-only): missing files, retired paths (.nitm/retired.json,
@@ -3306,10 +3347,12 @@ function main() {
       usage();
       return;
     }
-    if (flags.skipPath && cmd !== 'patch' && cmd !== 'upgrade') {
-      throw new Error(`--skip-path is only for patch and upgrade, not ${cmd || 'this command'}`);
+    if (flags.undo && cmd !== 'not-needed') throw new Error('--undo is only for not-needed.');
+    if (flags.keep && cmd !== 'upgrade-review') throw new Error(`--keep is only for upgrade-review, not ${cmd || 'this command'}`);
+    if (flags.skipPath && !['patch', 'upgrade', 'upgrade-review'].includes(cmd)) {
+      throw new Error(`--skip-path is only for patch, upgrade and upgrade-review, not ${cmd || 'this command'}`);
     }
-    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config'].includes(cmd)) {
+    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config', 'upgrade-review'].includes(cmd)) {
       throw new Error(`--expect is not an option of ${cmd || 'this command'}`);
     }
     if (flags.mode !== undefined && !['project', 'global'].includes(flags.mode)) throw new Error('--mode must be project or global.');
@@ -3358,7 +3401,7 @@ function main() {
             try { installed = JSON.parse(st.buf.toString('utf8')).version; } catch (_) { /* preview reports invalid state */ }
           }
           const comparisonVersion = typeof installed === 'string' && VERSION_RE.test(installed) && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
-          const preview = global.preview({ version: comparisonVersion });
+          const preview = global.preview({ version: comparisonVersion, readUnits: true });
           const selection = resolveSelection(cwd, flags).selection;
           reportGlobalExclusions(cwd, selection, preview.units);
           info(`Toolkit-added deny rules: ${JSON.stringify((readConfigOrThrow(cwd) || {}).denyRules || [])}; config is not edited.`);
@@ -3372,7 +3415,9 @@ function main() {
         if (legacyUpgrade(fs.realpathSync(cwd)) && flags.force) throw new Error('Earlier toolkit upgrade needs a reviewed patch, not --force. Nothing was changed.');
         return cmdUpgrade(cwd, flags);
       }
+      case 'upgrade-review': return require('./upgrade-review.js').cmdUpgradeReview(cwd, flags);
       case 'hooks': return cmdHooks(cwd, flags);
+      case 'not-needed': return cmdNotNeeded(cwd, flags);
       case 'doctor': return cmdDoctor(cwd, flags);
       case 'undo-config': {
         if (flags._.length !== 2) throw new Error('Use undo-config <backup> to preview, or add --expect <token> to apply.');
@@ -3406,6 +3451,8 @@ function main() {
 
 module.exports = {
   RECORDED_HARNESSES,
+  setNotNeeded,
+  selectionKeeps,
   manifestOf,
   pathState,
   sameState,

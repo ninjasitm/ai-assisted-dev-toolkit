@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Bootstrap texts: local package, roadmap conflicts, `#<number>` task keys, DEPLOY.md without environments, README commands, doctor exit code.
+- Setup checks add the upgrade review, missing OpenCode commands and the roadmap, check Factory on default installs, word passes more narrowly, and let `DEPLOY.md` and `DESIGN.md` suggestions be marked not needed (`not-needed`, or the Evals page).
+- Setup suggests `DEPLOY.md`, and for UI projects an optional `DESIGN.md` that the project owns and the toolkit does not ship.
+
 - In the OpenChamber panel, review job follow-up and recovery text and the open chat before asking the host to send it, with Copy as a fallback. The browser app keeps Copy. Job stats use rows and stage-time chips; navigation uses a sidebar, inline bar or grouped phone menu by width, with forward actions highlighted.
 
 ## [7.0.0] - Unreleased
@@ -14,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Turn Analytics on directly from the Factory app or panel.
+- `upgrade-review` shortens the review after upgrading from before 7.0.0: it merges the held files into drafts outside the project, prints one summary (dropped lines, returning lines, release lines not taken, inserted values, unfilled placeholders) and applies them with one approval, after backups; the emptied list is removed. A mostly rewritten file is proposed as keep yours. Needs git.
 - Factory jobs record their due date, type, priority, parent, follow-up, estimate and time in each stage; job details show these alongside their ticket and dates.
 - New Factory jobs record the exact starting toolkit version when the engine knows it; the record format stays at 7.
 - Evals exercises can now start on Linux or WSL 2. Use your own API key; paid models cost money.
@@ -72,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Project-only OpenCode upgrades ignore unrelated global files and links; changes to managed files and relevant configuration still invalidate the review token.
+- Analytics retries briefly when Windows has a file open; a batch that remains in use is kept without double-counting and cleaned up during the next day’s maintenance.
 - Windows file replacements briefly retry when another program temporarily holds a Factory job mirror, handoff, roadmap, or UI settings file open.
 - Upgrades from older monorepo projects list old Cursor, Copilot and Claude skill links that were kept, say which ones no longer lead to a skill, and no longer stop at an unreadable skills folder.
 - Factory checks the requested commit, request and known deployment environment against open deployments. It refuses recognizable credentials in new job input and public request text. Installer failures leave out host command output. Keep credentials out of documents and evidence: the local app shows them as written.

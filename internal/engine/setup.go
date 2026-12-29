@@ -29,7 +29,7 @@ import (
 
 const (
 	// setupChecks counts changes in what a check means.
-	setupChecks   = 2
+	setupChecks   = 3
 	maxSetupRuns  = 50
 	maxSetupStore = 32 << 20
 	setupFile     = "setup.json"

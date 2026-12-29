@@ -289,7 +289,7 @@ func TestSetupRepeatedLinksCostOnce(t *testing.T) {
 // Finding 5.
 func TestSetupDamagedRecordIsNeverAPass(t *testing.T) {
 	s := newSetup(t, "codex")
-	s.set("files.placeholders", []any{"AGENTS.md"})
+	s.set("files.placeholders", []any{map[string]any{"path": "AGENTS.md", "name": "DEV_PORT"}})
 	s.check()
 	dir, _ := setupDir(s.root, s.state)
 	at := filepath.Join(dir, "setup.json")
@@ -491,7 +491,7 @@ func TestSetupLinksToRetiredFiles(t *testing.T) {
 }
 
 // What the installer really writes, with the facts Node really sends: the only
-// thing to fix is the blanks a person fills in, and then it passes.
+// thing to fix is the placeholders a person fills in, and then it passes.
 func TestSetupFreshInstalls(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -502,7 +502,10 @@ func TestSetupFreshInstalls(t *testing.T) {
 	script := `const [cli, facts, root, env, type] = process.argv.slice(1);
 console.log = () => {};
 if (type) require(cli).cmdInstall(root, { env: env || undefined, [type]: true });
-process.stdout.write(JSON.stringify(require(facts).setupFacts(root, { env: env || undefined })));`
+const out = require(facts).setupFacts(root, { env: env || undefined });
+// A source checkout ships no packaged engine; everything else is what Node sends.
+if (out.factory.engine === 'missing') out.factory.engine = 'verified';
+process.stdout.write(JSON.stringify(out));`
 	for _, kind := range []string{"repo", "monorepo"} {
 		for _, env := range []string{"claude", "codex", "copilot", "cursor", "opencode", ""} {
 			t.Run(kind+"/"+env, func(t *testing.T) {
@@ -536,8 +539,24 @@ process.stdout.write(JSON.stringify(require(facts).setupFacts(root, { env: env |
 				if err != nil {
 					t.Fatal(err)
 				}
+				// A calibrated project still keeps reusable examples. Add a
+				// shipped guide back unchanged before asking the actual helper.
+				guide := ".agents/skills/writing-plans/SKILL.md"
+				example, err := os.ReadFile(filepath.Join("../../src", kind, filepath.FromSlash(guide)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(root, filepath.FromSlash(guide)), string(example))
 				if r := run(""); r.Setup.Status != "passed" {
 					t.Errorf("gaps %+v\nunchecked %+v", r.Setup.Gaps, r.Setup.Unchecked)
+				}
+				if env == "claude" {
+					write(t, filepath.Join(root, "AGENTS.md"), "# Orders\nCurrent feature: {{FEATURE_NAME}}\n")
+					r := run("")
+					i := slices.Index(gapIDs(r), "files.placeholders")
+					if i < 0 || r.Setup.Gaps[i].Level != "blocker" || !strings.Contains(r.Setup.Gaps[i].Detail, "{{FEATURE_NAME}} in AGENTS.md") {
+						t.Errorf("live placeholder was not a blocker: %+v", r.Setup)
+					}
 				}
 			})
 		}

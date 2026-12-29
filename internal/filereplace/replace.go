@@ -44,6 +44,40 @@ func retry(ctx context.Context, budget time.Duration, rename func() error, now f
 	return first
 }
 
+// Delete retries only Windows sharing and lock violations, not access denied.
+func Delete(ctx context.Context, budget time.Duration, remove func() error) error {
+	if runtime.GOOS != "windows" {
+		return remove()
+	}
+	return retryDelete(ctx, budget, remove, time.Now, pause)
+}
+
+// DeleteSharing reports Windows sharing and lock violations, including wrapped errors.
+func DeleteSharing(err error) bool {
+	return errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))
+}
+
+func retryDelete(ctx context.Context, budget time.Duration, remove func() error, now func() time.Time, wait func(context.Context, time.Duration) bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	until := now().Add(budget)
+	err := remove()
+	for delay := 10 * time.Millisecond; DeleteSharing(err); delay = min(delay*2, 250*time.Millisecond) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if now().Add(delay).After(until) || !wait(ctx, delay) || now().After(until) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return err
+		}
+		err = remove()
+	}
+	return err
+}
+
 func sharingError(err error) bool {
 	// Windows system error numbers, also used by the portable retry tests.
 	const (

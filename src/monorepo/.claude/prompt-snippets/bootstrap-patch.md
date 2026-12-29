@@ -1,4 +1,4 @@
-You are helping to patch AI instructions by comparing against the published toolkit templates for the target version (7.0.0 or later) from npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merging updates into this project.
+You are helping to patch AI instructions by comparing against the published toolkit templates for the target version (7.0.0 or later) from the user's local package, npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merging updates into this project.
 
 ## Load the Completion Contract (before any changes)
 
@@ -44,11 +44,12 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
 
     `bootstrap.md` uses this section too; it ends at "Patch invocation".
 
-    - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when none was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
+    - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when neither a target nor a local package was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
     - **Minimum**: the target must be **7.0.0 or later**. For an older target, **STOP**; this release does not apply it. A prerelease counts as its release: `7.0.0-rc.1` is not older than 7.0.0.
+    - **Local package:** only if the user names a `.tgz` themselves; never look for or suggest one. Copy it to `$TOOLKIT_TEMP/pack`, record that copy's SHA-256 as the identity (it must match any the user gave), and unpack it as in Option A. The target is the caller's, else the package's own version. Every gate below applies; on resume, compare the SHA-256.
 
 
-    **Fetch exactly one source.** Use Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
+    **Fetch exactly one source.** Use the user's local package if named, otherwise Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
 
     ```bash
     set -e
@@ -71,7 +72,7 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
 
     **Source availability gate:** If `npm pack` and the exact tag fetch both fail (the version is unpublished and the tag is missing), **STOP** before diff/apply/version marking. Do not fall back to the default branch, another version, or an older major, and do not publish anything to unblock this task; ask for an available source version.
 
-    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-assisted-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it (its **Layout** bullet), which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: npm `npm view "nitm-ai-assisted-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
+    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-assisted-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it (its **Layout** bullet), which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: local archive SHA-256, npm `npm view "nitm-ai-assisted-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
 
     **Source version gate (before diff/apply/version marking):** Read the `version` field in `$SOURCE_ROOT/package.json` and parse it as SemVer. The fetched version must equal the target version exactly, its major must be greater than or equal to the installed major from `.toolkit-version`, and it must not be older than the installed `.toolkit-version`. If any check fails, or a version is unknown or unparseable, **STOP** without diffing, applying changes, or updating the marker. Never auto-downgrade, and never hard-code a major. A missing marker is not an unknown version: with no `.toolkit-version` (only from `bootstrap.md`), skip the two comparisons with it.
 
@@ -123,7 +124,7 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
     - On confirmation:
       a. **CLI writes**: `node "$SOURCE_ROOT/bin/cli.js" patch` with the same invocation and `--expect <token>`. It writes only the approved preview set. Metadata is previewed; the version marker is written last and only after approved writes succeed. Manifest hashes are recorded only for files matching release bytes; skipped/customized entries remain as previously recorded. Do not copy template files by hand.
       b. **Retirements**: record each approved path in `.nitm/retired.json` with a reason and date. Do not delete files to retire them
-      c. **Needs review**: apply each proposed merge only after the operator approves that file, or its group when `bootstrap-upgrade-review.md` applies. Wrappers that inline policy: propose moving the content into the snippet and reducing the wrapper to a thin link (see Thin wrappers in `bootstrap.md` Step 4)
+      c. **Needs review**: apply each proposed merge only after the operator approves that file, or with the one answer `bootstrap-upgrade-review.md` asks for when it applies. Wrappers that inline policy: propose moving the content into the snippet and reducing the wrapper to a thin link (see Thin wrappers in `bootstrap.md` Step 4)
       d. **OpenCode plugins**: apply only the approved obsolete Ponytail cleanup above, after backing up the known obsolete toolkit copies and local config; preserve all unrelated local/global plugins. Never add Ponytail to project config.
       e. **Toolkit version**: the CLI writes `.toolkit-version` last, only after the approved writes succeed (installed package version; never hard-coded). For confirmed OpenCode use, recording the version requires the OpenCode V2 preflight above to pass.
       f. **Commit** (only on an explicit request, after the step 6 PASS; `bootstrap-upgrade.md` uses this same rule):
@@ -152,4 +153,4 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
     rm -rf "$TOOLKIT_TEMP"
     ```
 
-    If the temp source is gone when a rework or resume needs it, rerun the source gate: fetch again and compare with the recorded identity (npm `dist.integrity`, or the tag commit) before reuse. A mismatch or an unavailable source is **STOP**.
+    If the temp source is gone when a rework or resume needs it, rerun the source gate: fetch again and compare with the recorded identity (local archive SHA-256, npm `dist.integrity`, or the tag commit) before reuse. A mismatch or an unavailable source is **STOP**.

@@ -39,6 +39,7 @@ const ROUTES = [
   { path: /^\/api\/evals$/, methods: ['GET'] },
   { path: /^\/api\/evals\/check$/, methods: ['POST'], limit: 256 },
   { path: /^\/api\/evals\/remove(\/preview)?$/, methods: ['POST'], limit: 2048 },
+  { path: /^\/api\/evals\/not-needed$/, methods: ['POST'], limit: 256 },
   // The practice exercise: its messages since "after", what the user does, and the job it asks a decision about.
   { path: /^\/api\/evals\/exercise$/, methods: ['GET', 'POST'], limit: 50176, after: true },
   { path: new RegExp(`^/api/evals/exercise/[0-9a-f]{32}/jobs/${ID}$`), methods: ['GET'] },

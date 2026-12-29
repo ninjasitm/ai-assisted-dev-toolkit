@@ -528,6 +528,16 @@ describe('createClient', () => {
     });
   });
 
+  it('passes a "not needed" mark on to the transport', async () => {
+    const sent = [];
+    const transport = stub({ markNotNeeded: async (body) => { sent.push(body); return { setup: null }; } });
+    await run(transport, async (c) => {
+      const body = { project: 'p', id: 'design.guide', notNeeded: true };
+      assert.deepEqual(await c.markNotNeeded(body), { setup: null });
+      assert.deepEqual(sent, [body]);
+    });
+  });
+
   it('refreshes every two seconds, pauses while hidden, and resumes when shown', async () => {
     const real = { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval, document: globalThis.document };
     const timers = new Set();

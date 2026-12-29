@@ -28,8 +28,8 @@ Use the `issue-tracker` skill (MCP tools first, else the CLI skill `acli`, `gh-c
 
 1. **Parse Document**:
    - For `tasks.md`, load sibling `spec.md` when applicable and confirmed; ignore stale Specs on plan-only routes. Otherwise load sibling `plan.md` under **Requirements Source** and **Acceptance Criteria** as the requirements source. For a requirement document supplied directly, use its requirements and acceptance criteria. If the source or criteria are missing or unclear, ask the user before creating tickets; do not require creating a specification.
-   - Detect the `tasks.md` format. Keys are always `{{PROJECT_KEY}}-<digits>`; nothing else is a key.
-     - **Slim** (`- [ ] T<n>` / `- [x] T<n>` lines): one line is one task, text after the ID is the summary, sub-bullets are subtasks. It already has a ticket only when it ends ` — {{PROJECT_KEY}}-<digits>` (skip it); any other ` — ` suffix is a note.
+   - Detect the `tasks.md` format. Keys are `{{PROJECT_KEY}}-<digits>` (Jira, Linear) or `#<number>` (GitHub, GitLab); nothing else is a key.
+     - **Slim** (`- [ ] T<n>` / `- [x] T<n>` lines): one line is one task, text after the ID is the summary, sub-bullets are subtasks. It already has a ticket only when it ends ` — {{PROJECT_KEY}}-<digits>` or ` — #<number>` (skip it); any other ` — ` suffix is a note.
      - **Legacy** (only `#{2,4} T<n>` headings): one heading is one task; its checkboxes are subtasks in the description, never tickets. Skip a heading containing a key.
      - **Mixed**: treat as slim and report the headings were ignored.
      - **Neither**, or other documents: extract Epic → Story → Task → Subtask. "depends on", "after", "requires", "blocks" mark dependencies.

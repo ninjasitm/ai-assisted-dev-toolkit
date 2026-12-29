@@ -62,7 +62,7 @@ const RULES = {
     /do not dispatch implementation or bypass required human approval/,
   ],
   'assign-tasks': [
-    /tracker ownership and authorization/, /Keys are always `\{\{PROJECT_KEY\}\}-<digits>`/, /Legacy/, /never write back/,
+    /tracker ownership and authorization/, /Keys are `\{\{PROJECT_KEY\}\}-<digits>` \(Jira, Linear\) or `#<number>` \(GitHub, GitLab\)/, /Legacy/, /never write back/,
     /before any tracker write/, /until the user approves that exact breakdown/, /at most 5/, /429/,
   ],
   review: [/`code-review` skill/, /Never write a pass for an unassessed lens/, /NO shared context/, /MUST be fixed/],

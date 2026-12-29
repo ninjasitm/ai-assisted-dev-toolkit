@@ -47,6 +47,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -544,9 +545,21 @@ func (e *LeftError) Unwrap() []error { return e.errs }
 // then. Nothing goes recursively: a file goes only under an expected name, seen
 // to be a regular file just before, from a folder that is no link and nothing
 // is mounted on. Anything else stays and is reported.
+// A sharing-locked file can be retried later; other deletion errors still matter.
+var errAnalyticsDeleteBusy = errors.New("state: analytics file is temporarily in use")
+
+var analyticsRemoveFile = func(dir *os.Root, name string) error {
+	err := filereplace.Delete(context.Background(), 100*time.Millisecond, func() error { return RemoveFile(dir, name) })
+	if runtime.GOOS == "windows" && filereplace.DeleteSharing(err) {
+		return errors.Join(errAnalyticsDeleteBusy, err)
+	}
+	return err
+}
+
 type remover struct {
-	s    *Store
-	left LeftError
+	s         *Store
+	left      LeftError
+	deferBusy bool
 }
 
 func (r *remover) stays(err error, parts ...string) {
@@ -663,7 +676,10 @@ func (r *remover) removeFiles(dir *os.Root, names []string, owned func(string) b
 		}
 		if err == nil {
 			analyticsStep("removing-file")
-			err = RemoveFile(dir, name)
+			err = analyticsRemoveFile(dir, name)
+			if r.deferBusy && errors.Is(err, errAnalyticsDeleteBusy) {
+				err = nil
+			}
 			analyticsStep("removed")
 		}
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -1114,8 +1130,11 @@ func (c *Collection) owners() ([]string, error) {
 }
 
 // room checks the incoming bytes and the current data, including caches and
-// sums. Only intake calls it; regenerable caches and gates never scan the store.
-func (c *Collection) room(bytes int64) error {
+// sums. Intake and compaction check it; caches and gates never scan the store.
+func (c *Collection) room(bytes int64) error { return c.roomFor(bytes, 1) }
+
+// roomFor reserves space for a sum and its missing markers under both locks.
+func (c *Collection) roomFor(bytes int64, slots int) error {
 	owners, err := c.owners()
 	total := 0
 	for _, owner := range owners {
@@ -1139,12 +1158,12 @@ func (c *Collection) room(bytes int64) error {
 				return err
 			}
 			bytes += info.Size()
-			if total >= maxDataFiles || bytes > maxDataBytes {
+			if total+slots > maxDataFiles || bytes > maxDataBytes {
 				return ErrFull
 			}
 		}
 	}
-	if err == nil && bytes > maxDataBytes {
+	if err == nil && (total+slots > maxDataFiles || bytes > maxDataBytes) {
 		return ErrFull
 	}
 	return err
@@ -1548,6 +1567,7 @@ func (c *Collection) sumUp(ctx context.Context, wait time.Duration, owner string
 		}
 	}
 	var tmp string
+	var sumBytes int64
 	if len(sum.IDs) > 0 {
 		into.ID = sumID(sum.IDs)
 		needed[into] = true
@@ -1555,6 +1575,7 @@ func (c *Collection) sumUp(ctx context.Context, wait time.Duration, owner string
 		if err != nil {
 			return err
 		}
+		sumBytes = int64(len(data))
 		// With the lock, so that a delete or an erase finds the temporary file;
 		// but not alone, so that the disk keeps no gate out.
 		if err := c.write(ctx, wait, false, kept(func() (err error) {
@@ -1569,14 +1590,35 @@ func (c *Collection) sumUp(ctx context.Context, wait time.Duration, owner string
 		defer RemoveFile(dir, tmp)
 	}
 	analyticsStep("prepared")
+	budget, err := c.s.analyticsLock(ctx, wait, true, fileBudget, false)
+	if err != nil {
+		return err
+	}
+	defer budget()
 	return c.write(ctx, wait, true, kept(func() error {
-		r := &remover{s: c.s}
+		r := &remover{s: c.s, deferBusy: true}
 		names, err := rootNames(dir)
 		if err != nil {
 			return err
 		}
 		if !slices.Equal(sumsIn(names), before) {
 			return nil // another process added up meanwhile
+		}
+		slots := 0
+		if tmp != "" {
+			slots++
+		}
+		for f := range needed {
+			if !slices.Contains(names, (DataFile{f.Day, kindSummed, f.ID}).name()) {
+				slots++
+			}
+		}
+		if slots > 0 {
+			if err := c.roomFor(sumBytes, slots); errors.Is(err, ErrFull) {
+				return nil
+			} else if err != nil {
+				return err
+			}
 		}
 		if tmp != "" {
 			if err := dir.Link(tmp, into.name()); err != nil {

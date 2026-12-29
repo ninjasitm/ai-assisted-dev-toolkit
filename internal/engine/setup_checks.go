@@ -5,14 +5,18 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/roadmap"
 )
 
 const setupToolkit = "nitm-ai-assisted-dev-toolkit"
@@ -22,14 +26,16 @@ const maxSetupItems = 1000
 
 type setupCheck struct {
 	*setupFiles
-	facts      *setupFacts
-	out        setupFindings
-	ran        []string
-	configs    []map[string]json.RawMessage // OpenCode's, that could be read
-	badConfig  bool
-	gone       map[[2]string]bool // links links() judged: from, to
-	claudeDeny []string
-	bytes      *int
+	facts                   *setupFacts
+	out                     setupFindings
+	ran                     []string
+	configs                 []map[string]json.RawMessage // OpenCode's, that could be read
+	badConfig               bool
+	gone                    map[[2]string]bool // links links() judged: from, to
+	claudeDeny              []string
+	claudeReadsSharedSkills bool
+	bytes                   *int
+	notNeeded               []string // suggestions the project marked
 }
 
 func add(list *[]setupFinding, id string, items ...string) {
@@ -51,6 +57,12 @@ func (c *setupCheck) open(id string, items ...string) { add(&c.out.Unchecked, id
 // checked says these were looked at; those without a finding passed.
 func (c *setupCheck) checked(ids ...string) { c.ran = append(c.ran, ids...) }
 
+// unproven drops a required check that can't be proven here; it is shown as
+// unchecked and never as passed.
+func (c *setupCheck) unproven(id string) {
+	c.out.Required = slices.DeleteFunc(c.out.Required, func(r string) bool { return r == id })
+}
+
 func (c *setupCheck) has(harness string) bool {
 	return slices.Contains(c.facts.Selection.Harnesses, harness)
 }
@@ -62,7 +74,7 @@ var commandTools = []string{"claude", "copilot", "cursor", "opencode"} // Codex 
 func (c *setupCheck) required() []string {
 	ids := []string{"selection", "harness", "version.major", "entry.missing", "entry.empty", "entry.link", "files.missing",
 		"files.placeholders", "links.needed", "skills.missing", "skills.invalid", "skills.duplicate", "skills.denied",
-		"commands.missing", "commands.empty", "commands.link", "commands.script"}
+		"commands.missing", "commands.empty", "commands.link", "commands.script", "upgrade.review"}
 	if c.facts.Factory.Requested {
 		ids = append(ids, "factory.parts", "factory.engine")
 	}
@@ -99,10 +111,20 @@ func (c *setupCheck) runAll() {
 	c.out.NotRelevant = append(c.out.NotRelevant, f.NotRelevant...)
 	c.out.Required = c.required()
 	// No saved selection means the default one; a broken file means neither.
-	if _, ok := c.settings(".nitm/toolkit.json"); !ok {
+	config, ok := c.settings(".nitm/toolkit.json")
+	if !ok {
 		c.open("selection")
 	}
-	c.checked("selection", "harness")
+	var marks []string
+	if decodeSetting(config["notNeeded"], &marks) {
+		c.notNeeded = marks
+	}
+	c.checked("selection")
+	if c.has("antigravity") {
+		c.unproven("harness")
+	} else {
+		c.checked("harness")
+	}
 	if len(f.Selection.Harnesses) == 0 {
 		c.open("harness.none")
 	}
@@ -110,6 +132,7 @@ func (c *setupCheck) runAll() {
 		c.open("harness.unsupported")
 	}
 	c.version()
+	c.upgradeReview()
 	c.inputs()
 	c.readConfigs()
 	c.instructions()
@@ -123,6 +146,9 @@ func (c *setupCheck) runAll() {
 	if c.cut || c.ctx.Err() != nil {
 		c.open("time")
 	}
+	c.guides() // optional reads never consume the required checks' budget
+	c.roadmap()
+	c.marked()
 	for _, id := range c.ran {
 		group, _, _ := strings.Cut(id, ".")
 		failed := slices.ContainsFunc(c.out.Gaps, func(g setupFinding) bool { return g.ID == id })
@@ -135,6 +161,89 @@ func (c *setupCheck) runAll() {
 			c.out.Passed = append(c.out.Passed, id)
 		}
 	}
+}
+
+func (c *setupCheck) upgradeReview() {
+	// Anything there, a link too, means the review isn't done.
+	if !c.missing(inProject + ".nitm/UPGRADE-REVIEW.md") {
+		c.gap("upgrade.review")
+	}
+	c.checked("upgrade.review")
+}
+
+// roadmap asks the roadmap's own reader, after proving its files are plain ones
+// of a bounded size. It writes nothing; a stale Markdown file is left to sync.
+func (c *setupCheck) roadmap() {
+	for _, rel := range []string{roadmap.JSONPath, roadmap.MarkdownPath, "docs/roadmap-notes.md"} {
+		if c.unread(inProject + rel) {
+			c.open("roadmap.state.unread")
+			return
+		}
+	}
+	report, err := roadmap.OpenContext(c.ctx, c.root).Inspect()
+	if err != nil {
+		c.open("roadmap.state.unread")
+		return
+	}
+	switch report.Status {
+	case roadmap.StatusStale:
+	case roadmap.StatusConsistent:
+		notes, _ := c.file(inProject + "docs/roadmap-notes.md")
+		if report.Roadmap != nil && len(report.Roadmap.Initiatives) == 0 && !blank(notes) {
+			c.gap("roadmap.state")
+		}
+		c.checked("roadmap.state")
+	default:
+		c.gap("roadmap.state")
+	}
+}
+
+// marked moves what the project doesn't need out of the findings.
+func (c *setupCheck) marked() {
+	for _, id := range []string{"deploy.guide", "design.guide"} {
+		if !slices.Contains(c.notNeeded, id) {
+			continue
+		}
+		open := func(f setupFinding) bool { return f.ID == id || f.ID == id+".unread" }
+		if !slices.ContainsFunc(c.out.Gaps, open) && !slices.ContainsFunc(c.out.Unchecked, open) {
+			continue
+		}
+		c.out.Gaps = slices.DeleteFunc(c.out.Gaps, open)
+		c.out.Unchecked = slices.DeleteFunc(c.out.Unchecked, open)
+		c.ran = slices.DeleteFunc(c.ran, func(ran string) bool { return ran == id })
+		c.out.NotNeeded = append(c.out.NotNeeded, id)
+	}
+}
+
+// ReadSetupMark checks the current project choice after an interrupted reply.
+func ReadSetupMark(ctx context.Context, root, id string) (marked, known bool) {
+	if !ValidSetupMark(id) {
+		return false, false
+	}
+	c := setupCheck{setupFiles: newSetupFiles(ctx, root)}
+	config, ok := c.settings(".nitm/toolkit.json")
+	if !ok {
+		return false, false
+	}
+	raw, present := config["notNeeded"]
+	if !present {
+		return false, true
+	}
+	var marks []string
+	if !decodeSetting(raw, &marks) || slices.ContainsFunc(marks, func(mark string) bool { return !ValidSetupMark(mark) }) {
+		return false, false
+	}
+	return slices.Contains(marks, id), true
+}
+
+// UncheckedSetupMark shows the saved choice without claiming any check ran.
+func UncheckedSetupMark(root, id string, marked bool) SetupReport {
+	c := setupCheck{}
+	c.open("incomplete")
+	if marked && ValidSetupMark(id) {
+		c.out.NotNeeded = append(c.out.NotNeeded, id)
+	}
+	return setupReport(root, nil, c.out.render())
 }
 
 func (c *setupCheck) version() {
@@ -239,7 +348,7 @@ func (c *setupCheck) filesFound() {
 			return slices.Contains(g.Items, p) || g.ID == "skills.missing" && slices.Contains(g.Items, skill)
 		})
 		switch {
-		case isFactoryPart(p) || named: // factory() reports its own
+		case p == "DEPLOY.md" || isFactoryPart(p) || named: // dedicated checks report these
 		case c.unread(inProject + p):
 			c.open("files.unread", p)
 		case !c.missing(inProject + p):
@@ -248,7 +357,12 @@ func (c *setupCheck) filesFound() {
 			c.gap("files.missing", p)
 		}
 	}
-	for id, list := range map[string][]string{"files.placeholders": f.Files.Placeholders, "files.undecided": f.Files.Undecided, "files.stale": f.Files.Stale,
+	for _, item := range f.Files.Placeholders {
+		if item.Path != "DEPLOY.md" {
+			c.gap("files.placeholders", "{{"+item.Name+"}} in "+item.Path)
+		}
+	}
+	for id, list := range map[string][]string{"files.undecided": f.Files.Undecided, "files.stale": f.Files.Stale,
 		"files.held": f.Files.Left} {
 		if len(list) > 0 {
 			c.gap(id, list...)
@@ -261,6 +375,104 @@ func (c *setupCheck) filesFound() {
 		c.open("files.unread", f.Files.Unchecked...)
 	}
 	c.checked("files.missing", "files.placeholders", "files.undecided", "files.wrappers", "files.stale", "files.held")
+}
+
+var deployPlaceholder = regexp.MustCompile(`\{\{[A-Z][A-Z0-9_]*\}\}`)
+
+func (c *setupCheck) guides() {
+	if c.facts.Guides.Deploy {
+		const mergeDestinations = "Merging into the default branch deploys to"
+		at := inProject + "DEPLOY.md"
+		data, ok := c.file(at)
+		switch {
+		case c.unread(at) || !plainText(data):
+			c.open("deploy.guide.unread")
+		case !ok:
+			c.gap("deploy.guide", guideMissing)
+		default:
+			g := parseDeployGuide(string(data))
+			// Setup can call more text unfinished without changing what an
+			// existing deploy guide authorizes or the gate understands.
+			for _, section := range g {
+				for name, value := range section {
+					if strings.HasPrefix(strings.TrimSpace(value), "not known yet") || deployPlaceholder.MatchString(value) {
+						section[name] = ""
+					}
+				}
+			}
+			mergeTargets := g["merging"][mergeDestinations]
+			envs := slices.DeleteFunc(slices.Sorted(maps.Keys(g)), func(name string) bool { return oneOf(name, "rules", "merging") })
+			if mergeTargets == "" {
+				c.gap("deploy.guide", "Merging target")
+			}
+			if len(envs) == 0 && !strings.EqualFold(mergeTargets, "none") {
+				c.gap("deploy.guide", "Deployment environments")
+			}
+			for _, env := range envs {
+				for _, field := range g.missing(env) {
+					if oneOf(env, "staging", "production") {
+						field += " in " + env
+					}
+					c.gap("deploy.guide", field)
+				}
+			}
+			if mergeTargets != "" && !strings.EqualFold(mergeTargets, "none") {
+				for target := range strings.SplitSeq(strings.ToLower(mergeTargets), ",") {
+					if g[strings.TrimSpace(target)] == nil {
+						c.gap("deploy.guide", "Merging names an environment without a section")
+					}
+				}
+			}
+			c.checked("deploy.guide")
+		}
+	}
+	if len(c.facts.Guides.Design) > 0 {
+		unread, empty := false, false
+		for _, rel := range c.facts.Guides.Design {
+			at := inProject + rel
+			data, ok := c.file(at)
+			switch {
+			case c.unread(at) || !plainText(data):
+				unread = true
+			case ok && !blank(data):
+				c.checked("design.guide")
+				return
+			case ok:
+				empty = true
+			}
+		}
+		if c.linkedDesign() {
+			c.checked("design.guide")
+			return
+		}
+		switch {
+		case unread:
+			c.open("design.guide.unread")
+		case empty:
+			c.gap("design.guide")
+		default:
+			c.gap("design.guide", guideMissing)
+		}
+	}
+}
+
+var designDoc = regexp.MustCompile(`(?i)design[^/]*\.mdc?$`)
+
+// linkedDesign reports a design document of the project that AGENTS.md links
+// to. Dot folders hold tool and toolkit files, which are no such document.
+func (c *setupCheck) linkedDesign() bool {
+	data, _ := c.file(inProject + "AGENTS.md")
+	for _, line := range strings.Split(string(data), "\n") {
+		for _, to := range linkedFrom("AGENTS.md", line) {
+			if !designDoc.MatchString(to) || !setupPath(to) || strings.HasPrefix(to, ".") || strings.Contains(to, "/.") {
+				continue
+			}
+			if text, ok := c.file(inProject + to); ok && plainText(text) && !blank(text) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // leadLine is how the toolkit's thin files hand over to the text they stand for.
@@ -318,8 +530,11 @@ func handsOver(rel, text, target string) bool {
 const maxImportDepth = 5
 
 var (
-	importMark = regexp.MustCompile(`(?:^|\s)@([^\s` + "`" + `]+)`)
-	setupCode  = regexp.MustCompile("`[^`]*`")
+	importMark      = regexp.MustCompile(`(?:^|\s)@([^\s` + "`" + `]+)`)
+	setupCode       = regexp.MustCompile("`[^`]*`")
+	sharedSkillPath = regexp.MustCompile(`(?:^|[\s` + "`" + `('"])((?:\.\.?/)*\.agents/skills)(?:/|[\s` + "`" + `)'".,;:]|$)`)
+	skillDirection  = regexp.MustCompile(`(?i)\b(?:read|use|open|consult|load|follow|see)\b`)
+	skillNegation   = regexp.MustCompile(`(?i)\b(?:(?:can)?not|never|avoid|\w+n['’]t)\b`)
 )
 
 // ambient collects one tool's always-loaded files, each once.
@@ -328,6 +543,7 @@ type ambient struct {
 	seen   map[string]bool
 	bytes  int
 	unread bool
+	skills bool
 }
 
 func (a *ambient) load(rel string) (string, bool) {
@@ -351,7 +567,19 @@ func (a *ambient) imports(rel, text string, depth int) {
 			fenced = !fenced
 			continue
 		}
-		if fenced || !strings.Contains(line, "@") {
+		if fenced {
+			continue
+		}
+		for _, m := range sharedSkillPath.FindAllStringSubmatchIndex(line, -1) {
+			target := line[m[2]:m[3]]
+			lead := line[:m[2]]
+			lead = lead[strings.LastIndexAny(lead, ".!?;\n")+1:]
+			if (target == ".agents/skills" || path.Join(path.Dir(rel), target) == ".agents/skills") &&
+				skillDirection.MatchString(lead) && !skillNegation.MatchString(lead) {
+				a.skills = true
+			}
+		}
+		if !strings.Contains(line, "@") {
 			continue
 		}
 		for _, m := range importMark.FindAllStringSubmatch(setupCode.ReplaceAllString(line, "``"), -1) {
@@ -413,6 +641,7 @@ func (c *setupCheck) instructions() {
 			}
 			if ok {
 				a.imports(entry, text, maxImportDepth)
+				c.claudeReadsSharedSkills = a.skills
 				if c.missing(inProject + agents) {
 					// Its own text may be all there is; an import of nothing is not.
 					if strings.Contains(text, "@"+agents) {
@@ -851,7 +1080,9 @@ func (c *setupCheck) skills() {
 			_, shipped := c.file(inProject + s.Path)
 			switch {
 			case h == "claude" && shipped:
-				c.gap("skills.claude")
+				if !c.claudeReadsSharedSkills {
+					c.gap("skills.claude")
+				}
 			case c.unread(inProject+s.Path) || c.unread(inGlobal+s.Path) && s.Scope == "global":
 			default:
 				c.gap("skills.missing", name)
@@ -997,7 +1228,7 @@ func (t *commandTexts) take(p place) string {
 
 func (c *setupCheck) commands() {
 	for _, h := range commandTools {
-		if c.has(h) && !slices.ContainsFunc(c.facts.Commands, func(s setupWorkflow) bool { return s.Harness == h }) {
+		if c.has(h) && !(h == "opencode" && len(c.facts.Absent) > 0) && !slices.ContainsFunc(c.facts.Commands, func(s setupWorkflow) bool { return s.Harness == h }) {
 			c.open("commands.unlisted")
 		}
 	}
@@ -1031,6 +1262,11 @@ func (c *setupCheck) commands() {
 			}
 		}
 	}
+	if c.has("opencode") {
+		for _, name := range c.facts.Absent {
+			c.gap("commands.missing", name)
+		}
+	}
 	var scripts *setupScripts
 	for _, code := range texts.run {
 		if !runsScript(code) {
@@ -1041,7 +1277,12 @@ func (c *setupCheck) commands() {
 		}
 		c.script(scripts, code)
 	}
-	c.checked("commands.missing", "commands.empty", "commands.link", "commands.script")
+	c.checked("commands.missing", "commands.empty", "commands.link")
+	if slices.ContainsFunc(c.out.Unchecked, func(f setupFinding) bool { return f.ID == "commands.unsupported" }) {
+		c.unproven("commands.script")
+	} else {
+		c.checked("commands.script")
+	}
 }
 
 // linkedFrom returns the files a line of the command at rel leads to.
@@ -1266,10 +1507,14 @@ func (c *setupCheck) hooks() {
 	}
 	if v := c.facts.Hooks.OpenCode; v == nil {
 		c.open("hooks.version")
-	} else if order, _ := compareSetupVersions(*v, "2.0.0"); order < 0 {
-		c.gap("hooks.supported")
+		c.unproven("hooks.supported")
+	} else {
+		if order, _ := compareSetupVersions(*v, "2.0.0"); order < 0 {
+			c.gap("hooks.supported")
+		}
+		c.checked("hooks.supported")
 	}
-	c.checked("hooks.supported", "hooks.registration")
+	c.checked("hooks.registration")
 	if c.badConfig {
 		c.open("hooks.config")
 		return
