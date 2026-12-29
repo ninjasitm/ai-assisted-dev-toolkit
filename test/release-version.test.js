@@ -258,7 +258,7 @@ for (const scenario of ['valid', 'missing runtime', 'extra runtime', 'changed ru
       return { target, file, sha256: digest(bytes) };
     });
     const manifest = JSON.stringify({ schema: 1, goVersion: 'go1.27.5', sourceRevision: sha, artifacts });
-    const histories = { 'template-history.json': '{}\n', 'earlier-template-history.json.gz': 'fixture\n' };
+    const histories = { 'template-history.json': '{}\n', 'earlier-template-history.json.gz': 'fixture\n', 'earlier-template-text.json.br': 'texts\n' };
     for (const target of [candidate, independent]) {
       fs.writeFileSync(path.join(target, 'manifest.json'), manifest);
       fs.writeFileSync(path.join(target, 'revision'), `${sha}\n`);
