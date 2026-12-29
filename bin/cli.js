@@ -2412,7 +2412,9 @@ function cmdUpgrade(cwd, flags, deps = {}) {
     return { version: target, status: null };
   }
   if (r.status === 0) {
-    ok(flags.dryRun ? 'Dry run complete; nothing was written.' : 'Upgrade scaffold applied. Setup is not finished: hand off to your AI agent with .nitm/BOOTSTRAP.md, then re-run doctor.');
+    // A release with the guided flow ends with its own summary and prompt, which stay the last output.
+    if (flags.dryRun) ok('Dry run complete; nothing was written.');
+    else if (compareVersions(target, APPLY_SINCE) < 0) ok('Upgrade scaffold applied. Setup is not finished: hand off to your AI agent with .nitm/BOOTSTRAP.md, then re-run doctor.');
   } else if (flags.dryRun && r.status === 1) {
     err('Upgrade dry run found conflicts (exit 1); nothing was written. Resolve them, then re-run.');
     process.exitCode = 1;

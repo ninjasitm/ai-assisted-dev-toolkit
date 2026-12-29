@@ -9,9 +9,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const toolStub = require('./helpers/tool-stub.js');
 const guided = require('../bin/guided.js');
 const cli = require('../bin/cli.js');
-const { fixture, inTerminal, inPty, PTY, VERSION, SPEC } = require('./helpers/guided-fixture.js');
+const { fixture, inTerminal, inPty, PTY, CLI, VERSION, SPEC } = require('./helpers/guided-fixture.js');
 
 test('the question helper: one line per question, default no, closed input is no', (t) => {
   const saved = { ...guided.io };
@@ -268,4 +269,40 @@ real('global mode: a file changed while waiting refuses and writes nothing', (t)
   assert.match(r.out, /Files changed while waiting for your answer\. Nothing was written; run it again\./);
   assert.deepEqual(fs.readdirSync(f.project), ['AGENTS.md']);
   assert.ok(!fs.existsSync(path.join(f.home, '.nitm', 'engines')), r.out);
+});
+
+// An npx that runs this package, as the pinned release would.
+function npxStub(f) {
+  toolStub(f.bin, 'npx', `const { spawnSync } = require('child_process');
+const r = spawnSync(process.execPath, [${JSON.stringify(CLI)}, ...process.argv.slice(4)], { stdio: 'inherit' });
+process.exit(r.status === null ? 1 : r.status);`);
+}
+
+real('upgrade: the pinned run asks once and its prompt is the last output', (t) => {
+  const f = fixture(t);
+  npxStub(f);
+  const no = inPty(f, ['upgrade', VERSION], [[APPLY, 'n\n']]);
+  assert.equal(no.status, 0, no.out);
+  assert.match(no.out, /Nothing was changed\.\n$/);
+  assert.deepEqual(fs.readdirSync(f.project), []);
+  const yes = inPty(f, ['upgrade', VERSION], [[APPLY, 'y\n']]);
+  assert.equal(yes.status, 0, yes.out);
+  assert.equal(count(yes.out, APPLY), 1, yes.out);
+  assert.ok(promptLines(yes.out).split('\n').length <= 4, yes.out);
+});
+
+test('upgrade: an older release keeps the closing line from the installed one; a dry run keeps its own', (t) => {
+  const f = fixture(t);
+  const lines = [];
+  const log = console.log;
+  console.log = (line) => lines.push(String(line));
+  t.after(() => { console.log = log; });
+  const run = (version, flags = {}) => {
+    lines.length = 0;
+    cli.cmdUpgrade(f.project, { _: ['upgrade', version], ...flags }, { npmView: () => version, spawn: () => ({ status: 0 }) });
+    return lines.join('\n');
+  };
+  assert.match(run('7.0.0-rc.1'), /Upgrade scaffold applied/);
+  assert.doesNotMatch(run('7.0.0'), /Upgrade scaffold applied/);
+  assert.match(run('7.0.0', { dryRun: true }), /Dry run complete; nothing was written\./);
 });
