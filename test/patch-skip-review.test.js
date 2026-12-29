@@ -228,10 +228,10 @@ test('main: unknown patch flags fail closed, and review flags are refused on oth
   assert.match(noToken.stdout, /needs --expect/);
   const install = spawnSync(process.execPath, [CLI_BIN, 'install', '--repo', '--skip-path', 'AGENTS.md'], { cwd: d, encoding: 'utf8' });
   assert.equal(install.status, 1);
-  assert.match(install.stdout, /only for patch and upgrade/);
+  assert.match(install.stdout, /only for patch, upgrade and upgrade-review/);
   const resolve = spawnSync(process.execPath, [CLI_BIN, 'global', 'resolve', '--skip-path', 'AGENTS.md'], { cwd: d, encoding: 'utf8' });
   assert.equal(resolve.status, 1);
-  assert.match(resolve.stdout, /only for patch and upgrade/);
+  assert.match(resolve.stdout, /only for patch, upgrade and upgrade-review/);
   assert.deepEqual(snapshot(d), before);
 });
 

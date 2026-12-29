@@ -140,7 +140,9 @@ jobs:
           draft=$(mktemp -d)
           trap 'rm -rf "$draft"' EXIT
           npm pack --pack-destination "$draft"
-          node scripts/v7-template-history.js "$draft"/*.tgz > bin/template-history.json
+          # The script loads bin/cli.js, which reads this file: write it elsewhere first.
+          node scripts/v7-template-history.js "$draft"/*.tgz > "$draft/template-history.json"
+          mv "$draft/template-history.json" bin/template-history.json
           node scripts/earlier-template-history.js bin/earlier-template-text.json.br > bin/earlier-template-history.json.gz
           cp bin/template-history.json release-out/template-history.json
           cp bin/earlier-template-history.json.gz release-out/earlier-template-history.json.gz

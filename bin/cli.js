@@ -1004,12 +1004,8 @@ function printPatchHandoff(env, h) {
 const setupPluginSpec = () => `${PKG_NAME}@${packageVersion()}`;
 
 // Changes one setting of .nitm/toolkit.json and keeps the others. A file that can't be read, is damaged,
-// linked or changes under the write is left as it is. `change` gets a copy and may refuse by throwing.
+// linked or changes under the write is left as it is. Two commands within the same milliseconds can still lose one choice. `change` gets a copy and may refuse by throwing.
 function writeToolkitSetting(cwd, change) {
-  return require('./toolkit-lock.js').withToolkitLock(cwd, () => writeToolkitSettingLocked(cwd, change));
-}
-
-function writeToolkitSettingLocked(cwd, change) {
   const before = pathState(cwd, CONFIG_KEY);
   const saved = configFrom(before);
   if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
@@ -1889,12 +1885,6 @@ function writeAllSync(fd, buf) {
 // change to the marker onward (an exclusive create, or the first write/truncate/mode/close on it), the marker's
 // state is unknown, so the message says so and does not claim it was not advanced. No rollback is attempted.
 function applyPatchReview(cwd, review) {
-  const apply = () => applyPatchReviewLocked(cwd, review);
-  return review.writes.some((w) => w.path === CONFIG_KEY) ?
-    require('./toolkit-lock.js').withToolkitLock(cwd, apply) : apply();
-}
-
-function applyPatchReviewLocked(cwd, review) {
   let done = 0;
   const total = review.writes.length;
   const stop = (why) => new Error(`${why} Stopped after ${done} of ${total} write(s); the version marker was not advanced. Run patch --dry-run again.`);
@@ -2502,13 +2492,7 @@ function cmdGlobalResolve(cwd, flags) {
   return global.apply(options);
 }
 
-function applyGlobalProject(project, helpers) {
-  const apply = () => applyGlobalProjectLocked(project, helpers);
-  return project.writes.some((w) => w.path === CONFIG_KEY) ?
-    require('./toolkit-lock.js').withToolkitLock(project.root, apply) : apply();
-}
-
-function applyGlobalProjectLocked(project, { state, readBlob, recordHold }) {
+function applyGlobalProject(project, { state, readBlob, recordHold }) {
   const { ownPaths } = require('./project-path.js');
   const removalSkills = new Map();
   for (const w of project.writes) {
