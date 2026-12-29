@@ -126,7 +126,11 @@ func (p *practiceRig) AnswerContext(_ context.Context, id string, data []byte) (
 // Node's part.
 func (p *practiceRig) helper(context.Context) engine.SetupHelper { return engine.SetupHelper{} }
 func (p *practiceRig) setupFacts(context.Context) []byte         { return nil }
-func (p *practiceRig) removes(context.Context) bool              { return false }
+func (p *practiceRig) marks(context.Context) bool                { return false }
+func (p *practiceRig) setupMark(context.Context, setupMark) ([]byte, bool) {
+	return nil, false
+}
+func (p *practiceRig) removes(context.Context) bool { return false }
 func (p *practiceRig) setupRemove(context.Context, []engine.SetupTopicRef) ([]byte, *engine.SetupRemoval) {
 	return nil, nil
 }

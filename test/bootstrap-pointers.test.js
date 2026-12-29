@@ -8,8 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-// Files the CLI or engine creates in a target project, so no template carries them.
-const GENERATED = new Set(['docs/roadmap.md', '.nitm/BOOTSTRAP.md', '.nitm/UPGRADE-REVIEW.md', 'SKILL.md']);
+// Files the CLI, engine or bootstrap creates in a target project, so no template carries them
+// (DESIGN.md and docs/roadmap-notes.md only on the user's yes; the toolkit never ships them).
+const GENERATED = new Set(['docs/roadmap.md', 'docs/roadmap-notes.md', '.nitm/BOOTSTRAP.md', '.nitm/UPGRADE-REVIEW.md', 'SKILL.md', 'DESIGN.md']);
 
 for (const layout of ['repo', 'monorepo']) {
   const base = path.join(ROOT, 'src', layout);

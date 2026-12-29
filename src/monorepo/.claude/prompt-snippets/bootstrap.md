@@ -59,7 +59,7 @@ Guided patch and upgrade load it once, before any change, and hold it through ap
 - **Statuses.** *Applied* means written. *Pending* means unwritten or waiting. *Reviewer-accepted* means an independent reviewer returned PASS on the current outcome, after verification. Guided patch and upgrade need the user's approval to write and answers to unresolved required questions, but no final human acceptance vote. Human approvals given during bootstrap are established. Name each blocked item's next action.
 - **Removals need explicit approval:** only unmodified toolkit-owned files, after a backup, separate approval and scoped reference cleanup. Never remove custom, modified, global, or unknown files.
 - **Retirement is not removal.** Never install external skills or change permissions automatically.
-- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. Manual copies do not run it.
+- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list. Manual copies do not run it.
 
 ## Steps
 
@@ -76,9 +76,9 @@ Find the workspace and build system. Scan `apps/`, `packages/`, `libs/`, `module
 An uncited value is a question, not a default; park the work that depends on it. A value the project shows does not apply (no dev server or database, say) is omitted or marked "Not applicable", not asked. Other placeholders follow the same rules.
 
 - Root manifests, README, config: `{{PROJECT_NAME}}` (else directory name), `{{PROJECT_DESCRIPTION}}`, `{{LANGUAGE}}`, `{{BUILD_SYSTEM}}`, `{{TEST_FRAMEWORK}}`
-- Lockfile, root scripts, task runner: `{{PACKAGE_MANAGER}}`, `{{SETUP_COMMAND}}` (a root `setup` script or Makefile target wins over the lockfile install), `{{DEV_COMMAND}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`, `{{BUILD_COMMAND}}`
+- Lockfile, root scripts, task runner: `{{PACKAGE_MANAGER}}`, `{{SETUP_COMMAND}}` (a root `setup` script or Makefile target wins over the lockfile install), `{{DEV_COMMAND}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`, `{{BUILD_COMMAND}}`, `{{CHECK_TYPES_COMMAND}}`, `{{FORMAT_COMMAND}}`, `{{TEST_COVERAGE_COMMAND}}`, `{{E2E_COMMAND}}`. Replace every package-manager example, including workspace filters and app READMEs, with verified project commands; omit unsupported commands.
 - Per app: `{{APP_NAME_N}}` (directory name), `{{APP_N_LANGUAGE}}`, `{{APP_N_FRAMEWORK}}`, `{{APP_N_DEV_PORT}}` (its script or config), `{{APP_N_DEPLOY_PLATFORM}}` (platform files, Dockerfile, CI deploy jobs)
-- **Deployment:** fill `DEPLOY.md` (root) per environment from CI triggers, platform files, deploy scripts and, read-only, the forge's deployment history; name each source. Then ask once per environment, skippable: what is missing, how to bring back the last healthy version, anything to add to "Ask first", and whether autonomous runs may deploy there (`yes`, `ask`, `never`). Ask the same once for merging pull requests. Skipped answers stay `not known yet` and `ask`, and don't hold up completion. Move facts from an older deployment rule under `.claude/rules-snippets/` or the project's own deploy guide into these sections (merged with the user's yes; nothing is lost): commands and platforms into Deploys and Starts when, checks into Checks before, health checks into Proof, approvals into Ask first. Environment variables and CI facts that fit no section stay in the file under their own heading, never dropped. For Production, check read-only whether the platform or forge requires an approval (such as a GitHub environment with required reviewers); note the answer and its source in that section. If none, recommend one once, in one sentence. Never change that setting yourself.
+- **Deployment:** if `notNeeded` in `.nitm/toolkit.json` lists `deploy.guide`, ask nothing here. If the operator says this project needs no deployment guide, record it with `node "$SOURCE_ROOT/bin/cli.js" not-needed deploy.guide` (npm path) and go on with the next point. Otherwise fill `DEPLOY.md` (root) per environment from CI triggers, platform files, deploy scripts and, read-only, the forge's deployment history; name each source. Then ask once per environment, skippable: what is missing, how to bring back the last healthy version, anything to add to "Ask first", and whether autonomous runs may deploy there (`yes`, `ask`, `never`). Ask the same once for merging pull requests. Skipped answers stay `not known yet` and `ask`, and don't hold up completion. An environment the project does not have: delete its whole section from DEPLOY.md. If merging deploys nothing, write exactly `- **Merging into the default branch deploys to:** none` (nothing after `none`; a source note goes on its own line under Merging). Move facts from an older deployment rule under `.claude/rules-snippets/` or the project's own deploy guide into these sections (merged with the user's yes; nothing is lost): commands and platforms into Deploys and Starts when, checks into Checks before, health checks into Proof, approvals into Ask first. Environment variables and CI facts that fit no section stay in the file under a `### Notes` heading within Rules, never dropped. If Production exists, check read-only whether the platform or forge requires an approval (such as a GitHub environment with required reviewers); note the answer and its source in that section. If none, recommend one once, in one sentence. Never change that setting yourself.
 - Per package: `{{PACKAGE_NAME_N}}` (directory name), `{{PACKAGE_N_DESCRIPTION}}` (manifest); add or remove numbered rows to match
 - Workspace directories and names: `{{APP_DIR}}`, `{{PACKAGES_DIR}}`, `{{APP_N}}`, `{{PACKAGE_N}}`
 - `{{DEV_PORT_FLAG}}`: the flag or env var the root dev command passes to apps; check it against each app's config, never a framework default
@@ -95,7 +95,7 @@ An uncited value is a question, not a default; park the work that depends on it.
 - Linear: `.linear/`, `linear.json`, `KEY-N` commits
 - GitLab: remote, `.gitlab-ci.yml`
 
-Keys are `#N` (GitHub, GitLab, Azure) or `KEY-N` (Jira or Linear: a bare key does not say which, so ask). If several match, ask which is primary (suggest Jira, Azure Boards, Linear, GitHub, GitLab). If detection finds none, ask. Take URL and project ID from the remote or config.
+Keys are `#N` (GitHub, GitLab, Azure) or `KEY-N` (Jira or Linear: a bare key does not say which, so ask). For GitHub or GitLab, `{{PROJECT_KEY}}` is not used: mark it "Not applicable". If several match, ask which is primary (suggest Jira, Azure Boards, Linear, GitHub, GitLab). If detection finds none, ask. Take URL and project ID from the remote or config.
 
 **Ask** in one round: show cited values for correction, and request only applicable gaps (purpose, deploy platforms, any other apps or packages, tracker URL, project ID, key format).
 
@@ -124,7 +124,7 @@ Make one proposal covering both, and **apply only after approval**:
 
 - Feature Builder, TDD: read, search, write, edit, shell, subagents
 - Backend Architect, Frontend Developer, API Specialist, Admin Portal, Implementer, Red, Green, Refactor, Documenter: all but subagents
-- Planner: read, search, write plans, shell
+- Planner: read, search, write, shell; its role, not the grant, limits it to planning documents, so keep a broad write grant
 - Reviewer: read, search, shell; never write or edit
 - Researcher: read, search only
 - Any other agent: keep its grants and flag a mismatch

@@ -297,6 +297,8 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 - Each file a step would write, to add or to remove, is part of the review. A symlinked global config is followed for every tool: the preview shows the real file, and a change to the link, the content or the file's existence stops the run. Hard-linked config files, and project config that is a link, are refused. `--skip-path` cannot be combined with a plugin step that would write the skipped file.
 - A plugin step never writes a file listed in `.nitm/retired.json`, and `project` stops while the global OpenCode config cannot be read. Both stop before any write.
 
+**Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
+
 **Hooks** (OpenCode only) are off by default. `npx nitm-ai-assisted-dev-toolkit hooks on` sets `"hooks": true` in this project's `.nitm/toolkit.json`; `hooks off` sets it to `false` and `hooks status` shows it. When on, they check workflow steps, deliver app answers at once, show notices and context advice, and record local usage only if analytics is on. The setup plugin must be registered for them, project or global; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart OpenCode after a change. The installer never asks; bootstrap does.
 - If a tool's second command fails, the report lists what completed, what did not, and how to retry or undo it.
 - OpenCode downloads the whole package (about 22 MB), runs only the plugin entry and never updates an exact version by itself. Claude Code and Codex install from the GitHub default branch, so their plugin version can differ from the installer's.
@@ -443,6 +445,10 @@ Templates use `{{PLACEHOLDER}}` syntax for values you need to customize. The boo
 | `{{BUILD_COMMAND}}`   | Build for production | `npm run build`, `dotnet publish`                   |
 | `{{TEST_COMMAND}}`    | Run tests            | `npm test`, `./vendor/bin/phpunit`, `dotnet test`   |
 | `{{LINT_COMMAND}}`    | Run linting          | `npm run lint`, `./vendor/bin/pint`                 |
+| `{{FORMAT_COMMAND}}`  | Format code          | `npm run format`, `./vendor/bin/pint`               |
+| `{{CHECK_TYPES_COMMAND}}` | Type check       | `npm run type-check`, `vendor/bin/phpstan analyse`  |
+| `{{TEST_COVERAGE_COMMAND}}` | Tests with coverage | `npm run test:coverage`, `dotnet test --collect`    |
+| `{{E2E_COMMAND}}`     | End-to-end tests     | `npx playwright test`, `npm run test:e2e`           |
 
 ### Monorepo-Specific Placeholders
 
@@ -510,6 +516,7 @@ The bootstrap command supports the following language ecosystems:
 | `docs/` | `features/` (spec and plan per feature), `fixes/` (monthly logs, folders for complex fixes), `architecture/` (ADRs), `api/` |
 | `templates/` | Documentation templates |
 | `DEPLOY.md` | How the project deploys, per environment: what merging deploys, the approvals, and proof of a deploy. Agents read it before any deploy. If it is missing or incomplete, they offer to set it up, and you decide whether to deploy without it. |
+| `DESIGN.md` | Optional design notes for a project with a UI. It belongs to the project and is not shipped; bootstrap can offer to write one from existing docs. |
 
 Simple fixes go in the monthly log `docs/fixes/{YYYY-MM}.md`; complex (multi-file or architectural) fixes get a folder with `spec.md` and `plan.md`. In monorepos, app-specific docs live in `apps/{app}/docs/` and root `docs/` holds only monorepo-wide concerns. See [documentation.instructions.md](src/repo/.github/instructions/documentation.instructions.md) ([monorepo](src/monorepo/.github/instructions/documentation.instructions.md)).
 

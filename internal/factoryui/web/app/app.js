@@ -316,6 +316,28 @@ export function start(client) {
     follow();
   }
 
+  // Saved in the project at once, and the checks run again; a press takes it back.
+  async function mark(id, notNeeded) {
+    const mine = checks;
+    mine.seq += 1; // nothing read before this is newer
+    Object.assign(mine, { busy: true, notice: null });
+    if (sheetId()) closeSheet(true);
+    render();
+    try {
+      const report = await client.markNotNeeded({ project: mine.load.report.project, id, notNeeded });
+      if (mine !== checks) return;
+      mine.load = { report, error: '' };
+      saidEl.textContent = notNeeded ? 'Marked not needed' : 'Suggested again';
+    } catch (error) {
+      if (mine !== checks) return;
+      mine.notice = { title: error.message, names: [] };
+      saidEl.textContent = error.message;
+    }
+    mine.busy = false;
+    render();
+    appEl.querySelector(`[data-focus="${notNeeded ? 'needed' : 'skip'}-${id}"]`)?.focus();
+  }
+
   // A running exercise changes by itself, so what is new in it is read every second while it lasts.
   let following = null;
   function follow() {
@@ -699,6 +721,8 @@ export function start(client) {
     else if (data.recheck !== undefined) { readChecks(true); render(); }
     else if (data.remove !== undefined) openRemove(data.remove, data.focus);
     else if (data.fix) openFix(data.fix, data.focus);
+    else if (data.notNeeded) mark(data.notNeeded, true);
+    else if (data.needed) mark(data.needed, false);
     else if (data.send !== undefined) sendChat();
     else if (data.card) sendCard(data.card);
     else if (data.fill) {
@@ -1339,7 +1363,7 @@ export function start(client) {
     }
     const d = currentDecision(openJob(), ui);
     if (current() === 'analytics' && el.closest('#main, #panel') && (data.sheet || data.sort || data.range || data.period || data.measure || data.unit || data.sel !== undefined || data.disclose || data.jump) && statsClick(el, data)) return;
-    if (current() === 'evals' && (!route.item || el.closest('#main')) && el.closest('#main, #panel') && (data.sheet || data.sel || data.tab || data.recheck !== undefined || data.remove !== undefined || data.fix || data.exercise || data.level || data.choice || data.jump || data.disclose || data.send !== undefined || data.fill || data.card) && checksClick(el, data)) return;
+    if (current() === 'evals' && (!route.item || el.closest('#main')) && el.closest('#main, #panel') && (data.sheet || data.sel || data.tab || data.recheck !== undefined || data.remove !== undefined || data.fix || data.notNeeded || data.needed || data.exercise || data.level || data.choice || data.jump || data.disclose || data.send !== undefined || data.fill || data.card) && checksClick(el, data)) return;
     if (data.action === 'prefs-dismiss') {
       prefsError = '';
       render();

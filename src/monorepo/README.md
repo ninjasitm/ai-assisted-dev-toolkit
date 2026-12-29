@@ -19,6 +19,10 @@ Templates use `{{PLACEHOLDER}}` syntax (SCREAMING_SNAKE_CASE). The most common p
 | `{{TEST_COMMAND}}` | Test command |
 | `{{LINT_COMMAND}}` | Lint command |
 | `{{BUILD_COMMAND}}` | Build command |
+| `{{CHECK_TYPES_COMMAND}}` | Type check command |
+| `{{FORMAT_COMMAND}}` | Format command |
+| `{{TEST_COVERAGE_COMMAND}}` | Test coverage command |
+| `{{E2E_COMMAND}}` | End-to-end test command |
 | `{{DEPLOY_PLATFORM}}` | Deployment target |
 | `{{ISSUE_TRACKER}}` | Issue tracker (Jira, Linear, GitHub Issues) |
 | `{{ISSUE_ID}}` | Issue or ticket identifier |
@@ -91,23 +95,20 @@ git clone {{REPO_URL}}
 cd {{PROJECT_NAME}}
 
 # Install dependencies
-{{PACKAGE_MANAGER}} install
+{{SETUP_COMMAND}}
 ```
 
 ### Development
 
 ```bash
-# Run all apps in development mode
-{{PACKAGE_MANAGER}} dev
+# Run the development server
+{{DEV_COMMAND}}
 
-# Run specific app
-{{PACKAGE_MANAGER}} dev --filter={{APP_NAME_1}}
-
-# Build all packages
-{{PACKAGE_MANAGER}} build
+# Build
+{{BUILD_COMMAND}}
 
 # Run tests
-{{PACKAGE_MANAGER}} test
+{{TEST_COMMAND}}
 ```
 
 ## Apps
@@ -129,23 +130,16 @@ cd {{PROJECT_NAME}}
 
 ```bash
 # Development
-{{PACKAGE_MANAGER}} dev                    # Start all apps
-{{PACKAGE_MANAGER}} dev --filter=<app>     # Start specific app
+{{DEV_COMMAND}}                    # Start all apps
 
 # Building
-{{PACKAGE_MANAGER}} build                  # Build all packages
-{{PACKAGE_MANAGER}} build --filter=<app>   # Build specific app
+{{BUILD_COMMAND}}                  # Build all packages
 
 # Testing
-{{PACKAGE_MANAGER}} test                   # Run all tests
-{{PACKAGE_MANAGER}} test --filter=<app>    # Test specific app
+{{TEST_COMMAND}}                   # Run all tests
 
 # Linting
-{{PACKAGE_MANAGER}} lint                   # Lint all packages
-{{PACKAGE_MANAGER}} format                 # Format code
-
-# Type checking
-{{PACKAGE_MANAGER}} check-types            # Type check all packages
+{{LINT_COMMAND}}                   # Lint all packages
 ```
 
 ## Monorepo Features
@@ -250,7 +244,7 @@ This monorepo includes AI instruction files to standardize development workflows
 
 1. Create a feature branch
 2. Make changes following project conventions
-3. Run `{{PACKAGE_MANAGER}} lint` and `{{PACKAGE_MANAGER}} test`
+3. Run `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}`
 4. Submit a pull request
 
 ## License

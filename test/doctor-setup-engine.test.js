@@ -58,3 +58,127 @@ test('doctor sends the same facts to setup check, and incompatible engines stay 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('doctor and setup facts report a real placeholder, not shipped examples of the same name', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-placeholder-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fixture = {
+    'AGENTS.md': '# Orders\n',
+    'README.md': '# Orders\n\n## Common Placeholders\n\n| `{{FEATURE_NAME}}` | Feature name |\n\n## Template Placeholders\n\n| {{LICENSE_TYPE}}        | License identifier (e.g., MIT, Apache-2.0).                |\n\n## License\n\nMIT\n',
+    '.agents/skills/writing-plans/SKILL.md': 'Run in a dedicated worktree. Save to `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`.\n',
+    '.claude/rules-snippets/documentation-reference.md': fs.readFileSync(path.join(__dirname, '../src/repo/.claude/rules-snippets/documentation-reference.md'), 'utf8'),
+  };
+  for (const [name, content] of Object.entries(fixture)) {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), content);
+  }
+  const facts = require('../bin/doctor-facts.js');
+  const old = console.log;
+  const lines = [];
+  console.log = (...args) => lines.push(args.join(' '));
+  try {
+    assert.deepEqual(cli.cmdDoctor(root, {}).placeholders, []);
+    assert.deepEqual(facts.setupFacts(root).files.placeholders, []);
+    fs.appendFileSync(path.join(root, 'AGENTS.md'), 'Project feature: {{FEATURE_NAME}}.\n');
+    assert.deepEqual(cli.cmdDoctor(root, {}).placeholders, ['AGENTS.md']);
+    assert.ok(lines.some(line => line.includes('{{FEATURE_NAME}} in AGENTS.md')));
+    assert.deepEqual(facts.setupFacts(root).files.placeholders, [{ path: 'AGENTS.md', name: 'FEATURE_NAME' }]);
+    fs.appendFileSync(path.join(root, 'README.md'), '{{LICENSE_TYPE}}\n');
+    assert.deepEqual(cli.cmdDoctor(root, {}).placeholders, ['AGENTS.md', 'README.md']);
+  } finally { console.log = old; }
+});
+
+test('roadmap conflicts explain the reason in doctor and the final preview line', (t) => {
+  const saved = { resolveEngine: engine.resolveEngine, runEngine: engine.runEngine, installedPlan: engine.installedPlan };
+  const oldLog = console.log;
+  const exitCode = process.exitCode;
+  const output = [];
+  console.log = (...args) => output.push(args.join(' ').replace(/\x1b\[[0-9;]*m/g, ''));
+  try {
+    engine.resolveEngine = () => ({ status: 'verified', target: 'linux-amd64', sha256: 'a'.repeat(64), sourceRevision: 'b'.repeat(40) });
+    engine.installedPlan = () => null;
+    engine.runEngine = (_engine, args) => args[0] === 'roadmap'
+      ? { status: 3, stdout: JSON.stringify({ status: 'conflict', requiredActions: [], findings: [{ message: 'Markdown exists without docs/roadmap.json; preserved, resolution required' }] }) }
+      : { status: 1, stdout: '{}' };
+    for (const command of ['cmdDoctor', 'cmdInstall', 'cmdPatch']) {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-roadmap-'));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      process.exitCode = undefined;
+      output.length = 0;
+      cli[command](root, { dryRun: true });
+      if (command === 'cmdDoctor') {
+        assert.match(output.join('\n'), /Roadmap validation: conflict.*Markdown exists without docs\/roadmap\.json.*\(exit 3\)/);
+        assert.equal(process.exitCode, undefined);
+      } else {
+        assert.match(output.at(-1), /Preview.*exit 1.*roadmap conflict/i);
+        assert.equal(process.exitCode, 1);
+      }
+    }
+  } finally {
+    Object.assign(engine, saved);
+    console.log = oldLog;
+    process.exitCode = exitCode;
+  }
+});
+
+test('guide facts use only known UI workspaces and skip a retired deploy guide', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-guides-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (rel, doc) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), doc);
+  };
+  const facts = () => require('../bin/doctor-facts.js').setupFacts(root);
+  assert.deepEqual(facts().guides, { deploy: true, design: [] });
+  put('package.json', '{"workspaces":["apps/*","packages/*"]}');
+  put('apps/site/package.json', '{"dependencies":{"react":"*"}}');
+  put('apps/worker/package.json', '{"name":"worker"}');
+  put('packages/ui/package.json', '{"devDependencies":{"vue":"*"}}');
+  put('.nitm/retired.json', '{"retired":[{"path":"DEPLOY.md","reason":"Not needed","date":"2026-01-01"}]}');
+  const got = facts();
+  assert.deepEqual(got.guides, { deploy: false, design: [
+    'DESIGN.md', 'docs/DESIGN.md', 'apps/site/DESIGN.md', 'apps/site/docs/DESIGN.md', 'packages/ui/DESIGN.md', 'packages/ui/docs/DESIGN.md',
+  ] });
+  assert.ok(!got.files.missing.includes('DEPLOY.md'));
+});
+
+test('monorepo starter forms stay blank only at their template paths', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-starters-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const paths = ['apps/app-template/AGENTS.md', 'packages/package-template/README.md', 'apps/live/AGENTS.md'];
+  for (const rel of paths) {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), '# {{APP_NAME}}\n');
+  }
+  const { scanPlaceholderDetails } = require('../bin/doctor-facts.js');
+  assert.deepEqual(scanPlaceholderDetails(root, paths, undefined, [], 'monorepo'), [{ path: 'apps/live/AGENTS.md', name: 'APP_NAME' }]);
+});
+
+test('setupFacts scans monorepo workspace instructions, not application templates or links', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-workspace-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (rel, data) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), data);
+  };
+  put('package.json', '{"workspaces":["modules/*","apps/*","packages/*"]}');
+  put('apps/live/AGENTS.md', 'Port: {{DEV_PORT}}\n');
+  put('packages/lib/CLAUDE.md', 'Tools: {{TOOLS}}\n');
+  put('modules/custom/AGENTS.override.md', 'Build: {{BUILD_COMMAND}}\n');
+  put('apps/live/README.md', 'Example: {{TEMPLATE_VALUE}}\n');
+  put('packages/lib/view.html', '{{APP_VALUE}}\n');
+  put('apps/app-template/AGENTS.md', '# {{APP_NAME}}\n');
+  put('packages/lib/unloaded.md', '# {{UNLOADED}}\n');
+  if (process.platform !== 'win32') {
+    fs.symlinkSync('unloaded.md', path.join(root, 'packages/lib/AGENTS.md'));
+    fs.symlinkSync('live', path.join(root, 'apps/linked'), 'dir');
+  }
+  const got = require('../bin/doctor-facts.js').setupFacts(root);
+  assert.equal(got.type, 'monorepo');
+  assert.deepEqual(got.files.placeholders.sort((a, b) => a.path.localeCompare(b.path)), [
+    { path: 'apps/live/AGENTS.md', name: 'DEV_PORT' },
+    { path: 'modules/custom/AGENTS.override.md', name: 'BUILD_COMMAND' },
+    { path: 'packages/lib/CLAUDE.md', name: 'TOOLS' },
+  ]);
+  if (process.platform !== 'win32') assert.ok(got.files.unchecked.includes('packages/lib/AGENTS.md'));
+});

@@ -47,6 +47,8 @@ type processLine struct {
 	Op      string `json:"op,omitempty"`
 	// Topics is what a setup.remove request is about.
 	Topics *[]engine.SetupTopicRef `json:"topics,omitempty"` // a pointer keeps lines comparable
+	// Mark is what a setup.mark request is about.
+	Mark *setupMark `json:"mark,omitempty"`
 	// Data is what an exercise request is about.
 	Data *json.RawMessage `json:"data,omitempty"`
 }

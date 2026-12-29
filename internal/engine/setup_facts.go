@@ -50,8 +50,11 @@ type setupFacts struct {
 	Files struct {
 		Missing      []string `json:"missing"`
 		Undecided    []string `json:"undecided"`
-		Placeholders []string `json:"placeholders"`
-		Wrappers     []struct {
+		Placeholders []struct {
+			Path string `json:"path"`
+			Name string `json:"name"`
+		} `json:"placeholders"`
+		Wrappers []struct {
 			Path   string `json:"path"`
 			Status string `json:"status"`
 		} `json:"wrappers"`
@@ -65,10 +68,16 @@ type setupFacts struct {
 		// Left is what an interrupted removal left aside.
 		Left []string `json:"left,omitempty"`
 	} `json:"files"`
+	Guides struct {
+		Deploy bool     `json:"deploy"`
+		Design []string `json:"design"`
+	} `json:"guides"`
 	NotRelevant []setupUnneeded `json:"notRelevant"`
 	Skills      []setupSkill    `json:"skills"`
 	Commands    []setupWorkflow `json:"commands"`
-	Factory     struct {
+	// Absent names shipped OpenCode commands that no settings define.
+	Absent  []string `json:"absent,omitempty"`
+	Factory struct {
 		Requested bool   `json:"requested"`
 		Engine    string `json:"engine"`
 	} `json:"factory"`
@@ -386,9 +395,21 @@ func (f *setupFacts) valid(root string) bool {
 		!oneOf(f.Factory.Engine, "verified", "missing", "refused", "unsupported", "unchecked") {
 		return false
 	}
-	for _, list := range [][]string{f.Files.Missing, f.Files.Undecided, f.Files.Placeholders, f.Files.Stale,
+	for _, list := range [][]string{f.Files.Missing, f.Files.Undecided, f.Files.Stale,
 		f.Files.Customized, f.Files.Unchecked, f.Files.Left} {
 		if len(list) > maxSetupList || slices.ContainsFunc(list, func(p string) bool { return !setupPath(p) }) {
+			return false
+		}
+	}
+	if len(f.Files.Placeholders) > maxSetupList || len(f.Guides.Design) > maxSetupList ||
+		slices.ContainsFunc(f.Guides.Design, func(p string) bool {
+			return !setupPath(p) || filepath.Base(p) != "DESIGN.md" ||
+				f.Type == "repo" && !oneOf(p, "DESIGN.md", "docs/DESIGN.md")
+		}) {
+		return false
+	}
+	for _, item := range f.Files.Placeholders {
+		if !setupPath(item.Path) || !placeholderName.MatchString(item.Name) {
 			return false
 		}
 	}
@@ -440,6 +461,12 @@ func (f *setupFacts) valid(root string) bool {
 		if !validSetupCommand(c, f.Global != nil) {
 			return false
 		}
+	}
+	if len(f.Absent) > len(setupCommands) || slices.ContainsFunc(f.Absent, func(name string) bool {
+		base, ok := strings.CutPrefix(name, "nitm:")
+		return !ok || !setupCommands[base]
+	}) {
+		return false
 	}
 	for _, in := range f.Inputs.Files {
 		if !setupPath(in.Path) || !sum(in.SHA256) {

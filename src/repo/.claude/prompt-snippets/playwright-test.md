@@ -25,7 +25,7 @@ Validate scenarios using Playwright for end-to-end testing.
 3. **Run Test**:
 
    ```bash
-   {{PACKAGE_MANAGER}} run test:e2e
+   {{E2E_COMMAND}}
    # or
    npx -y playwright test <test-file>
    ```
@@ -55,4 +55,4 @@ test.describe("{{FEATURE_NAME}}", () => {
 
 - Test directory: `{{TEST_DIR}}/`
 - Base URL: `{{APP_URL}}`
-- Run command: `{{PACKAGE_MANAGER}} run test:e2e`
+- Run command: `{{E2E_COMMAND}}`

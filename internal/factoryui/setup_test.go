@@ -23,7 +23,7 @@ func setupFacts(root string) string {
 	return `{"schema":1,"definitions":"` + defs + `","root":` + string(data) + `,"package":"7.0.0","installed":"7.0.0","type":"repo","mode":"project",
 "selection":{"state":"ok","harnesses":["codex"],"exclude":[],"only":[]},
 "files":{"missing":[],"undecided":[],"placeholders":[],"wrappers":[],"stale":[],"customized":[],"unchecked":[],"dangling":[]},
-"notRelevant":[],"skills":[{"name":"x","path":".agents/skills/x/SKILL.md","scope":"project","sha256":null}],"commands":[],"factory":{"requested":false,"engine":"verified"},"hooks":{"requested":false,"opencode":null},
+"guides":{"deploy":false,"design":[]},"notRelevant":[],"skills":[{"name":"x","path":".agents/skills/x/SKILL.md","scope":"project","sha256":null}],"commands":[],"factory":{"requested":false,"engine":"verified"},"hooks":{"requested":false,"opencode":null},
 "global":null,"inputs":{"files":[],"dirs":[]}}`
 }
 
@@ -34,6 +34,10 @@ type fakeParent struct {
 	block chan struct{}
 }
 
+func (p *fakeParent) marks(context.Context) bool { return false }
+func (p *fakeParent) setupMark(context.Context, setupMark) ([]byte, bool) {
+	return nil, false
+}
 func (p *fakeParent) removes(context.Context) bool { return false }
 func (p *fakeParent) setupRemove(context.Context, []engine.SetupTopicRef) ([]byte, *engine.SetupRemoval) {
 	return nil, nil
