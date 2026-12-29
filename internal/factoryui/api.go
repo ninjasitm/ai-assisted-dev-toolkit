@@ -226,11 +226,13 @@ func unfinishedErase(value map[string]any) apiError {
 // reportTime is what a report may read before it answers with what it has.
 const reportTime = 5 * time.Second
 
+var readAnalyticsUI = engine.ReadAnalyticsUI
+
 // analytics is one period's numbers. It changes no job.
 func (s *server) analytics(ctx context.Context, w http.ResponseWriter, span, end string) {
 	ctx, cancel := context.WithTimeout(ctx, reportTime)
 	defer cancel()
-	report, err := engine.ReadAnalyticsUI(ctx, s.root, "", span, end)
+	report, err := readAnalyticsUI(ctx, s.root, "", span, end)
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}

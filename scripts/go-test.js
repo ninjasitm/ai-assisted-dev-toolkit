@@ -62,7 +62,19 @@ async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-'));
   try {
     const go = 'go', baseArgs = [...(race ? ['-race'] : [])];
-    const info = JSON.parse(check(await run(go, ['list', ...baseArgs, '-json', pkg]), 'go list'));
+    const info = JSON.parse(check(await run(go, ['list', ...baseArgs, '-e', '-json', pkg]), 'go list'));
+    if (!engineOnly) {
+      try {
+        const packages = check(await run(go, ['list', ...baseArgs, '-e', './...']), 'list packages').trim().split(/\r?\n/).filter(p => p && p !== info.ImportPath);
+        if (packages.length) {
+          const result = await run(go, ['test', ...baseArgs, '-count=1', '-timeout', timeout, ...(skip ? ['-skip', skip] : []), ...packages]);
+          process.stdout.write(check(result, 'other packages'));
+        }
+      } catch (err) {
+        console.error(err.message);
+        process.exitCode = 1;
+      }
+    }
     const exe = path.join(root, process.platform === 'win32' ? 'test.exe' : 'test');
     check(await run(go, ['test', '-c', ...baseArgs, '-o', exe, pkg]), 'compile');
     const listEnv = privateEnv(path.join(root, 'list'));
@@ -90,13 +102,6 @@ async function main() {
     }
     // TestMain still runs when a skip pattern excludes every test.
     if (!chunks.length) chunks.push([]);
-    if (!engineOnly) {
-      const packages = check(await run(go, ['list', ...baseArgs, './...']), 'list packages').trim().split(/\r?\n/).filter(p => p && p !== info.ImportPath);
-      if (packages.length) {
-        const result = await run(go, ['test', ...baseArgs, '-count=1', '-timeout', timeout, ...(skip ? ['-skip', skip] : []), ...packages]);
-        process.stdout.write(result.output); check(result, 'other packages');
-      }
-    }
     const started = Date.now(), counts = new Map(), finished = new Map();
     let next = 0, failed = false;
     async function worker(id) {

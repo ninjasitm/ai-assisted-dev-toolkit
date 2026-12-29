@@ -14,7 +14,7 @@ test('Go process runner detects pass, failure, panic, missing, and skip', t => {
     fs.writeFileSync(path.join(dir, 'go.mod'), 'module fixture\n\ngo 1.25\n');
     fs.writeFileSync(path.join(dir, 'fixture_test.go'), `package fixture
 import ("fmt"; "os"; "strings"; "testing")
-func TestMain(m *testing.M) { for _, a := range os.Args { if strings.HasPrefix(a, "-test.run=") && os.Getenv("MISSING") == "1" || strings.HasPrefix(a, "-test.list=") && os.Getenv("EMPTY_LIST") == "1" { os.Exit(0) } }; os.Exit(m.Run()) }
+func TestMain(m *testing.M) { for _, a := range os.Args { if strings.HasPrefix(a, "-test.list=") && os.Getenv("DUPLICATE_LIST") == "1" { fmt.Println("TestPass\\nTestPass"); os.Exit(0) }; if strings.HasPrefix(a, "-test.run=") && os.Getenv("MISSING") == "1" || strings.HasPrefix(a, "-test.list=") && os.Getenv("EMPTY_LIST") == "1" { os.Exit(0) } }; os.Exit(m.Run()) }
 func TestPass(t *testing.T) {}
 func TestFail(t *testing.T) { if os.Getenv("FAIL") == "1" { t.Fatal("failure detail") } }
 func TestPanic(t *testing.T) { if os.Getenv("PANIC") == "1" { panic("panic detail") } }
@@ -30,6 +30,7 @@ func FuzzValue(f *testing.F) { f.Add("seed"); f.Fuzz(func(t *testing.T, s string
     r = run({ PANIC: '1' }); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /panic detail/);
     r = run({ MISSING: '1' }); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /missing/i);
     r = run({ EMPTY_LIST: '1' }); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /empty|no tests/i);
+    r = run({ DUPLICATE_LIST: '1' }); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /duplicate/i);
     r = run({}, ['--skip', '^TestA$|^TestB$/x']); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /skip.*\//i);
     r = run({ EXIT_ZERO: '1' }); assert.equal(r.status, 1); assert.match(r.stdout + r.stderr, /panic/i);
     r = run({ FAIL: '1' }, ['--skip', '^TestFail$']); assert.equal(r.status, 0, r.stderr + r.stdout);
@@ -50,6 +51,38 @@ test('race discovery includes packages containing only race tests', { skip: proc
     const r = spawnSync(process.execPath, [runner, '--package', './engine', '--workers', '1', '--race'], { cwd: dir, encoding: 'utf8', env: process.env, timeout: 110000 });
     assert.equal(r.status, 1, r.stderr + r.stdout);
     assert.match(r.stderr + r.stdout, /race-only package ran/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Go runner reports both phases even when one fails', t => {
+  if (spawnSync('go', ['version']).error) return t.skip('Go is not installed');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'go-runner-both-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'go.mod'), 'module fixture\n\ngo 1.25\n');
+    const engine = path.join(dir, 'engine'), other = path.join(dir, 'other');
+    for (const folder of [engine, other]) fs.mkdirSync(folder);
+    const run = () => spawnSync(process.execPath, [runner, '--package', './engine', '--workers', '1'],
+      { cwd: dir, encoding: 'utf8' });
+    const write = (folder, body) => fs.writeFileSync(path.join(folder, 'fixture_test.go'), body);
+    write(engine, 'package engine\nimport "testing"\nfunc TestEngine(t *testing.T) { t.Fatal("engine ran") }\n');
+    write(other, 'package other\nimport "testing"\nfunc TestOther(t *testing.T) { t.Fatal("other ran") }\n');
+    let r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stdout + r.stderr, /other ran/);
+    assert.match(r.stdout + r.stderr, /engine ran/);
+
+    write(engine, 'package engine\nvar _ = engineBuildFailure\n');
+    r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stdout + r.stderr, /other ran/);
+    assert.match(r.stdout + r.stderr, /undefined: engineBuildFailure/);
+
+    write(engine, 'package engine\nimport "testing"\nfunc TestEngine(t *testing.T) {}\n');
+    write(other, 'package other\nvar _ = otherBuildFailure\n');
+    r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stdout + r.stderr, /undefined: otherBuildFailure/);
+    assert.match(r.stdout + r.stderr, /Engine: 1 tests/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
