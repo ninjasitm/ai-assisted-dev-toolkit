@@ -206,6 +206,7 @@ html:not([data-narrow]) .lanes .card-meta { grid-area: 2 / 2; justify-self: end;
 .lane { margin-bottom: .75rem; }
 .lane:has(> .stage-body:not([hidden])) { margin-bottom: 1.5rem; }
 .lane .stage-toggle { width: min(100%, 18rem); }
+html[data-narrow] .lane .stage-toggle { width: 100%; }
 .lane .stage-body { margin-top: .625rem; }
 .board { position: relative; display: flex; align-items: flex-start; gap: .875rem; overflow-x: auto; overflow-y: hidden; margin-top: .75rem; padding: 3px 3px .75rem; scroll-snap-type: x proximity; scroll-padding: 3px; }
 /* Dragged with the mouse (app/drag-scroll.js). */
