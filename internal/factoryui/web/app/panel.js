@@ -339,7 +339,7 @@ function jobFacts(ctx, job) {
   add('Priority', job.priority);
   if (job.parent) {
     const label = `${job.parent.kind}: ${job.parent.title} (${job.parent.ref})`;
-    rows.push(['Part of', source(job.parent.url, label)]);
+    rows.push(['Part of', source(job.parent.url, label, label, 'parent')]);
   }
   if (job.followsUp) {
     const found = ctx.state.view?.jobs?.some((item) => item.id === job.followsUp);
@@ -347,7 +347,7 @@ function jobFacts(ctx, job) {
   }
   const estimate = minutes(job.estimateMinutes);
   const original = minutes(job.originalEstimateMinutes);
-  add('Estimate', estimate && original && job.estimateMinutes !== job.originalEstimateMinutes ? `${estimate} (first ${original})` : estimate);
+  add('Estimate', estimate && original && job.estimateMinutes !== job.originalEstimateMinutes ? `${estimate} (first ${original})` : estimate || (original && `first ${original}`));
   add('Started', date(job.startedAt));
   const elapsed = (Date.parse(job.finishedAt) - Date.parse(job.startedAt)) / 1000;
   const finished = date(job.finishedAt);
@@ -355,12 +355,12 @@ function jobFacts(ctx, job) {
   if (job.howItRan) add('How it ran', [job.howItRan.tool, job.howItRan.mode === 'with_user' ? 'with user' : job.howItRan.mode].filter(Boolean).join(' · '));
   add('Why abandoned', job.abandonReason);
   const stages = { ...job.stageSeconds };
-  if (!CLOSED.includes(job.stage) && job.stageSince && Number.isFinite(Date.parse(job.stageSince))) {
-    const stage = job.trackedStage ?? job.stage;
-    stages[stage] = (stages[stage] ?? 0) + Math.max(0, (Date.now() - Date.parse(job.stageSince)) / 1000);
-  }
+  const current = !CLOSED.includes(job.stage) && clock(job.stageSince) ? (job.trackedStage ?? job.stage) : '';
+  if (current && !(current in stages)) stages[current] = 0;
   const time = Object.entries(stages).filter(([stage, seconds]) => STAGES[stage] && Number.isFinite(seconds) && seconds >= 0)
-    .map(([stage, seconds]) => `${STAGES[stage]}: ${elapsedTime(seconds)}`).join(' · ');
+    .map(([stage, seconds]) => `${STAGES[stage]}: ${stage === current
+      ? `${seconds > 0 ? `${elapsedTime(seconds)} before, again ` : ''}since ${clock(job.stageSince)}`
+      : elapsedTime(seconds)}`).join(' · ');
   add('Time per stage', time);
   return facts(rows);
 }
@@ -378,15 +378,16 @@ function details(ctx, job, d, html) {
 // ---------- The page ----------
 
 // Recorded links open through the client. Without one, the key is shown as text; nothing is guessed.
-function source(url, label, key = label) {
+function source(url, label, key = label, focus = '') {
   if (!label) return '';
-  if (/^https:\/\//.test(url ?? '')) return button(label, `data-external="${esc(url)}" data-focus="source-${esc(label)}" aria-label="${esc(label)} (opens in a new tab)"`);
+  if (/^https:\/\//.test(url ?? '')) return button(label, `data-external="${esc(url)}" data-focus="source-${esc(focus)}" aria-label="${esc(label)} (opens in a new tab)"`);
   return `<span class="no-source">${esc(key)}</span>`;
 }
 
 export function head(job, ui) {
   const request = job?.mergeRequest;
-  const links = job ? source(job.issueURL, job.issueKey ? `Issue ${job.issueKey}` : job.issueURL && 'Issue', job.issueKey) + source(request, request && (/^https:/.test(request) ? 'Pull request' : `Request ${request}`)) : '';
+  const requestLabel = request && (/^https:/.test(request) ? 'Pull request' : `Request ${request}`);
+  const links = job ? source(job.issueURL, job.issueKey ? `Issue ${job.issueKey}` : job.issueURL && 'Issue', job.issueKey, 'issue') + source(request, requestLabel, requestLabel, 'request') : '';
   return `<div class="panel-head">
     <div class="panel-sources">${ui.canBack ? button('Back', 'data-action="back" data-focus="back"') : ''}${links}</div>
     <div class="panel-window">

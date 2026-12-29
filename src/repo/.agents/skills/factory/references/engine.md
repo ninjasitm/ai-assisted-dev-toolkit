@@ -3,7 +3,7 @@
 `nitm` alone writes the job record, checks gates and stores the user's answers. `factory/jobs/<id>/job.json` is its mirror: read it, never write it.
 `toolkit: 7` identifies the record format. Optional `toolkitVersion` names the exact toolkit release that started the job; it stays unchanged on upgrade.
 
-Create requires `dueDate` (real `YYYY-MM-DD`), `type` (`feature`, `fix`, `improvement`, `upkeep`) and `priority` (`high`, `normal`, `low`). Optional `parent` has `kind` (`feature`, `epic`, `story`), `ref`, `title` and optional HTTPS `url`; `followsUp` names an earlier job. Set `estimateMinutes` (1–525600, including waits) before plan confirmation and `abandonReason` when abandoning. `startedAt`, `buildStartedAt`, `finishedAt`, `originalEstimateMinutes`, `howItRan`, `stageSeconds` and `stageSince` are engine-set.
+Create requires `dueDate` (real `YYYY-MM-DD`), `type` (`feature`, `fix`, `improvement`, `upkeep`) and `priority` (`high`, `normal`, `low`). Optional `parent` has `kind` (`feature`, `epic`, `story`), `ref`, `title` and optional HTTPS `url`; `followsUp` names an earlier job. `estimateMinutes` (1–525600) runs from build start to finish, waits included. Set it before plan confirmation; if an adopted job is past that, in the update that starts the build. `abandonReason` is one line, at most 200 bytes. `startedAt`, `buildStartedAt`, `finishedAt`, `originalEstimateMinutes`, `howItRan`, `stageSeconds` and `stageSince` are engine-set.
 
 ## Find it, once per session
 

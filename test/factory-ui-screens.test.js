@@ -237,12 +237,24 @@ describe('answered and accepted pages', () => {
     Date.now = () => Date.parse('2026-03-02T11:00:00Z');
     try {
       const the = job('a', 'build', { trackedStage: 'approach', stageSeconds: { approach: 600 }, stageSince: AT });
-      assert.match(page(the), /Reviewing the approach: 70 min/);
+      assert.match(page(the), /Reviewing the approach: 10 min before, again since /);
       assert.match(page({ ...the, stage: 'merged' }), /Reviewing the approach: 10 min/);
       assert.match(page({ ...the, stage: 'merged', stageSeconds: { build: 0 } }), /Building: less than a minute/);
+      assert.match(page({ ...the, stageSeconds: {} }), /Reviewing the approach: since /);
     } finally {
       Date.now = oldNow;
     }
+  });
+
+  it('uses stable source focus keys and keeps an original estimate', () => {
+    const html = page(job('a', 'build', {
+      parent: { kind: 'story', title: 'A "quoted" title', ref: 'S-1', url: 'https://tracker.example/1' },
+      issueKey: 'AB-1', issueURL: 'https://tracker.example/2', mergeRequest: 'https://forge.example/3',
+      originalEstimateMinutes: 120,
+    }));
+    for (const key of ['source-parent', 'source-issue', 'source-request']) assert.match(html, new RegExp(`data-focus="${key}"`));
+    assert.doesNotMatch(html, /data-focus="[^"]*quoted/);
+    assert.match(html, /<dt>Estimate<\/dt><dd>first 2 h<\/dd>/);
   });
 
   it('asks a question, and states a stop reason, in the recorded words only', () => {

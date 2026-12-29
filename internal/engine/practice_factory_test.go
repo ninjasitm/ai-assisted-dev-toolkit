@@ -60,7 +60,7 @@ func (x *xrig) preparedPractice(card string, send bool) ExerciseCard {
 func (x *xrig) practiceCreate(route, location string) {
 	x.t.Helper()
 	x.must(map[string]any{"op": "create", "record": map[string]any{"feature": "Shop exercise", "feature_dir": location,
-		"route": route, "stage": "spec", "dueDate": "2027-02-01", "type": "feature", "priority": "normal", "estimateMinutes": 120, "worktree": false, "worktree_path": nil}})
+		"route": route, "stage": "spec", "dueDate": "2027-02-01", "type": "feature", "priority": "normal", "worktree": false, "worktree_path": nil}})
 }
 
 func (x *xrig) practicePRD(location string, confirm bool) {
@@ -88,7 +88,7 @@ func (x *xrig) practiceSpec(location, body string) {
 func (x *xrig) practicePlan(location, body string) map[string]any {
 	x.t.Helper()
 	x.file(location+"/plan.md", body)
-	x.setPractice(map[string]any{"stage": "awaiting-plan"})
+	x.setPractice(map[string]any{"stage": "awaiting-plan", "estimateMinutes": 120})
 	d := x.publishPractice(map[string]any{"kind": kindPlan})
 	x.approvePractice(d)
 	return d

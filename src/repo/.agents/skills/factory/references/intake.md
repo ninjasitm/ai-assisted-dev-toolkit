@@ -31,7 +31,7 @@ A feature the user **supplied** that no roadmap initiative covers is not `full_f
 
 **Intake gate** (rows 6 to 9 when you asked questions, propose plan-only, or an outcome needs confirming, which rows 7 to 9 always do): show answers, route and why; ask: 1 continue, 2 change, 3 use the spec route (when proposing plan-only). For a route that needs a PRD, the gate shows the outcome, scope and what's out, users, and success measures, and asks once. That answer confirms the outcome and the intent to write a PRD; an existing approved PRD is confirmed here by reference.
 
-In the outcome summary, include the due date, type, priority, existing parent and follow-up; use the user's date or propose a realistic one, with no extra stop. For a ticket, set its key and URL from the tracker; never guess either. In an autonomous run your proposed values stand. When abandoning, set a short `abandonReason`.
+In the outcome summary (intake gate), show due date, type, priority, parent and follow-up, marking your proposals; no extra stop. The user's values win; otherwise run `date`, propose a realistic due date, and use priority `normal`. `parent` is the existing roadmap feature, PRD story or tracker epic this job belongs to, never its own ticket; if none, omit it. A ticket's key and URL come from the user or tracker, never guess; omit an unknown URL. In an autonomous run your values stand.
 
 ## Create the job
 

@@ -18,7 +18,7 @@
     "internal/factoryui/web/app/drag-scroll.js": "87e437d5a956ce51d3aa30dc9394e34c2ebae9b0d8c8741f3cac48d2c20e7d95",
     "internal/factoryui/web/app/icons.js": "96ab635f57b9479b31578186b483aea26193ee97ce365b2abdc11e990b2e2878",
     "internal/factoryui/web/app/motion.js": "aa8885de8cf2ffd594808633a2c62bc05943319cf82497726376868521c8c64e",
-    "internal/factoryui/web/app/panel.js": "47f99089c98930b7a5ab5d496068d520acff2b35df59d26cca446ab097a693cb",
+    "internal/factoryui/web/app/panel.js": "f473c6d5e468f6cbf59d9d237be313cb1795f3a5a247347bb00167311ac5b437",
     "internal/factoryui/web/app/ui.js": "6f44e8d025bff962da0a1c21e33a79ff01f8a70aef76d478be426a3ff038956b",
     "internal/factoryui/web/app/viewer.js": "a203275a71a850c4165f6d84bffff1f7807cb31560648864ef6117bc9747fc46",
     "internal/factoryui/web/app/views/analytics.js": "313bb75684790a3ba51e3fa3eaba68962c4659f4e6ff845f52b8bfbf6c7a4bbb",
@@ -34,7 +34,7 @@
     "scripts/build-factory-panel.js": "063b1bc562ea7ff4c278e28a83cebf01376cfc112a7e5845b782447c98a68ed1"
   },
   "outputs": {
-    "main.js": "e9eab2b49272fa36f0a68b4f5ad9200a080b9fa0df35f91bf0b41dc30cf2743f",
+    "main.js": "fd488ee6a6b7e37fad94ecd6708e16c2ecc5fc4a1b2c8677cd119fcec656cda8",
     "app.css": "64e0130d0ddfce3d64eba12ce96f93c6d0350df8576234e4ba2331bfe707e92c",
     "index.html": "01496b4b3babb68a730c67dfc59d30d2a60e3b111f74db88d9d8aa6939c1a3de"
   }

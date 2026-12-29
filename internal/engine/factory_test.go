@@ -471,6 +471,45 @@ func TestFactoryEstimateChangePreservesApproval(t *testing.T) {
 	}
 }
 
+func TestFactoryEstimateOnlyPlanChange(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-plan")
+	first := r.publish("plan_confirmation")
+	expect(t, r.reply("estimate-change", first, "changes", "Make the estimate 90 minutes"), "recorded", "")
+	r.set(map[string]any{"estimateMinutes": 90, "stage": "awaiting-plan"})
+	r.run(map[string]any{"op": "respond", "incarnation": r.job().Incarnation, "decisionID": first.DecisionID, "response": "Changed the estimate to 90 minutes."})
+	second := r.publish("plan_confirmation")
+	if second.DecisionID == first.DecisionID {
+		t.Fatal("the requested change was not asked again")
+	}
+	expect(t, r.reply("estimate-approve", second, "approve", ""), "recorded", "")
+	if r.job().State != "build" || r.mirror()["originalEstimateMinutes"] != float64(90) {
+		t.Fatal("changed estimate did not reach the build")
+	}
+}
+
+func TestFactoryChangedPlanStillNeedsConfirmation(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-plan")
+	first := r.publish("plan_confirmation")
+	expect(t, r.reply("change-estimate", first, "changes", "Change the estimate"), "recorded", "")
+	r.set(map[string]any{"estimateMinutes": 90, "stage": "awaiting-plan"})
+	r.run(map[string]any{"op": "respond", "incarnation": r.job().Incarnation, "decisionID": first.DecisionID, "response": "Estimate changed."})
+	second := r.publish("plan_confirmation")
+	write(t, filepath.Join(r.main, "docs/f/plan.md"), "plan changed beyond estimate\n")
+	expect(t, r.reply("approve-old-plan", second, "approve", ""), "superseded", "changed_subject")
+	if r.job().State == "build" {
+		t.Fatal("changed plan passed with old confirmation")
+	}
+}
+
+func TestFactoryAbandonReasonByteLimit(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	r.refused(r.cas("update", map[string]any{"set": map[string]any{"abandonReason": strings.Repeat("é", 101)}}), "invalid_abandon_reason")
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": strings.Repeat("é", 100)})
+}
+
 func TestFactoryAdoptBuildingWithoutEstimate(t *testing.T) {
 	r := newFactory(t)
 	var doc map[string]any

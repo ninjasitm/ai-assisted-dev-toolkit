@@ -24,7 +24,7 @@ test('Factory intake includes job metadata without a separate stop', () => {
     assert.match(intake, /ticket.*key.*URL.*never guess/i);
     assert.match(intake, /outcome summary.*no extra stop/i);
     assert.match(intake, /autonomous.*values stand/i);
-    assert.match(intake, /abandonReason/);
+    assert.match(read(`${base}/housekeeping.md`), /abandonReason.*user's reason.*don't ask/);
     assert.match(plan, /estimateMinutes.*before.*plan confirmation/i);
     assert.match(plan, /user.*estimate.*wins/i);
   }

@@ -6,7 +6,7 @@
 
 Plan-only jobs skip the spec.
 
-Set `estimateMinutes` before the plan confirmation and show it in the plan summary; the user's estimate wins, otherwise propose a realistic one including waits, with no extra stop.
+For the plan, set `estimateMinutes` before the plan confirmation and show it in the summary; the user's estimate wins, no extra stop. If only that changes: `update` it together with `stage` `awaiting-plan`, `respond`, publish again, no replanning.
 
 1. Dispatch `planner` (`roles/spec.md`, then `roles/plan.md`). It writes into the feature folder.
 2. `update` stage `awaiting-spec` / `awaiting-plan` (for the plan also `size`, from its `**Size:**` line; no valid line after one retry is `unclear`).

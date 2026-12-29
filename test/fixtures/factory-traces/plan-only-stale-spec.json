@@ -8,6 +8,9 @@
   "job": {
     "spec_route": "plan-only",
     "stage": "plan",
+    "dueDate": "2027-02-01",
+    "type": "feature",
+    "priority": "normal",
     "feature_dir": "docs/features/PROJ-9-export",
     "issue_key": "PROJ-9"
   },

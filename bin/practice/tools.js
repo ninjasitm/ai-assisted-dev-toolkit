@@ -136,6 +136,7 @@ function ruleDigests() {
 const text = (maxLength, more) => ({ type: 'string', maxLength, ...more });
 const job = text(80, { pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' });
 const TOOLS = {
+  date: { description: 'Current date and time in UTC.', properties: {}, required: [], run: () => ({ code: 0, out: `${new Date().toISOString()} UTC\n` }) },
   run_tests: { description: 'Run test.js of the practice project.', properties: {}, required: [], run: () => runTests() },
   factory_transition: { description: 'nitm factory transition, with one JSON request.', properties: { request: text(65536) }, required: ['request'],
     run: ({ request }) => {

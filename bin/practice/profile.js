@@ -21,7 +21,7 @@ const PLUGINS = [
 ];
 
 // The fixed operations, served by tools.js as the only MCP server.
-const READ_OPERATIONS = ['practice_run_tests', 'practice_factory_wait', 'practice_evidence_ref', 'practice_rule_digests', 'practice_roadmap_status',
+const READ_OPERATIONS = ['practice_date', 'practice_run_tests', 'practice_factory_wait', 'practice_evidence_ref', 'practice_rule_digests', 'practice_roadmap_status',
   'practice_git_status', 'practice_git_diff', 'practice_git_head', 'practice_git_merge_check'];
 const WRITE_OPERATIONS = ['practice_factory_transition', 'practice_roadmap_sync', 'practice_git_create_branch', 'practice_git_stage', 'practice_git_commit'];
 const OPERATIONS = [...READ_OPERATIONS, ...WRITE_OPERATIONS];
