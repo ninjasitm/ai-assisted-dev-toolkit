@@ -8,6 +8,22 @@ const path = require('node:path');
 const contain = require('../bin/practice/contain.js');
 const { createPractice } = require('../bin/practice-link.js');
 
+test('practice disables titles and exposes only the announced model to subagents', () => {
+  const { globalConfig } = require('../bin/practice/profile.js');
+  for (const [provider, model] of [
+    ['anthropic', 'claude-sonnet-5-6'], ['openrouter', 'anthropic/claude-sonnet-5.6'], ['openai', 'gpt-5.6'],
+  ]) {
+    const config = globalConfig({ provider, model, agents: { lead: { mode: 'primary' }, planner: { mode: 'subagent' } } });
+    assert.equal(config.agents.title?.disabled, true);
+    const id = config.model.slice(0, -(model.length + 1));
+    assert.equal(config.model, `${id}/${model}`);
+    assert.notEqual(id, provider, 'the built-in provider exposes other models');
+    assert.equal(config.providers[id].canonical, provider);
+    assert.deepEqual(Object.keys(config.providers[id].models), [model]);
+    assert.deepEqual(config.policies.filter((p) => p.action === 'provider.use').map((p) => [p.resource, p.effect]), [['*', 'deny'], [id, 'allow']]);
+  }
+});
+
 test('simulated WSL kernels and Ubuntu AppArmor refusal give specific next steps', (t) => {
   const subprocess = require('node:child_process');
   const file = require.resolve('../bin/practice/contain.js');

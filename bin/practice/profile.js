@@ -58,25 +58,32 @@ function policy({ provider, agents = [], skills = [] }) {
   ];
 }
 
-/** agents: { name: definition }; providers: only for a provider OpenCode does not ship. */
+/** agents: { name: definition }; providers: extra settings for the selected provider. */
 // operations: the command line that reaches tools.js (bridge.js), or nothing. OpenCode hands its whole environment to it, with
 // the API key and its server's password, so "env -i" empties that first. practice: the practice folder; its .agents/skills is
 // named here because OpenCode does not look there with project configuration off. Agents cannot edit that folder.
 function globalConfig({ provider, model, agents, skills, providers, operations, practice, signIn = false }) {
   if (REFUSED_PROVIDERS.includes(provider)) throw new Error(`provider not allowed for practice: ${provider}`);
-  const policies = policy({ provider, agents: Object.keys(agents).filter((a) => agents[a].mode === 'subagent'), skills });
+  // A subagent tool call can override its model. A canonical alias inherits the provider's adapter
+  // but starts with an empty catalog: expose only the model we told the user about.
+  const id = 'practice';
+  const { models, ...settings } = providers?.[provider] || {};
+  const policies = policy({ provider: id, agents: Object.keys(agents).filter((a) => agents[a].mode === 'subagent'), skills });
   // Only the sign-in step may connect an account, and only for the chosen provider.
-  if (signIn) policies.push(rule('integration.connect', provider, 'allow'));
+  if (signIn) policies.push(rule('integration.connect', id, 'allow'));
   if (operations) policies.push(rule('mcp.use', 'practice', 'allow'), ...OPERATIONS.map((o) => rule('tool.use', `${o}:*`, 'allow')));
   return {
     ...(operations ? { mcp: { servers: { practice: { type: 'local', command: ['/usr/bin/env', '-i', ...operations], timeout: { execution: 90000 } } } } } : {}),
-    model: `${provider}/${model}`, update: 'disable', share: 'disabled', snapshots: false,
+    model: `${id}/${model}`, update: 'disable', share: 'disabled', snapshots: false,
     formatter: false, lsp: false,
     ...(practice ? { skills: [path.join(practice, '.agents', 'skills')] } : {}),
     plugins: PLUGINS,
     // The one thing a policy does not stop: this removes code mode from parent and child.
     permissions: [rule('execute', '*', 'deny')],
-    policies, agents: limited(agents), ...(providers ? { providers } : {}),
+    policies,
+    // In OpenCode 2.6.7 the title agent otherwise independently picks a small model.
+    agents: { ...limited(agents), title: { disabled: true } },
+    providers: { [id]: { ...settings, canonical: provider, env: [KEY_VARIABLES[provider]], models: { [model]: models?.[model] || {} } } },
   };
 }
 

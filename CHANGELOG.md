@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Exercises use only the model shown for the selected provider, including summaries and subagents, and no longer request conversation titles.
 - Install, patch/upgrade, and Doctor explain when a kept root `AGENTS.md` lacks toolkit rules and name the bootstrap command for the selected harness.
 - The inherited DCP check reads OpenCode V2 `{ "package": ... }` plugin entries.
 - On Windows, engine installs support long staging paths, Doctor and Factory recognize linked worktrees and checkout path aliases, and npm shims accept short Windows paths.

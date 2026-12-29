@@ -21,12 +21,13 @@ async function serve() {
   assert.equal(action, 'serve');
   const project = process.cwd();
   const config = JSON.parse(fs.readFileSync(path.join(process.env.OPENCODE_CONFIG_DIR, 'opencode.json')));
-  const [chosen] = config.model.split('/');
+  const [id] = config.model.split('/');
+  const chosen = config.providers[id].canonical;
   const endpoints = JSON.parse(fs.readFileSync(path.join(base, 'providers.json')));
   const keyNames = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', openrouter: 'OPENROUTER_API_KEY' };
   const key = process.env[keyNames[chosen]];
   assert.deepEqual(Object.keys(process.env).filter((k) => k.endsWith('_API_KEY')), [keyNames[chosen]]);
-  if (chosen === 'openrouter') assert.ok(config.providers.openrouter.models['anthropic/claude-sonnet-5.6']);
+  if (chosen === 'openrouter') assert.ok(config.providers[id].models['anthropic/claude-sonnet-5.6']);
   assert.equal(process.env.OPENCODE_DISABLE_PROJECT_CONFIG, '1');
   assert.equal(process.env.OPENCODE_DISABLE_MODELS_FETCH, '1');
   assert.equal(config.formatter, false);
@@ -35,8 +36,8 @@ async function serve() {
   const allowed = (rules, action, resource) => rules.filter((r) => r.action === action && (
     r.resource === resource || (r.resource.endsWith('*') && resource.startsWith(r.resource.slice(0, -1)))
   )).at(-1)?.effect === 'allow';
-  const destinations = Object.keys(endpoints).filter((p) => allowed(config.policies, 'provider.use', p));
-  assert.deepEqual(destinations, [chosen]);
+  const destinations = [...Object.keys(endpoints), id].filter((p) => allowed(config.policies, 'provider.use', p));
+  assert.deepEqual(destinations, [id]);
   for (const plugin of ['ollama', 'lmstudio', 'vllm']) assert.ok(config.plugins.includes(`-opencode.provider.${plugin}`));
 
   const checkRead = (tool, ref) => {
@@ -82,10 +83,8 @@ async function serve() {
       for await (const chunk of req) body += chunk;
       const { text } = JSON.parse(body);
       assert.deepEqual(JSON.parse(body), { text });
-      for (const p of destinations) {
-        const response = await fetch(endpoints[p], { method: 'POST', headers: { authorization: `Bearer ${key}` }, body });
-        assert.equal(response.status, 204);
-      }
+      const response = await fetch(endpoints[chosen], { method: 'POST', headers: { authorization: `Bearer ${key}` }, body });
+      assert.equal(response.status, 204);
       if (!messages.length) {
         const status = await tool('git_status');
         assert.equal(status, 'exit 0\n');
