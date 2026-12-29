@@ -110,6 +110,54 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-4",
+      "title": "Project history that travels with the repository: analytics, jobs, progress and how well the toolkit works, on every machine (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Commit one small summary file per job to .nitm/analytics, written before review: stages, results, times, review rounds, rework and tokens, plus the toolkit version, setup checks and exercise results. Files are never edited, so machines and branches can't conflict; results that come after the review go along with the next job",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Settings in .nitm/toolkit.json: Analytics on or off and how much to share, with a personal opt-out and less detail in public repositories. Approvals, live jobs and keys stay on each computer",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Local SQLite database for a fast dashboard: never committed, kept up to date in the background and rebuilt from the files when needed",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "History from every machine in the app and panel, with milestones taken from the roadmap",
+          "dependsOn": [
+            "P-1",
+            "P-3"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Bring over the history that 7.0.0 keeps on each computer, without counting anything twice",
+          "dependsOn": [
+            "P-1",
+            "P-2"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
