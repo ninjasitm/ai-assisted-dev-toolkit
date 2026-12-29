@@ -92,7 +92,7 @@ func TestReview3StoppedAndClosedHaveNoEffects(t *testing.T) {
 	if code := move(map[string]any{"stage": "awaiting-human"}); code != "job_stopped" {
 		t.Fatal(code)
 	}
-	r.set(map[string]any{"stage": "abandoned"})
+	r.set(map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"})
 	none()
 	if code := move(map[string]any{"stage": "awaiting-human"}); code != "job_closed" {
 		t.Fatal(code)
@@ -106,7 +106,11 @@ func TestReview3ClosedJobsReleaseOrdinaryWork(t *testing.T) {
 			head := r.complete()
 			r.settings("| DEFAULT_BRANCH | main |", localSettings)
 			r.approve("r1", "approval")
-			r.set(map[string]any{"stage": stage})
+			fields := map[string]any{"stage": stage}
+			if stage == "abandoned" {
+				fields["abandonReason"] = "No longer needed"
+			}
+			r.set(fields)
 			allow(t, r.writes("src/main.go", "README.md", "docs/f/qa.md", "factory/jobs/"+fjob+"/learn.md"))
 			for _, action := range []string{"transition", "spec", "plan", "build", "complete"} {
 				allow(t, r.gate(action))

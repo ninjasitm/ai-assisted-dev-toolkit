@@ -73,6 +73,21 @@ func TestViewIssueURLAndMerged(t *testing.T) {
 	}
 }
 
+func TestViewTrackerReferences(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	for _, key := range []string{"PROJ-123", "#123", "owner/repo#123", "group/sub/project#123"} {
+		r.set(map[string]any{"issue_key": key, "issue_url": "https://tracker.example/issue/123"})
+		if got := r.jobView(); got["issueKey"] != key || got["issueURL"] != "https://tracker.example/issue/123" {
+			t.Fatalf("%s: %+v", key, got)
+		}
+	}
+	r.set(map[string]any{"issue_key": "not recognized", "issue_url": "https://tracker.example/issue/123"})
+	if got := r.jobView(); got["issueKey"] != nil || got["issueURL"] != "https://tracker.example/issue/123" {
+		t.Fatalf("URL lost without recognized key: %+v", got)
+	}
+}
+
 func TestViewReviewArtifactsAndOverflow(t *testing.T) {
 	r := newFactory(t)
 	r.create("spec")

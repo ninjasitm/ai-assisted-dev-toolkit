@@ -384,7 +384,7 @@ func TestExerciseHistoryHoldsNoContent(t *testing.T) {
 	x := newExercise(t)
 	x.file("docs/f/plan.md", "SECRETPLAN\n")
 	x.must(map[string]any{"op": "create", "record": map[string]any{"feature": "SECRETNAME", "feature_dir": "docs/f", "route": "plan_only",
-		"stage": "awaiting-plan"}})
+		"stage": "awaiting-plan", "dueDate": "2027-02-01", "type": "feature", "priority": "normal", "estimateMinutes": 120}})
 	d := x.must(map[string]any{"op": "publish", "decision": map[string]any{"kind": "plan_confirmation"}})["decision"].(map[string]any)
 	x.approvePlan(d)
 	x.file("SECRETFILE.js", "SECRETCODE")

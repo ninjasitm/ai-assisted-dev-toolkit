@@ -59,6 +59,31 @@ func shownStage(j state.Job) string {
 	return j.State
 }
 
+// trackStages runs only when the store is about to save a changed Factory job.
+func trackStages(previous *state.Job, next *state.Job, now time.Time) {
+	if next.Factory == nil || text(next.Factory, "stage") == "" {
+		return
+	}
+	current := shownStage(*next)
+	if previous != nil && shownStage(*previous) == current {
+		return
+	}
+	totals := map[string]int64{}
+	if previous != nil {
+		_ = json.Unmarshal(previous.Factory["stageSeconds"], &totals)
+		if totals == nil {
+			totals = map[string]int64{}
+		}
+		since, err := time.Parse(time.RFC3339Nano, text(previous.Factory, "stageSince"))
+		old := shownStage(*previous)
+		if err == nil && !closedStage(previous.State) && now.After(since) {
+			totals[old] += int64(now.Sub(since) / time.Second)
+		}
+	}
+	next.Factory["stageSeconds"], _ = json.Marshal(totals)
+	next.Factory["stageSince"] = quoted(now.UTC().Format(time.RFC3339Nano))
+}
+
 // follow adds to c what changed between the cursor and revision j, if collected
 // says j counts. A time also has to begin at a revision that did.
 func follow(c *jobCounts, cur *cursor, j state.Job, first, collected bool) {

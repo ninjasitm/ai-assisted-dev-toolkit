@@ -58,7 +58,7 @@ func (r *rig) abandon(id, incarnation string) {
 	r.t.Helper()
 	revision := r.transition(map[string]any{"op": "resume", "job": id}).Job.Revision
 	r.transition(map[string]any{"op": "update", "job": id, "incarnation": incarnation,
-		"expectedRevision": revision, "set": map[string]any{"stage": "abandoned"}})
+		"expectedRevision": revision, "set": map[string]any{"stage": "abandoned", "abandonReason": "No longer needed"}})
 }
 
 func (r *rig) preview(action string, all bool) (plan engine.CleanupPlan, ids []string) {

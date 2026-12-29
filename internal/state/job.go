@@ -252,6 +252,9 @@ func (s *Store) CreateJob(j Job) (Job, error) {
 		j.Publication = contract.PublicationNone
 	}
 	j.Revision = ""
+	if s.opts.PrepareJob != nil {
+		s.opts.PrepareJob(nil, &j, now)
+	}
 	if err := j.Validate(); err != nil {
 		return Job{}, err
 	}
@@ -314,6 +317,9 @@ func (s *Store) UpdateJob(id, expectedRevision string, mutate func(*Job) error) 
 		return cur, nil
 	}
 	next.UpdatedAt = s.now()
+	if s.opts.PrepareJob != nil {
+		s.opts.PrepareJob(&cur, &next, next.UpdatedAt)
+	}
 	if err := next.Validate(); err != nil {
 		return Job{}, err
 	}
