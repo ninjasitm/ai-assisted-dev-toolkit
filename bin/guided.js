@@ -48,4 +48,23 @@ const terminal = () => io.isatty(0) && io.isatty(1);
 // Preview, then ask: the default in a terminal unless a flag already says what to do.
 const guided = (flags) => !flags.dryRun && flags.expect === undefined && !flags.apply && terminal();
 
-module.exports = { io, ask, yes, terminal, guided };
+// What the installer can settle before the agent starts. Only these words reach the prompt.
+const SETTLED = { plugin: 'setup plugin registered', hooks: 'hooks on', panel: 'Factory panel zip built' };
+const DECLINED = { plugin: 'setup plugin', hooks: 'hooks', panel: 'Factory panel' };
+
+// The one source of the closing prompt. `from` and `to` are checked versions; `from` is null for a fresh
+// install and '' when an earlier version cannot be named.
+function bootstrapPrompt({ from, to, settled = [], declined = [] }) {
+  const lines = [
+    'Read and follow .nitm/BOOTSTRAP.md to finish setting up the NITM toolkit in this project.',
+    from === null ? `This is a fresh install of toolkit ${to}.`
+      : from === to ? `This project is at toolkit ${to}.`
+        : from ? `This project was upgraded from toolkit ${from} to ${to}.`
+          : `This project was upgraded from an earlier toolkit to ${to}.`,
+  ];
+  if (settled.length) lines.push(`Already settled by the installer, so don't ask about it again: ${settled.map((k) => SETTLED[k]).join(', ')}.`);
+  if (declined.length) lines.push(`Declined in the installer just now, so don't ask again: ${declined.map((k) => DECLINED[k]).join(', ')}.`);
+  return lines;
+}
+
+module.exports = { io, ask, yes, terminal, guided, bootstrapPrompt };

@@ -52,8 +52,25 @@ function fixture(t, hosts = ['opencode']) {
     XDG_STATE_HOME: path.join(home, '.local', 'state'), CODEX_HOME: path.join(home, '.codex'),
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub };
   for (const key of ['OPENCODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[key];
+  let cli = CLI;
+  // A copy of this package that knows the given 6.0.0 files, and a project that holds them.
+  const sixProject = (files) => {
+    const pkg = path.join(root, 'pkg');
+    for (const name of ['bin', 'src', 'package.json', 'scripts/v7-dist.js']) fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
+    const sha = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const history = { versions: ['6.0.0'], files: {}, origins: {} };
+    for (const [key, text] of Object.entries(files)) {
+      history.files[key] = [sha(text)];
+      fs.mkdirSync(path.dirname(path.join(project, key)), { recursive: true });
+      fs.writeFileSync(path.join(project, key), text);
+    }
+    fs.writeFileSync(path.join(pkg, 'bin', 'earlier-template-history.json.gz'), require('node:zlib').gzipSync(JSON.stringify(history)));
+    fs.writeFileSync(path.join(project, '.toolkit-version'), '6.0.0\n');
+    cli = path.join(pkg, 'bin', 'cli.js');
+    return cli;
+  };
   const run = (args, extra = {}, options = {}, node = []) => {
-    const r = spawnSync(process.execPath, [...node, CLI, ...args], { cwd: project, encoding: 'utf8', env: { ...env, ...extra }, ...options });
+    const r = spawnSync(process.execPath, [...node, cli, ...args], { cwd: project, encoding: 'utf8', env: { ...env, ...extra }, ...options });
     return { ...r, out: r.stdout + r.stderr };
   };
   const read = (rel) => fs.readFileSync(path.join(project, rel), 'utf8');
@@ -76,7 +93,7 @@ function fixture(t, hosts = ['opencode']) {
     walk(dir);
     return found.sort();
   };
-  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot };
+  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot, sixProject, cliPath: () => cli };
 }
 
 // The injected terminal: both ends report a TTY and the answers arrive on stdin. Works on Windows too.
@@ -86,4 +103,16 @@ function inTerminal(f, args, answers, extra) {
   return f.cli(args, extra, { input: answers }, ['--require', shim]);
 }
 
-module.exports = { fixture, inTerminal, ROOT, CLI, VERSION, SPEC };
+// A real pseudo-terminal (not on Windows). Each step is [wait for, type, [file to change first]].
+// Found now: a fixture's PATH holds only its stubs.
+const PYTHON = (process.env.PATH || '').split(path.delimiter).map((dir) => path.join(dir, 'python3')).find((file) => fs.existsSync(file));
+const PTY = process.platform !== 'win32' && Boolean(PYTHON) && spawnSync(PYTHON, ['-I', '-c', 'import pty']).status === 0;
+function inPty(f, args, steps, extra = {}, command) {
+  const file = path.join(f.root, 'steps.json');
+  fs.writeFileSync(file, JSON.stringify(steps.map(([expect, send, write]) => ({ expect, send, ...(write && { write }) }))));
+  const r = spawnSync(PYTHON, ['-I', path.join(__dirname, 'pty.py'), file, ...(command || [process.execPath, f.cliPath()]), ...args],
+    { cwd: f.project, encoding: 'utf8', env: { ...f.env, ...extra }, timeout: 120000 });
+  return { ...r, out: r.stdout + r.stderr };
+}
+
+module.exports = { fixture, inTerminal, inPty, PTY, ROOT, CLI, VERSION, SPEC };

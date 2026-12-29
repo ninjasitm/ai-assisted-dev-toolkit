@@ -378,19 +378,19 @@ function inTerminal(f, args, answer) {
   return { ...r, out: r.stdout + r.stderr };
 }
 
-const QUESTION = 'Apply exactly the changes shown above? [y/N]';
+const QUESTION = 'Apply these changes? [y/N]';
 
 test('in a terminal: one preview, one question, default no', (t) => {
   for (const command of ['install', 'patch']) {
     for (const answer of ['', '\n', 'n\n', 'yess\n']) {
       const f = fixture(t);
       const r = inTerminal(f, [command, '--setup-plugin', 'global'], answer);
-      assert.equal(r.status, 1, r.out);
+      assert.equal(r.status, 0, r.out);
       assert.ok(r.out.includes(`${shim(f, 'opencode')} plugin add ${SPEC}`), r.out);
       assert.match(r.out, /adds one setup skill to all your projects; this is not --mode global/);
       assert.equal(r.out.split(QUESTION).length, 2, r.out);
       assert.ok(r.out.indexOf(`${shim(f, 'opencode')} plugin add`) < r.out.indexOf(QUESTION));
-      assert.match(r.out, /Not confirmed\. Nothing was written/);
+      assert.match(r.out, /Nothing was changed\./);
       assert.deepEqual(f.changes(), []);
       assert.deepEqual(fs.readdirSync(f.project), []);
     }
@@ -407,9 +407,9 @@ test('in a terminal: one preview, one question, default no', (t) => {
   }
 });
 
-test('in a terminal the token pair still works, and no question is asked without --setup-plugin or for a dry run', (t) => {
+test('in a terminal the token pair still works, and a dry run or --expect asks nothing', (t) => {
   const f = fixture(t, ['opencode']);
-  const plain = inTerminal(f, ['install'], '');
+  const plain = f.cli(['install']);
   assert.equal(plain.status, 0, plain.out);
   const preview = inTerminal(f, [...patch('global'), '--dry-run'], '');
   assert.ok(!preview.out.includes(QUESTION), preview.out);
@@ -423,7 +423,8 @@ test('in a terminal, global install mode asks once for the whole transaction', (
   const f = fixture(t, ['opencode']);
   const args = [...install('global'), '--mode', 'global', '--only', 'opencode'];
   const no = inTerminal(f, args, 'n\n');
-  assert.match(no.out, /Not confirmed\. Nothing was written/);
+  assert.equal(no.status, 0, no.out);
+  assert.match(no.out, /Nothing was changed\./);
   assert.deepEqual(fs.readdirSync(f.project), []);
   const yes = inTerminal(f, args, 'y\n');
   assert.equal(yes.status, 0, yes.out);
@@ -756,10 +757,16 @@ test('review: plain patch moves the recorded pin only when it was confirmed', (t
   assert.equal(installed.status, 0, installed.out);
   const file = path.join(f.project, CONFIG);
   const older = f.read(CONFIG).replace(SPEC, OLD);
-  const stale = () => { fs.writeFileSync(file, older); fs.rmSync(path.join(f.project, '.toolkit-version')); };
-  for (const run of [() => f.cli(['patch']), () => inTerminal(f, ['patch'], 'n\n')]) {
+  const stale = () => { fs.writeFileSync(file, older); fs.rmSync(path.join(f.project, '.toolkit-version'), { force: true }); };
+  // In a terminal the preview names the move, and a no changes nothing at all.
+  stale();
+  const no = inTerminal(f, ['patch'], 'n\n');
+  assert.match(no.out, /the setup plugin entry this project added moves to/);
+  assert.equal(f.read(CONFIG), older);
+  assert.equal(fs.existsSync(path.join(f.project, '.toolkit-version')), false);
+  for (const args of [['patch'], ['patch', '--apply']]) {
     stale();
-    const r = run();
+    const r = f.cli(args);
     assert.equal(r.status, 0, r.out);
     assert.equal(f.read(CONFIG), older);
     assert.equal(f.read('.toolkit-version').trim(), VERSION);

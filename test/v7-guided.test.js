@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const guided = require('../bin/guided.js');
 const cli = require('../bin/cli.js');
-const { fixture, inTerminal, SPEC } = require('./helpers/guided-fixture.js');
+const { fixture, inTerminal, inPty, PTY, VERSION, SPEC } = require('./helpers/guided-fixture.js');
 
 test('the question helper: one line per question, default no, closed input is no', (t) => {
   const saved = { ...guided.io };
@@ -77,4 +77,147 @@ test('upgrade passes --apply to releases that know it', () => {
   assert.ok(cli.upgradeArgs({ apply: true }, '7.0.0').includes('--apply'));
   assert.ok(!cli.upgradeArgs({ apply: true }, '7.0.0-rc.1').includes('--apply'));
   assert.ok(!cli.upgradeArgs({}, '7.0.0').includes('--apply'));
+});
+
+const APPLY = 'Apply these changes? [y/N]';
+const PROMPT = 'Read and follow .nitm/BOOTSTRAP.md to finish setting up the NITM toolkit in this project.';
+const count = (text, part) => text.split(part).length - 1;
+
+// The prompt is the last thing printed, on plain unindented lines.
+function promptLines(out) {
+  const lines = out.replace(/\n+$/, '').split('\n');
+  const start = lines.lastIndexOf(PROMPT);
+  assert.ok(start >= 0, out);
+  const prompt = lines.slice(start);
+  for (const line of prompt) assert.ok(line && !/^\s|[\x1b]/.test(line), out);
+  return prompt.join('\n');
+}
+
+const real = (name, fn) => test(name, { skip: !PTY && 'needs a pseudo-terminal' }, fn);
+
+real('terminal: preview, one question, no writes nothing anywhere', (t) => {
+  for (const command of ['install', 'patch']) {
+    for (const answer of ['n\n', '\n', '\x04', 'yess\n']) {
+      const f = fixture(t);
+      const before = f.snapshot();
+      const r = inPty(f, [command], [[APPLY, answer]]);
+      assert.equal(r.status, 0, r.out);
+      assert.match(r.out, /Would write|\[add\]|would add/i);
+      assert.match(r.out, /Nothing was changed\./);
+      assert.ok(!r.out.includes('Review token') && !r.out.includes(PROMPT) && !r.out.includes('Left for you'), r.out);
+      assert.equal(count(r.out, APPLY), 1);
+      assert.deepEqual(f.snapshot(f.project), []);
+      assert.deepEqual(f.snapshot(f.home), before.filter((line) => line.startsWith('home/') && line !== 'home/').map((line) => line.slice(5)));
+    }
+  }
+});
+
+real('terminal: Ctrl+C at the question writes nothing', (t) => {
+  for (const command of ['install', 'patch']) {
+    const f = fixture(t);
+    const r = inPty(f, [command], [[APPLY, '\x03']]);
+    assert.equal(r.status, 130, r.out);
+    assert.deepEqual(f.snapshot(f.project), []);
+    assert.deepEqual(f.snapshot(f.home), []);
+  }
+});
+
+real('terminal: yes applies the previewed plan and ends with the prompt', (t) => {
+  for (const command of ['install', 'patch']) {
+    const f = fixture(t);
+    const r = inPty(f, [command], [[APPLY, 'y\n']]);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(count(r.out, APPLY), 1);
+    assert.ok(fs.existsSync(path.join(f.project, '.toolkit-version')), r.out);
+    assert.match(r.out, /Left for you:/);
+    assert.ok(promptLines(r.out).includes(`This is a fresh install of toolkit ${VERSION}.`), r.out);
+    assert.ok(r.out.indexOf('Left for you:') > r.out.indexOf(APPLY));
+  }
+});
+
+real('terminal: a file changed while waiting refuses and writes nothing', (t) => {
+  for (const command of ['install', 'patch']) {
+    const f = fixture(t);
+    const r = inPty(f, [command], [[APPLY, 'y\n', [path.join(f.project, 'AGENTS.md'), 'mine\n']]]);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /Files changed while waiting for your answer\. Nothing was written; run it again\./);
+    assert.deepEqual(fs.readdirSync(f.project), ['AGENTS.md']);
+    assert.ok(!r.out.includes(PROMPT), r.out);
+  }
+});
+
+real('terminal: a rerun says there is nothing to change, asks no apply question, and still ends with the prompt', (t) => {
+  for (const [first, again] of [['install', 'install'], ['install', 'patch'], ['patch', 'patch']]) {
+    const f = fixture(t);
+    assert.equal(inPty(f, [first], [[APPLY, 'y\n']]).status, 0);
+    const before = f.snapshot(f.project);
+    const r = inPty(f, [again], []);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!r.out.includes(APPLY), r.out);
+    assert.match(r.out, new RegExp(`Nothing to change: already at ${VERSION.replace(/\./g, '\\.')}\\.`));
+    assert.ok(promptLines(r.out).includes(`This project is at toolkit ${VERSION}.`), r.out);
+    assert.deepEqual(f.snapshot(f.project), before);
+  }
+});
+
+real('terminal: install over files you changed still refuses and points to patch', (t) => {
+  const f = fixture(t);
+  assert.equal(f.cli(['install']).status, 0);
+  fs.appendFileSync(path.join(f.project, 'AGENTS.md'), '\nmine\n');
+  const r = inPty(f, ['install'], []);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /already exist[\s\S]*patch/);
+  assert.ok(!r.out.includes(PROMPT), r.out);
+});
+
+test('without a terminal: applies without questions and ends with the prompt and the optional commands', (t) => {
+  for (const command of ['install', 'patch']) {
+    const f = fixture(t);
+    const r = f.cli([command]);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(!r.out.includes('[y/N]'), r.out);
+    assert.match(r.out, /Left for you:/);
+    assert.match(r.out, /patch --setup-plugin project/);
+    assert.match(r.out, /hooks on/);
+    assert.ok(promptLines(r.out).includes(`This is a fresh install of toolkit ${VERSION}.`), r.out);
+    assert.deepEqual(f.calls(), []);
+  }
+});
+
+test('the prompt names what the run settled, in fixed words only', (t) => {
+  const f = fixture(t);
+  const r = inTerminal(f, ['patch', '-y', '--setup-plugin', 'project'], '');
+  assert.equal(r.status, 0, r.out);
+  assert.match(promptLines(r.out), /Already settled by the installer, so don't ask about it again: setup plugin registered\./);
+});
+
+test('no prompt after a refused or failed run, a dry run, or a run with nothing to do', (t) => {
+  const f = fixture(t);
+  for (const args of [['patch', '--dry-run'], ['patch', '--expect', '0'.repeat(64)], ['patch', '--setup-plugin', 'project']]) {
+    const r = f.cli(args);
+    assert.ok(!r.out.includes(PROMPT), r.out);
+  }
+});
+
+test('--apply in a terminal asks nothing and shows no preview', (t) => {
+  const f = fixture(t);
+  const r = inTerminal(f, ['patch', '--apply'], '');
+  assert.equal(r.status, 0, r.out);
+  assert.ok(!r.out.includes('[y/N]') && !r.out.includes('Would write'), r.out);
+  assert.ok(promptLines(r.out));
+});
+
+test('a 6.x project: preview, one question, the upgrade, then the prompt naming both versions', (t) => {
+  const f = fixture(t);
+  f.sixProject({ 'AGENTS.md': '# Old toolkit instructions\n', '.claude/commands/old-thing.md': 'old command\n' });
+  const before = f.snapshot(f.project);
+  const no = inTerminal(f, ['patch'], 'n\n');
+  assert.equal(no.status, 0, no.out);
+  assert.match(no.out, /Nothing was changed\./);
+  assert.ok(!no.out.includes('Review token'), no.out);
+  assert.deepEqual(f.snapshot(f.project), before);
+  const yes = inTerminal(f, ['patch'], 'y\n');
+  assert.equal(yes.status, 0, yes.out);
+  assert.equal(count(yes.out, APPLY), 1, yes.out);
+  assert.ok(promptLines(yes.out).includes(`This project was upgraded from toolkit 6.0.0 to ${VERSION}.`), yes.out);
 });
