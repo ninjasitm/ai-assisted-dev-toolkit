@@ -14,9 +14,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync: runChild } = require('child_process');
 
 const cli = require('../bin/cli.js');
+const spawnSync = (file, args, options) => {
+  const result = runChild(file, args, { timeout: 90000, ...options });
+  assert.ifError(result.error);
+  return result;
+};
 
 const SRC = path.join(__dirname, '..', 'src');
 const BOOTSTRAP_SRC = path.join(SRC, 'repo', '.claude', 'prompt-snippets', 'bootstrap.md');
@@ -309,7 +314,7 @@ test('apply: a token that no longer matches writes nothing, for each kind of dri
     'handoff edited after preview': (d) => fs.writeFileSync(path.join(d, HANDOFF), 'edited again\n'),
     'saved selection edited after preview': (d) => fs.writeFileSync(path.join(d, '.nitm', 'toolkit.json'), '{"exclude":[],"only":[]}\n'),
     'version marker edited after preview': (d) => fs.writeFileSync(path.join(d, '.toolkit-version'), '4.0.0\n'),
-    'permission changed after preview': (d) => fs.chmodSync(path.join(d, 'CLAUDE.md'), 0o600),
+    'permission changed after preview': (d) => fs.chmodSync(path.join(d, 'CLAUDE.md'), process.platform === 'win32' ? 0o444 : 0o600),
   };
   for (const [name, drift] of Object.entries(drifts)) {
     const d = reviewFixture(t);
@@ -611,7 +616,7 @@ test('upgrade: review flags need an exact pin; a latest lookup is refused before
 test('upgrade: review flags are forwarded to a supported target and refused with --force or --exclude', (t) => {
   const calls = [];
   const spawn = (cmd, args) => { calls.push(args); return { status: 0 }; };
-  const deps = { npmView: () => '7.0.0\n', spawn };
+  const deps = { npmView: () => '7.0.0\n', spawn, platform: 'linux' };
   run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], dryRun: true, skipPath: ['AGENTS.md'] }, deps));
   run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], skipPath: ['AGENTS.md'], expect: ZERO_TOKEN }, deps));
   assert.deepEqual(calls, [

@@ -270,7 +270,8 @@ const sameRepo = (source) => String(source || '').toLowerCase()
   .replace(/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/, '')
   .replace(/\.git$/, '') === REPOSITORY;
 
-const realpath = (p) => { try { return fs.realpathSync(p); } catch (_) { return null; } };
+const resolveReal = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
+const realpath = (p) => { try { return resolveReal(p); } catch (_) { return null; } };
 
 function inspectClaude(ctx) {
   const markets = runJson(ctx.bin, ['plugin', 'marketplace', 'list', '--json'], ctx.cwd);
@@ -278,7 +279,8 @@ function inspectClaude(ctx) {
   if (!Array.isArray(markets) || !Array.isArray(plugins)) throw new Error('claude returned an unexpected list format');
   const market = markets.find((m) => m.name === MARKET);
   const mine = plugins.filter((p) => p.id === PLUGIN);
-  const here = (p) => p.projectPath && realpath(p.projectPath) === realpath(ctx.cwd);
+  const checkout = realpath(ctx.cwd);
+  const here = (p) => checkout && p.projectPath && realpath(p.projectPath) === checkout;
   const scope = (found) => {
     if (!found.length) return EMPTY();
     const label = found.map((p) => `${PLUGIN} ${p.version || ''}${p.enabled === false ? ' (disabled)' : ''} [${p.scope}]`).join(', ');

@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -356,10 +359,27 @@ func setupPath(p string) bool {
 
 func oneOf(v string, allowed ...string) bool { return slices.Contains(allowed, v) }
 
+// Node and Go can spell the same Windows checkout differently (case or an 8.3 alias).
+func sameSetupRoot(received, root string) bool {
+	if received == root {
+		return true
+	}
+	if runtime.GOOS != "windows" || !filepath.IsAbs(received) ||
+		!strings.EqualFold(filepath.VolumeName(received), filepath.VolumeName(root)) {
+		return false
+	}
+	a, err := os.Stat(received)
+	if err != nil || !a.IsDir() {
+		return false
+	}
+	b, err := os.Stat(root)
+	return err == nil && b.IsDir() && os.SameFile(a, b)
+}
+
 func (f *setupFacts) valid(root string) bool {
 	version := func(v *string) bool { return v == nil || setupVersion.MatchString(*v) }
 	sum := func(v *string) bool { return v == nil || setupDigest.MatchString(*v) }
-	if f.Schema != setupSchema || f.Root != root || !setupDigest.MatchString(f.Definitions) || !version(&f.Package) ||
+	if f.Schema != setupSchema || !sameSetupRoot(f.Root, root) || !setupDigest.MatchString(f.Definitions) || !version(&f.Package) ||
 		!version(f.Installed) || !version(f.Hooks.OpenCode) || !oneOf(f.Type, "repo", "monorepo") ||
 		!oneOf(f.Mode, "project", "global") || (f.Mode == "global") != (f.Global != nil) ||
 		!oneOf(f.Selection.State, "ok", "unreadable") ||

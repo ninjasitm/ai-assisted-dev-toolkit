@@ -20,6 +20,7 @@ const ROOT = path.join(__dirname, '..');
 const PKG = require('../package.json');
 const [BIN] = Object.keys(PKG.bin);
 const skip = !hostTarget() && 'no engine target for this host';
+const noPractice = process.platform === 'win32' && 'In-app exercise preparation is supported on Linux/WSL2 only';
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm panel test ')));
@@ -143,7 +144,9 @@ test('the OpenChamber extractor accepts the real archive', { skip: skip || !proc
   assert.deepEqual(result, { ok: true });
 });
 
-test('private toolkit prepares an exercise, verifies data, restores missing copies and cleans up', { skip }, (t) => {
+test('private toolkit prepares an exercise, verifies data, restores missing copies and cleans up', {
+  skip: skip || noPractice,
+}, (t) => {
   const { out } = build();
   const ext = extract(out);
   const { toolkitCopy, sweep } = require(path.join(ext, 'service/main.js'));
@@ -409,13 +412,15 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
           assert.equal(getFacts(serviceRoot).factory.engine, 'verified');
           assert.deepEqual(getFacts(serviceRoot), npmFacts, `facts restored after ${rel}`);
         }
-        const practice = folder('restored practice');
-        const prepare = `require(${JSON.stringify(path.join(serviceRoot, 'bin/practice/prepare.js'))}).prepare(${JSON.stringify({
-          practice, toolkit: path.join(serviceRoot, 'src/repo'), skills: ['factory'],
-        })})`;
-        const result = spawnSync(process.execPath, ['-e', prepare], { cwd: practice, env: ENV, encoding: 'utf8' });
-        assert.equal(result.status, 0, result.stderr);
-        assert.ok(fs.existsSync(path.join(practice, '.agents/skills/factory/SKILL.md')));
+        await t.test('the restored copy can still prepare an exercise', { skip: noPractice }, () => {
+          const practice = folder('restored practice');
+          const prepare = `require(${JSON.stringify(path.join(serviceRoot, 'bin/practice/prepare.js'))}).prepare(${JSON.stringify({
+            practice, toolkit: path.join(serviceRoot, 'src/repo'), skills: ['factory'],
+          })})`;
+          const result = spawnSync(process.execPath, ['-e', prepare], { cwd: practice, env: ENV, encoding: 'utf8' });
+          assert.equal(result.status, 0, result.stderr);
+          assert.ok(fs.existsSync(path.join(practice, '.agents/skills/factory/SKILL.md')));
+        });
       }
       if (type === 'worktree') {
         const { id, digest } = npmFacts.notRelevant.find((topic) => topic.id === 'tracker:gitlab');
@@ -646,8 +651,8 @@ test('the extension from the zip serves a project with the real engine, without 
   const out = path.join(folder('out'), 'panel.zip');
   assert.equal(panel(real, '--out', out).status, 0);
   const extension = extract(out);
-  for (const name of fs.readdirSync(path.join(extension, 'bin', 'nitm-engine'))) {
-    assert.equal(fs.statSync(path.join(extension, 'bin', 'nitm-engine', name)).mode & 0o111 && process.platform !== 'win32', process.platform === 'win32' ? false : 0);
+  if (process.platform !== 'win32') for (const name of fs.readdirSync(path.join(extension, 'bin', 'nitm-engine'))) {
+    assert.equal(fs.statSync(path.join(extension, 'bin', 'nitm-engine', name)).mode & 0o111, 0);
   }
   const reply = await serve(t, extension);
   assert.equal(reply.status, 200, JSON.stringify(reply.body));

@@ -44,6 +44,14 @@ test('linked worktrees inherit only a verified main checkout record', (t) => {
   put(path.join(gitdir, 'gitdir'), `${path.join(work, '.git')}\n`);
   put(record, '{"hooks":true}');
   assert.equal(hooksEnabled(nested), true);
+  if (process.platform === 'win32') {
+    const alias = path.join(base, 'WORK', '.git');
+    if (fs.existsSync(alias)) {
+      put(path.join(gitdir, 'gitdir'), `${alias.replaceAll('\\', '/')}\r\n`);
+      assert.equal(hooksEnabled(nested), true, 'another spelling of the same worktree');
+      put(path.join(gitdir, 'gitdir'), `${path.join(work, '.git')}\n`);
+    }
+  }
   put(record, '{"hooks":false}');
   assert.equal(hooksEnabled(nested), false);
   put(record, '{"hooks":true}');

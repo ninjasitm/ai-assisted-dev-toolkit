@@ -75,8 +75,10 @@ test('invalid records identify the first field, value, and duplicate key safely'
 
 test('status reports inherited hooks from a real linked worktree', (t) => {
   const f = fixture(t), work = path.join(f.home, 'worktree');
+  const config = path.join(f.home, 'gitconfig');
+  fs.writeFileSync(config, '');
   const git = (...args) => {
-    const r = spawnSync('git', args, { cwd: f.project, env: { ...f.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }, encoding: 'utf8' });
+    const r = spawnSync('git', args, { cwd: f.project, env: { ...f.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config }, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   };
   git('init'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'initial');

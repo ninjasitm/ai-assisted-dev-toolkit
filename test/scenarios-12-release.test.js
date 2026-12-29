@@ -97,7 +97,8 @@ const editProof = (f, edit) => {
   commit(f.dir, 'edit proof');
 };
 
-test('12.1 a passing local run is bound to the exact content and issuer', t => {
+const signing = { skip: process.platform === 'win32' && 'The release signer needs the Linux bubblewrap sandbox' };
+test('12.1 a passing local run is bound to the exact content and issuer', signing, t => {
   const f = proven(t);
   const proof = check(f);
   assert.equal(proof.commit, f.e);
@@ -112,7 +113,7 @@ test('12.1 a passing local run is bound to the exact content and issuer', t => {
   assert.equal(check(f).tree, proof.tree);
 });
 
-test('12.1 a squash of the evaluated content is accepted', t => {
+test('12.1 a squash of the evaluated content is accepted', signing, t => {
   const f = proven(t);
   const squash = git(f.dir, 'commit-tree', 'HEAD^{tree}', '-m', 'squashed');
   assert.equal(checkProof({ cwd: f.dir, rev: squash }).commit, f.e);
@@ -138,7 +139,7 @@ const refusedProofs = {
   }, /another version/],
 };
 for (const [label, [fault, expected]] of Object.entries(refusedProofs)) {
-  test(`12.2 proof refused: ${label}`, t => {
+  test(`12.2 proof refused: ${label}`, signing, t => {
     const f = proven(t);
     fault(f);
     assert.throws(() => check(f), expected);
@@ -153,13 +154,13 @@ function resigned(f, edit) {
     proof.signature = crypto.sign(null, Buffer.from(JSON.stringify(fields.map(k => proof[k]))), fs.readFileSync(f.key, 'utf8')).toString('base64');
   });
 }
-test('12.2 proof refused: failed evidence, even when signed', t => {
+test('12.2 proof refused: failed evidence, even when signed', signing, t => {
   const f = proven(t);
   resigned(f, p => { p.verdict = 'FAIL'; });
   assert.throws(() => check(f), /not PASS/);
 });
 
-test('12.2 CI refuses old signed proof with no approval audit', t => {
+test('12.2 CI refuses old signed proof with no approval audit', signing, t => {
   const f = proven(t);
   editProof(f, proof => {
     delete proof.audit;
@@ -181,7 +182,7 @@ for (const mode of ['paid', 'scripted']) {
     ['skipped row', text => text.replace('| PASS |', '| SKIPPED |'), /SKIPPED.*Resolve/],
   ];
   for (const [label, change, expected] of faults) {
-    test(`12.1 ${mode} signing refuses ${label} despite a green headline`, t => {
+    test(`12.1 ${mode} signing refuses ${label} despite a green headline`, signing, t => {
       const f = evaluated(t);
       const edit = text => {
         const altered = change(text);
@@ -194,7 +195,7 @@ for (const mode of ['paid', 'scripted']) {
   }
 }
 
-test('12.1 signing needs private evidence and checks both suite roots', t => {
+test('12.1 signing needs private evidence and checks both suite roots', signing, t => {
   const f = proven(t);
   assert.throws(() => f.signExisting({ evidence: undefined }), /Supply --evidence/);
   const copy = path.join(f.top, 'second');
@@ -205,7 +206,7 @@ test('12.1 signing needs private evidence and checks both suite roots', t => {
   assert.throws(() => f.signExisting({ evidence: [f.evidence, copy] }), /Evidence file changed.*Restore/);
 });
 
-test('signing requires a passing comparison for this commit and every comparison cell', t => {
+test('signing requires a passing comparison for this commit and every comparison cell', signing, t => {
   const f = evaluated(t);
   f.signIt();
   const original = JSON.parse(fs.readFileSync(f.comparison));
@@ -223,14 +224,14 @@ test('signing requires a passing comparison for this commit and every comparison
   assert.throws(() => f.signExisting({ comparison: undefined }), /--comparison/);
 });
 
-test('a comparison without sealed baseline evidence cannot be signed', t => {
+test('a comparison without sealed baseline evidence cannot be signed', signing, t => {
   const f = evaluated(t);
   const json = JSON.parse(fs.readFileSync(f.comparison));
   fs.rmSync(path.join(f.evidence, 'runs', json.cells[0].v6.run, 'evidence.json'));
   assert.throws(() => f.signIt(), /evidence/i);
 });
 
-test('comparison binds both runs and the baseline identity', t => {
+test('comparison binds both runs and the baseline identity', signing, t => {
   const f = evaluated(t);
   f.signIt();
   const original = JSON.parse(fs.readFileSync(f.comparison));
@@ -254,7 +255,7 @@ for (const [name, change] of [
   ['wrong baseline tier', x => { x.tier = 'opus'; }],
   ['fake baseline', x => { x.fake = true; }],
   ['missing baseline mode', x => { delete x.mode; }],
-]) test(`comparison refuses ${name} even with matching evidence digest`, t => {
+]) test(`comparison refuses ${name} even with matching evidence digest`, signing, t => {
   const f = evaluated(t);
   f.signIt();
   const comparison = JSON.parse(fs.readFileSync(f.comparison));
@@ -273,7 +274,7 @@ for (const [name, change] of [
   assert.throws(() => f.signExisting(), /identity|provenance/i);
 });
 
-for (const mode of ['paid', 'scripted']) test(`signing requires sealed ${mode} identity`, t => {
+for (const mode of ['paid', 'scripted']) test(`signing requires sealed ${mode} identity`, signing, t => {
   const f = evaluated(t); f.signIt();
   const reportFile = mode === 'paid' ? f.report : f.scripted;
   const run = `${mode}-20260101000000000-000000`;
@@ -292,7 +293,7 @@ for (const [mode, mutate] of [
   ['paid', x => { x.toolkit.commit = 'a'.repeat(40); }],
   ['scripted', x => { x.mode = 'paid'; }],
   ['scripted', x => { delete x.repeat; }],
-]) test(`signing rejects wrong sealed ${mode} identity`, t => {
+]) test(`signing rejects wrong sealed ${mode} identity`, signing, t => {
   const f = evaluated(t); f.signIt();
   const reportFile = mode === 'paid' ? f.report : f.scripted;
   const run = `${mode}-20260101000000000-000000`;
@@ -307,7 +308,7 @@ for (const [mode, mutate] of [
   assert.throws(() => f.signExisting(), /identity|provenance/i);
 });
 
-test('CI proof refuses an absent or wrong external issuer fingerprint', t => {
+test('CI proof refuses an absent or wrong external issuer fingerprint', signing, t => {
   const f = proven(t);
   const oldRequire = process.env.NITM_REQUIRE_EVAL_ISSUER, oldPin = process.env.EVAL_ISSUER_SHA256;
   t.after(() => {
@@ -323,7 +324,7 @@ test('CI proof refuses an absent or wrong external issuer fingerprint', t => {
   assert.doesNotThrow(() => check(f));
 });
 
-test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', t => {
+test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', signing, t => {
   const f = evaluated(t);
   const edit = text => text
     .replace('| paid-20260101000000000-000001 | 0 | 0 | - |',
@@ -333,7 +334,7 @@ test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', t 
   assert.throws(() => f.signIt({ edit }), /matcher|approval|gap/i);
 });
 
-test('replaced PASS evidence must identify the same cell and mode', t => {
+test('replaced PASS evidence must identify the same cell and mode', signing, t => {
   const f = evaluated(t); f.signIt();
   const run = 'prior-20260101000000000-000001';
   const dir = path.join(f.evidence, 'runs', run), manifestFile = path.join(dir, 'evidence.json');
@@ -369,14 +370,14 @@ test('replaced PASS evidence must identify the same cell and mode', t => {
   assert.doesNotThrow(() => f.signExisting());
 });
 
-for (const scope of ['local', 'toolkit']) test(`signing refuses failed ${scope} coverage`, t => {
+for (const scope of ['local', 'toolkit']) test(`signing refuses failed ${scope} coverage`, signing, t => {
   const f = evaluated(t);
   f.signIt();
   fs.writeFileSync(path.join(f.dir, `coverage-fail-${scope}`), '');
   assert.throws(() => f.signExisting(), new RegExp(`coverage check \\(${scope}\\)`));
 });
 
-test('signing rejects an operator policy below the committed release inventory', t => {
+test('signing rejects an operator policy below the committed release inventory', signing, t => {
   const f = evaluated(t, ['case-one opus #1']);
   assert.throws(() => f.signIt(), /policy lacks required paid runs/);
 });
@@ -393,7 +394,7 @@ for (const [label, alter, expected] of [
     fs.writeFileSync(report, fs.readFileSync(report, 'utf8').replace(digest(old), digest(marks)));
   }, /approval audit.*second reviewer/],
 ]) {
-  test(`12.1 signing refuses ${label}`, t => {
+  test(`12.1 signing refuses ${label}`, signing, t => {
     const f = proven(t);
     alter(path.join(f.evidence, 'audit', 'paid-20260101000000000-000000.marks.json'), f.report);
     assert.throws(() => f.signExisting(), expected);
@@ -406,7 +407,7 @@ for (const [label, mutate, expected] of [
   ['unknown field', m => { m.extra = 'x'; }, /Evidence manifest.*restore the original/],
   ['path traversal', m => { m.files[0].path = '../escaped'; }, /Unsafe evidence path.*Restore/],
 ]) {
-  test(`12.1 signing refuses a manifest with ${label} even with a matching digest`, t => {
+  test(`12.1 signing refuses a manifest with ${label} even with a matching digest`, signing, t => {
     const f = proven(t);
     const file = path.join(f.evidence, 'runs', 'paid-20260101000000000-000000', 'evidence.json');
     const old = fs.readFileSync(file);
@@ -419,7 +420,7 @@ for (const [label, mutate, expected] of [
   });
 }
 
-test('12.1 signing refuses linked evidence even with the expected bytes', { skip: process.platform === 'win32' }, t => {
+test('12.1 signing refuses linked evidence even with the expected bytes', signing, t => {
   const f = proven(t);
   const trace = path.join(f.evidence, 'runs', 'paid-20260101000000000-000000', 'private', 'trace.jsonl');
   const copy = `${trace}.copy`;
@@ -427,15 +428,15 @@ test('12.1 signing refuses linked evidence even with the expected bytes', { skip
   fs.symlinkSync(copy, trace);
   assert.throws(() => f.signExisting(), /Unsafe evidence path.*Restore/);
 });
-test('12.1 signing refuses absent required cases in either mode', t => {
+test('12.1 signing refuses absent required cases in either mode', signing, t => {
   assert.throws(() => evaluated(t, [...cells, 'case-three sonnet #1']).signIt(), /lacks required paid runs: case-three sonnet #1/);
   assert.throws(() => evaluated(t, cells, [...scriptedCells, 'case-four scripted-model #1']).signIt(), /lacks required scripted runs: case-four scripted-model #1/);
 });
-test('12.1 a scripted run never counts as a paid one, nor the reverse', t => {
+test('12.1 a scripted run never counts as a paid one, nor the reverse', signing, t => {
   assert.throws(() => evaluated(t, [...cells, scriptedCells[1]]).signIt(), /lacks required paid runs: case-three scripted-model #1/);
   assert.throws(() => evaluated(t, cells, [...scriptedCells, cells[0]]).signIt(), /lacks required scripted runs: case-one opus #1/);
 });
-test('12.1 signing refuses a policy that requires nothing', t => {
+test('12.1 signing refuses a policy that requires nothing', signing, t => {
   assert.throws(() => evaluated(t, []).signIt(), /names no required paid runs/);
   assert.throws(() => evaluated(t, cells, []).signIt(), /names no required scripted runs/);
 });
@@ -448,7 +449,7 @@ const refusedReports = {
   'wrong commit': [{ commit: 'b'.repeat(40) }, /another commit or version/],
 };
 for (const [label, [over, expected]] of Object.entries(refusedReports)) {
-  test(`12.1 signing refused: ${label}`, t => {
+  test(`12.1 signing refused: ${label}`, signing, t => {
     const f = evaluated(t);
     assert.throws(() => f.signIt(over), expected);
     assert.equal(fs.existsSync(path.join(f.dir, proofFile)), false);
@@ -463,27 +464,27 @@ const refusedScripted = {
   'another commit': [{ commit: 'b'.repeat(40) }, /scripted report is for another commit/],
 };
 for (const [label, [over, expected]] of Object.entries(refusedScripted)) {
-  test(`12.1 signing refused, scripted: ${label}`, t => {
+  test(`12.1 signing refused, scripted: ${label}`, signing, t => {
     const f = evaluated(t);
     assert.throws(() => f.signIt({}, over), expected);
     assert.equal(fs.existsSync(path.join(f.dir, proofFile)), false);
   });
 }
 
-test('12.1 signing refused: no scripted report', t => {
+test('12.1 signing refused: no scripted report', signing, t => {
   const f = evaluated(t);
   fs.writeFileSync(f.report, f.fixture());
   assert.throws(() => f.signExisting(), /Cannot read the scripted report.*Keep the suite report/);
 });
 
-test('12.1 signing refused: the eval tests fail', t => {
+test('12.1 signing refused: the eval tests fail', signing, t => {
   const f = evaluated(t);
   fs.writeFileSync(path.join(f.dir, 'test-evals-fail'), '');
   assert.throws(() => f.signIt(), /test:evals did not pass/);
   assert.equal(fs.existsSync(path.join(f.dir, proofFile)), false);
 });
 
-test('eval test failure reports bounded sanitized failure names and reasons', t => {
+test('eval test failure reports bounded sanitized failure names and reasons', signing, t => {
   const f = evaluated(t);
   const failures = Array.from({ length: 12 }, (_, i) => `- \`test/evals-${i}.test.js\`: error ${i}${i === 0 ? '\x1b' : ''}${'x'.repeat(500)}`).join('\n');
   fs.writeFileSync(path.join(f.dir, 'test-evals-fail'), `### Node tests: 0/12 files passed\n${failures}\n`);
@@ -496,7 +497,7 @@ test('eval test failure reports bounded sanitized failure names and reasons', t 
   });
 });
 
-test('12.1 signing refused: the eval tests would run on other content', t => {
+test('12.1 signing refused: the eval tests would run on other content', signing, t => {
   const f = evaluated(t);
   fs.writeFileSync(path.join(f.dir, 'content.txt'), 'changed\n');
   assert.throws(() => f.signIt(), /Check out the evaluated commit/);
@@ -504,13 +505,13 @@ test('12.1 signing refused: the eval tests would run on other content', t => {
   assert.throws(() => f.signIt(), /Check out the evaluated commit/);
 });
 
-test('12.8 a failed scripted suite on the same content blocks signing', t => {
+test('12.8 a failed scripted suite on the same content blocks signing', signing, t => {
   const f = evaluated(t);
   fs.writeFileSync(path.join(f.reports, 'earlier.md'), f.fixture({ verdict: 'FAIL', kind: 'scripted' }));
   assert.throws(() => f.signIt(), /earlier\.md records a FAIL/);
 });
 
-test('12.8 a failed run is preserved: a later passing suite on the same content cannot be signed', t => {
+test('12.8 a failed run is preserved: a later passing suite on the same content cannot be signed', signing, t => {
   const f = evaluated(t);
   fs.writeFileSync(path.join(f.reports, 'earlier.md'), f.fixture({ verdict: 'FAIL' }));
   assert.throws(() => f.signIt(), /earlier\.md records a FAIL/);
@@ -555,7 +556,7 @@ function release(t, proofFault) {
   return { ...f, c, p, facts };
 }
 
-test('12.3 a verified merge with a passing proof is promoted, with no model call', t => {
+test('12.3 a verified merge with a passing proof is promoted, with no model call', signing, t => {
   const f = release(t);
   assert.equal(verify(f.facts).candidateRevision, f.c);
 });
@@ -569,11 +570,11 @@ const unmerged = {
   'no answer from GitHub': () => undefined,
 };
 for (const [label, pulls] of Object.entries(unmerged)) {
-  test(`12.4 candidate refused: ${label}`, t => {
+  test(`12.4 candidate refused: ${label}`, signing, t => {
     const f = release(t);
     assert.throws(() => verify({ ...f.facts, candidatePulls: pulls(f.c) }), /candidate commit is not a merged pull request/);
   });
-  test(`12.4 promotion commit refused: ${label}`, t => {
+  test(`12.4 promotion commit refused: ${label}`, signing, t => {
     const f = release(t);
     assert.throws(() => verify({ ...f.facts, pulls: pulls(f.p) }), /promotion commit is not a merged pull request/);
   });
@@ -584,7 +585,7 @@ test('12.3 a merged, tested candidate without proof is not promoted', t => {
   assert.throws(() => verify(f.facts), /No eval proof/);
 });
 
-test('12.7 a repeated run after publication is refused', t => {
+test('12.7 a repeated run after publication is refused', signing, t => {
   const f = release(t);
   assert.throws(() => verify({ ...f.facts, published: { name, versions: { [version]: {} }, time: {} } }), /already published/);
 });
@@ -611,9 +612,11 @@ test('all workflow actions use full commit pins and v7 feature pushes run safe t
   }
 });
 
-test('a missing registry package needs separately approved first publication', t => {
-  const f = release(t);
-  assert.throws(() => verify({ ...f.facts, published: { error: 'Not found' } }), /separately approved first publication/i);
+test('a missing registry package needs separately approved first publication', async t => {
+  await t.test('promotion refuses a valid signed candidate for a missing registry package', signing, sub => {
+    const f = release(sub);
+    assert.throws(() => verify({ ...f.facts, published: { error: 'Not found' } }), /separately approved first publication/i);
+  });
   assert.match(load('publish.yml').jobs.promote.steps.find(s => s.id === 'facts').run, /separately approved first publication/i);
   assert.match(fs.readFileSync(path.join(root, 'release/qualification/README.md'), 'utf8'), /separately approved first publication/i);
 });

@@ -11,7 +11,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const inventory = require('./global-inventory.json');
 
-const RETIRED_FILE = path.join('.nitm', 'retired.json');
+const RETIRED_FILE = '.nitm/retired.json';
 const TRACKERS = ['github', 'gitlab', 'bitbucket', 'jira', 'linear'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_KEY_POINTS = 5;

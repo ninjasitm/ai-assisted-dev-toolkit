@@ -25,8 +25,8 @@ const RULES = [
   /its destination is absent or holds what `mergeParent` has there, and neither it nor any folder above it is a symlink\. If any fails, copy none/,
 ];
 
-function environment() {
-  return { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+function environment(globalConfig) {
+  return { ...process.env, GIT_CONFIG_GLOBAL: globalConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 }
 
 function documented(layout) {
@@ -65,7 +65,9 @@ function repository(t, layout, { base = {}, job = {}, rename = [], config = {} }
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dir = path.join(tmp, 'repo');
   fs.mkdirSync(dir);
-  const env = environment();
+  const configFile = path.join(tmp, 'gitconfig');
+  fs.writeFileSync(configFile, '');
+  const env = environment(configFile);
   const run = (cwd, args) => spawnSync('git', args, { cwd, env, encoding: 'utf8' });
   const git = (cwd, ...args) => {
     const r = run(cwd, args);
@@ -107,7 +109,7 @@ function repository(t, layout, { base = {}, job = {}, rename = [], config = {} }
     return r.stdout;
   };
   return {
-    dir, worktree, doc, git, exec, ok,
+    dir, worktree, doc, git, run, exec, ok,
     get sha() { return values['<reviewedSha>']; },
     setSha: (sha) => { values['<reviewedSha>'] = sha; },
     head: () => git(dir, 'rev-parse', 'HEAD'),
@@ -169,7 +171,7 @@ function restore(repo, copies, mergeParent) {
   const bad = Object.keys(copies).filter((rel) => {
     if (linkedAbove(repo.dir, rel) || lstat(repo.dir, rel)?.isSymbolicLink()) return true;
     if (!lstat(repo.dir, rel)) return false;
-    const before = spawnSync('git', ['show', `${mergeParent}:${rel}`], { cwd: repo.dir, env: environment(), encoding: 'utf8' });
+    const before = repo.run(repo.dir, ['show', `${mergeParent}:${rel}`]);
     return !lstat(repo.dir, rel).isFile() || before.status !== 0 || readFile(repo.dir, rel) !== before.stdout;
   });
   if (!bad.length) for (const [rel, body] of Object.entries(copies)) write(repo.dir, rel, body);

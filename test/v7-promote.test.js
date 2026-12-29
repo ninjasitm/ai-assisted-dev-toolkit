@@ -12,6 +12,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const yaml = require('yaml');
 const { triggers } = require('../scripts/v7-promote');
 const { evalProof, mergedPull } = require('./helpers/eval-proof.js');
+const signing = { skip: process.platform === 'win32' && 'The release signer needs the Linux bubblewrap sandbox' };
 
 const script = path.join(__dirname, '../scripts/v7-promote.js');
 const workflow = yaml.parse(fs.readFileSync(path.join(__dirname, '../.github/workflows/publish.yml'), 'utf8'));
@@ -92,7 +93,7 @@ const verify = f => spawnSync(process.execPath, [script, 'verify', '--repo', rep
   '--run', f.files.run, '--jobs', f.files.jobs, '--tests', f.files.tests, '--published', f.files.published,
   '--artifact', f.artifact, '--pulls', f.files.pulls, '--candidate-pulls', f.files['candidate-pulls']], { cwd: f.dir, encoding: 'utf8' });
 
-test('promotion accepts the retained candidate and names those bytes', t => {
+test('promotion accepts the retained candidate and names those bytes', signing, t => {
   const f = fixture(t);
   const result = verify(f);
   assert.equal(result.status, 0, result.stderr);
@@ -100,14 +101,14 @@ test('promotion accepts the retained candidate and names those bytes', t => {
     tarball: path.join(f.artifact, `${name}-7.0.0.tgz`), sha256: f.record.tarballSha256 });
 });
 
-test('a prerelease candidate is promoted like a release', t => {
+test('a prerelease candidate is promoted like a release', signing, t => {
   const f = fixture(t, { version: '7.0.0-rc.1' });
   const result = verify(f);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).version, '7.0.0-rc.1');
 });
 
-test('a tag already on the promotion commit is accepted', t => {
+test('a tag already on the promotion commit is accepted', signing, t => {
   const f = fixture(t, { after: ({ dir }) => git(dir, 'tag', '-a', '7.0.0', '-m', 'release') });
   assert.equal(verify(f).status, 0);
 });
@@ -180,7 +181,7 @@ const faults = {
 };
 
 for (const [label, [fault, expected]] of Object.entries(faults)) {
-  test(`promotion refuses: ${label}`, t => {
+  test(`promotion refuses: ${label}`, signing, t => {
     const f = fixture(t, fault);
     if (fault.rehead) f.p = git(f.dir, 'rev-parse', 'HEAD');
     const result = verify(f);
@@ -189,7 +190,7 @@ for (const [label, [fault, expected]] of Object.entries(faults)) {
   });
 }
 
-test('a symlinked record is refused', t => {
+test('a symlinked record is refused', signing, t => {
   const f = fixture(t);
   fs.rmSync(path.join(f.dir, recordPath));
   if (!symlink(t, '../../package.json', path.join(f.dir, recordPath))) return;
@@ -201,7 +202,7 @@ test('a symlinked record is refused', t => {
   assert.match(verify(f).stderr, /No regular record file/);
 });
 
-test('run-id validates the whole record before the workflow uses it', t => {
+test('run-id validates the whole record before the workflow uses it', signing, t => {
   const f = fixture(t);
   const file = path.join(f.dir, recordPath);
   const run = () => spawnSync(process.execPath, [script, 'run-id', file], { encoding: 'utf8' });

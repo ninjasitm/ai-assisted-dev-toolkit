@@ -436,6 +436,25 @@ func TestSetupInstructions(t *testing.T) {
 	s.wantGap("entry.missing", "blocker")
 }
 
+func TestSetupFactsWindowsCheckoutAlias(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows checkout path aliases")
+	}
+	s := newSetup(t, "codex")
+	alias := filepath.Join(filepath.Dir(s.root), "ORDERS")
+	if _, err := os.Stat(alias); err != nil {
+		t.Skipf("checkout is on a case-sensitive volume: %v", err)
+	}
+	s.facts["root"] = alias
+	if _, err := decodeSetupFacts(s.raw(), s.root); err != nil {
+		t.Fatalf("the same checkout under another spelling was refused: %v", err)
+	}
+	s.facts["root"] = filepath.Dir(s.root)
+	if _, err := decodeSetupFacts(s.raw(), s.root); err == nil {
+		t.Fatal("another directory's facts were accepted")
+	}
+}
+
 func TestSetupRefusesHostileFacts(t *testing.T) {
 	s := newSetup(t, "codex")
 	good := string(s.raw())

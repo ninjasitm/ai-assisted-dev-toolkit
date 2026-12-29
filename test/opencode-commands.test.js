@@ -223,7 +223,7 @@ function installer(t) {
       [`XDG_${key}_${key === 'RUNTIME' ? 'DIR' : 'HOME'}`, path.join(home, `.${key.toLowerCase()}`)])) };
   execFileSync(process.execPath, [path.join(pkg, 'bin/skill-integrity.js'), 'snapshot', snapshot], { cwd, env });
   fs.copyFileSync(snapshot, path.join(pkg, 'bin/skill-integrity.manifest.json'));
-  fs.writeFileSync(path.join(dir, 'opencode'), '#!/bin/sh\nprintf "2.6.7\\n"\n', { mode: 0o755 });
+  require('./helpers/tool-stub.js')(dir, 'opencode', "console.log('2.6.7');");
   const run = (args, extra) => {
     const r = spawnSync(process.execPath, [path.join(pkg, 'bin/cli.js'), ...args], {
       cwd, env: { ...env, ...extra }, encoding: 'utf8',

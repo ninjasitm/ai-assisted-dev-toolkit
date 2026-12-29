@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
+const { hostCommand } = require('../bin/host-command.js');
+const toolStub = require('./helpers/tool-stub.js');
 
 const root = path.resolve(__dirname, '..');
 const sha = (text) => createHash('sha256').update(text).digest('hex');
@@ -28,7 +30,10 @@ test('packed v7 history updates project and rendered global files without trusti
   const manifest = path.join(pkg, 'package.json');
   const metadata = JSON.parse(fs.readFileSync(manifest));
   const setVersion = (version) => fs.writeFileSync(manifest, JSON.stringify({ ...metadata, version }));
-  const run = (exe, args) => execFileSync(exe, args, { cwd: pkg, encoding: 'utf8' }).trim();
+  const run = (exe, args) => {
+    const opts = { cwd: pkg, encoding: 'utf8' };
+    return (exe === 'npm' ? execFileSync(...hostCommand(exe, args, opts)) : execFileSync(exe, args, opts)).trim();
+  };
   setVersion('7.0.0');
   const integrity = path.join(pkg, 'bin/skill-integrity.manifest.json');
   const snapshot = () => {
@@ -49,8 +54,7 @@ test('packed v7 history updates project and rendered global files without trusti
   const published = path.join(finalDir, run('npm', ['pack', '--ignore-scripts', '--silent', '--pack-destination', finalDir]));
   assert.deepEqual(readRelease(published, '7.0.0'), history['7.0.0']);
   assert.throws(() => readRelease(published, '7.0.1'), /missing.*7\.0\.1/i);
-  const shell = path.join(dir, 'opencode');
-  fs.writeFileSync(shell, '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  toolStub(dir, 'opencode', "console.log('2.4.3');");
   const install = (name, mode) => {
     const cwd = path.join(dir, name), home = path.join(cwd, 'home');
     fs.mkdirSync(path.join(home, '.config'), { recursive: true });

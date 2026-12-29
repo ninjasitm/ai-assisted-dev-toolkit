@@ -95,9 +95,11 @@ function user(t) {
   const host = path.join(base, 'bin');
   fs.mkdirSync(host);
   toolStub(host, 'opencode', "console.log('2.4.3');"); // global mode asks its version
+  const config = path.join(home, '.config');
   const run = (args, cwd, from = bin) => spawnSync(process.execPath, [path.join(from, 'cli.js'), ...args], {
     cwd, encoding: 'utf8', timeout: 120000,
-    env: { ...process.env, PATH: host + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'), XDG_DATA_HOME: path.join(home, '.local', 'share') },
+    env: { ...process.env, PATH: host + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home, APPDATA: config,
+      XDG_CONFIG_HOME: config, XDG_CACHE_HOME: path.join(home, '.cache'), XDG_DATA_HOME: path.join(home, '.local', 'share') },
   });
   const says = (args, cwd, from) => {
     const r = run(args, cwd, from);
@@ -105,7 +107,7 @@ function user(t) {
     return r.stdout.split('\n').filter((l) => l.includes('Usage statistics')).map((l) => l.replace(/^.*?Usage/, 'Usage'));
   };
   const files = () => {
-    const dir = path.join(home, '.config', 'nitm', 'factory');
+    const dir = path.join(config, 'nitm', 'factory');
     if (!fs.existsSync(dir)) return {};
     return Object.fromEntries(fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
       .map((e) => path.join(e.parentPath || e.path, e.name)).map((p) => [p, fs.readFileSync(p, 'utf8')]));

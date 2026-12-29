@@ -22,7 +22,8 @@ async function until(predicate) {
 }
 
 async function fixture(t, { generation = first, batchSize = 4, intervalMs = 200, refreshMs, metadata } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-analytics-')));
+  // Match fs/promises.realpath in the runtime, including expansion of Windows 8.3 aliases.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-analytics-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, '.git'));
   if (metadata) fs.writeFileSync(path.join(root, '.git', 'commondir'), metadata);

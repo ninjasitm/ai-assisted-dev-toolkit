@@ -48,7 +48,9 @@ test('eval environment selects an available Go toolchain and the current checkou
   assert.throws(() => evalEnvironment(root, { NITM_GO: root }), /Go toolchain.*NITM_GO/i);
 });
 
-test('eval tests use a short private temporary directory, cleaned on failure', () => {
+test('eval tests use a short private temporary directory, cleaned on failure', {
+  skip: process.platform === 'win32' && 'The release signer needs short Linux sandbox socket paths',
+}, () => {
   let dir;
   assert.throws(() => withEvalTmp(tmp => {
     dir = tmp;

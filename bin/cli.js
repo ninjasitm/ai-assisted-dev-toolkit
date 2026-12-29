@@ -2039,7 +2039,7 @@ function cmdDoctor(cwd, flags) {
     printGlobalExclusions(global.exclusions);
   }
   const result = { type, present, missingFiles, undecided, retired: retiredFiles, notRelevant, wrappers, facts,
-    placeholders, version, stale, customized, selection, selectionSource: explicit ? 'flags' : CONFIG_FILE, dangling, unchecked };
+    placeholders, version, stale, customized, selection, selectionSource: explicit ? 'flags' : toKey(CONFIG_FILE), dangling, unchecked };
 
   console.log('');
   printFacts(facts);

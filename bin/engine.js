@@ -271,7 +271,10 @@ function installVerified(engine, plan, home = os.homedir(), { recovering = false
   }
   if (inspectInstalled(plan, home) !== 'create')
     throw new Error('Engine installation changed after review. Nothing was written; preview again.');
-  const stage = fs.mkdtempSync(path.join(path.dirname(plan.file), `.nitm-stage-${crypto.randomBytes(16).toString('hex')}-`));
+  // Unlike mkdtemp, mkdir supports long Windows paths through Node's namespace handling.
+  const nonce = crypto.randomBytes(19).toString('hex');
+  const stage = path.join(path.dirname(plan.file), `.nitm-stage-${nonce.slice(0, 32)}-${nonce.slice(32)}`);
+  fs.mkdirSync(stage, { mode: 0o700 });
   try {
     const temp = path.join(stage, path.basename(plan.file));
     const fd = fs.openSync(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o700);

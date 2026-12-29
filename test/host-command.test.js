@@ -32,6 +32,10 @@ test('Windows chooses trusted PATH executables and invokes only CMD shims throug
   assert.throws(() => hostCommand('npx', ['install', 'untrusted&argument'], opts, 'win32'), /unsafe/i);
   const upgrade = hostCommand('npx', ['--only', 'claude,opencode', '--skip-path', 'folder with spaces/file.md'], opts, 'win32');
   assert.deepEqual(upgrade[1], ['--only', 'claude,opencode', '--skip-path', '"folder with spaces/file.md"']);
+  const shortPath = 'C:\\Users\\RUNNER~1\\out';
+  assert.deepEqual(hostCommand('npm', ['pack', '--pack-destination', shortPath], opts, 'win32')[1],
+    ['pack', '--pack-destination', shortPath]);
+  assert.deepEqual(hostCommand('npx', ['--only', ''], opts, 'win32')[1], ['--only', '""']);
   assert.deepEqual(hostCommand('npx', ['--version'], opts, 'linux'), ['npx', ['--version'], opts]);
   assert.throws(() => hostCommand('npm', ['--version'], { cwd, env: { PATH: cwd } }, 'win32'), /outside the project/);
 });

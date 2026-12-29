@@ -10,12 +10,16 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
+const toolStub = require('./helpers/tool-stub.js');
 const dist = require('../scripts/v7-dist.js');
 
 function packageFixture(root) {
   const src = path.resolve(__dirname, '..'), pkg = path.join(root, 'package');
   fs.mkdirSync(pkg);
   for (const name of ['bin', 'src', 'scripts']) fs.cpSync(path.join(src, name), path.join(pkg, name), { recursive: true });
+  // The staged bytes exercise engine verification, not native execution.
+  if (process.platform === 'win32') fs.appendFileSync(path.join(pkg, 'bin/engine.js'),
+    `\nmodule.exports.runEngine = () => ({ status: 0, stdout: '{"status":"ok","wrote":[],"requiredActions":[]}' });\n`);
   fs.copyFileSync(path.join(src, 'package.json'), path.join(pkg, 'package.json'));
   const candidate = path.join(pkg, 'candidate.json');
   const result = spawnSync(process.execPath, [path.join(pkg, 'bin/skill-integrity.js'), 'snapshot', candidate], { encoding: 'utf8' });
@@ -44,7 +48,7 @@ test('global review binds engine, disposition, jobs and roadmap before writes', 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home'), project = path.join(root, 'project'), bin = path.join(root, 'bin');
   for (const dir of [home, project, bin]) fs.mkdirSync(dir, { mode: 0o700 });
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  toolStub(bin, 'opencode', "console.log('2.4.3');");
   const pkg = packageFixture(root), cli = path.join(pkg, 'bin/cli.js');
   stageBundle(pkg, 'a');
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'),
@@ -80,7 +84,7 @@ test('recovery completes final setup with the reviewed engine', (t) => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home'), project = path.join(root, 'project'), bin = path.join(root, 'bin');
   for (const dir of [home, project, bin]) fs.mkdirSync(dir, { mode: 0o700 });
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  toolStub(bin, 'opencode', "console.log('2.4.3');");
   const pkg = packageFixture(root);
   stageBundle(pkg, 'recovery');
   const preload = path.join(root, 'preload.js');
@@ -88,8 +92,8 @@ test('recovery completes final setup with the reviewed engine', (t) => {
 const apply = g.apply;
 g.apply = (opts) => apply(process.env.INTERRUPT ? { ...opts, projectStep: (...args) => { opts.projectStep(...args); throw Error('interrupted'); } } : opts);\n`);
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'),
-    PATH: bin + path.delimiter + process.env.PATH, NODE_OPTIONS: `--require=${preload}` };
-  const run = (extra, ...args) => spawnSync(process.execPath, [path.join(pkg, 'bin/cli.js'), ...args], {
+    PATH: bin + path.delimiter + process.env.PATH };
+  const run = (extra, ...args) => spawnSync(process.execPath, ['--require', preload, path.join(pkg, 'bin/cli.js'), ...args], {
     cwd: project, env: { ...env, ...extra }, encoding: 'utf8',
   });
   const args = ['install', '--mode', 'global', '--only', 'opencode'];

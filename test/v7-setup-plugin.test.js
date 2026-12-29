@@ -13,16 +13,18 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const setupPlugin = require('../bin/setup-plugin.js');
+const toolStub = require('./helpers/tool-stub.js');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = require('../package.json').version;
 const SPEC = `nitm-ai-assisted-dev-toolkit@${VERSION}`;
 const PLUGIN = 'nitm-setup@nitm-tools';
 const REPO = 'ninjasitm/ai-assisted-dev-toolkit';
+const shimName = host => process.platform === 'win32' ? `${host}.cmd` : host;
+const shim = (f, host) => path.join(f.bin, shimName(host));
 
 // One stub serves all three hosts; behaviour follows the file name. State and the call log live in $STUB.
-const STUB = `#!${process.execPath}
-'use strict';
+const STUB = `'use strict';
 const fs = require('fs'), path = require('path');
 const host = path.basename(process.argv[1]), args = process.argv.slice(2), line = args.join(' ');
 const dir = process.env.STUB;
@@ -79,8 +81,11 @@ function fixture(t, hosts = ['opencode', 'claude', 'codex']) {
   const bin = path.join(root, 'bin');
   const stub = path.join(root, 'stub');
   for (const dir of [home, project, bin, stub]) fs.mkdirSync(dir, { mode: 0o700 });
-  for (const host of hosts) fs.writeFileSync(path.join(bin, host), STUB, { mode: 0o755 });
+  // Keep real hosts out of PATH even when one shares Node's install directory.
+  if (process.platform !== 'win32') fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  for (const host of hosts) toolStub(bin, host, STUB);
   const env = {
+    ...process.env,
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), CODEX_HOME: path.join(home, '.codex'),
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub,
   };
@@ -143,11 +148,11 @@ test('global: preview shows exact commands and changes nothing; apply needs the 
   assert.deepEqual(fs.readdirSync(f.project), []);
   const r = f.reviewed(install('global'));
   for (const command of [
-    `${f.bin}/opencode plugin add ${SPEC}`,
-    `${f.bin}/claude plugin marketplace add ${REPO} --scope user`,
-    `${f.bin}/claude plugin install ${PLUGIN} --scope user`,
-    `${f.bin}/codex plugin marketplace add ${REPO}`,
-    `${f.bin}/codex plugin add ${PLUGIN}`,
+    `${shim(f, 'opencode')} plugin add ${SPEC}`,
+    `${shim(f, 'claude')} plugin marketplace add ${REPO} --scope user`,
+    `${shim(f, 'claude')} plugin install ${PLUGIN} --scope user`,
+    `${shim(f, 'codex')} plugin marketplace add ${REPO}`,
+    `${shim(f, 'codex')} plugin add ${PLUGIN}`,
   ]) assert.ok(r.preview.includes(command), r.preview);
   assert.match(r.preview, /about 22 MB/);
   assert.match(r.preview, /affects every project of this user/);
@@ -165,7 +170,9 @@ test('global: preview shows exact commands and changes nothing; apply needs the 
   assert.equal(fs.existsSync(path.join(f.project, '.nitm', 'toolkit.json')), false);
   const backups = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit', 'plugin-backups');
   const [backup] = fs.readdirSync(backups);
-  assert.equal(fs.statSync(path.join(backups, backup)).mode & 0o077, 0);
+  const backupPath = path.join(backups, backup);
+  assert.equal(fs.readFileSync(backupPath, 'utf8'), '{"provider":{"x":{"apiKey":"sk-secret"}}}');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(backupPath).mode & 0o077, 0);
   const doctor = f.cli(['doctor']);
   assert.match(doctor.out, new RegExp(`saved unset\\. OpenCode: project none, global ${SPEC.replace(/[.+]/g, '\\$&')}`));
 
@@ -379,10 +386,10 @@ test('in a terminal: one preview, one question, default no', (t) => {
       const f = fixture(t);
       const r = inTerminal(f, [command, '--setup-plugin', 'global'], answer);
       assert.equal(r.status, 1, r.out);
-      assert.ok(r.out.includes(`${f.bin}/opencode plugin add ${SPEC}`), r.out);
+      assert.ok(r.out.includes(`${shim(f, 'opencode')} plugin add ${SPEC}`), r.out);
       assert.match(r.out, /adds one setup skill to all your projects; this is not --mode global/);
       assert.equal(r.out.split(QUESTION).length, 2, r.out);
-      assert.ok(r.out.indexOf('opencode plugin add') < r.out.indexOf(QUESTION));
+      assert.ok(r.out.indexOf(`${shim(f, 'opencode')} plugin add`) < r.out.indexOf(QUESTION));
       assert.match(r.out, /Not confirmed\. Nothing was written/);
       assert.deepEqual(f.changes(), []);
       assert.deepEqual(fs.readdirSync(f.project), []);
@@ -505,7 +512,7 @@ test('one host failing is reported, redacted, and undoes neither setup nor the o
   const fail = { STUB_FAIL: `opencode plugin add` };
   const r = f.reviewed(install('global'), fail);
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /OpenCode: FAILED: opencode plugin add .* failed \(exit 1\).*not published/);
+  assert.match(r.out, /OpenCode: FAILED: opencode(?:\.cmd)? plugin add .* failed \(exit 1\).*not published/);
   assert.ok(!r.out.includes('user:secret'), r.out);
   assert.match(r.out, /Project setup is complete; setup plugin registration is not/);
   assert.ok(fs.existsSync(path.join(f.project, '.toolkit-version')));
@@ -521,7 +528,7 @@ test('when every host fails the choice is not saved', (t) => {
 
 test('a command that succeeds without effect is not reported as registered', (t) => {
   const f = fixture(t, ['opencode']);
-  fs.writeFileSync(path.join(f.bin, 'opencode'), '#!/bin/sh\n[ "$1" = --version ] && echo 2.6.7\nexit 0\n', { mode: 0o755 });
+  toolStub(f.bin, 'opencode', "if (process.argv[2] === '--version') console.log('2.6.7');");
   const r = f.reviewed(install('global'));
   assert.equal(r.status, 1, r.out);
   assert.match(r.out, /not visible on read-back/);
@@ -545,9 +552,9 @@ test('missing CLI, old OpenCode, unselected harness and a stale token', (t) => {
   assert.match(cursor.out, /needs OpenCode, Claude Code or Codex/);
   assert.deepEqual(fs.readdirSync(unselected.project), []);
   const only = unselected.token([...install('global'), '--env', 'codex']);
-  assert.ok(!only.out.includes('claude plugin') && !only.out.includes('opencode plugin'), only.out);
+  assert.ok(!only.out.includes(`${shimName('claude')} plugin`) && !only.out.includes(`${shimName('opencode')} plugin`), only.out);
   const excluded = unselected.token([...install('global'), '--exclude', 'claude,opencode']);
-  assert.ok(!excluded.out.includes('claude plugin') && excluded.out.includes('codex plugin add'), excluded.out);
+  assert.ok(!excluded.out.includes(`${shimName('claude')} plugin`) && excluded.out.includes(`${shimName('codex')} plugin add`), excluded.out);
 
   const stale = fixture(t, ['opencode']);
   const { token } = stale.token(install('global'));
@@ -565,10 +572,10 @@ test('a binary inside the project is never run', (t) => {
   const f = fixture(t, ['opencode']);
   const local = path.join(f.project, 'node_modules', '.bin');
   fs.mkdirSync(local, { recursive: true });
-  fs.writeFileSync(path.join(local, 'claude'), STUB, { mode: 0o755 });
+  toolStub(local, 'claude', STUB);
   fs.mkdirSync(path.join(f.project, 'tools'));
-  fs.writeFileSync(path.join(f.project, 'tools', 'codex'), STUB, { mode: 0o755 });
-  const PATH = [local, path.join(f.project, 'tools'), 'relative', f.bin].join(path.delimiter);
+  toolStub(path.join(f.project, 'tools'), 'codex', STUB);
+  const PATH = [local, path.join(f.project, 'tools'), 'relative', f.env.PATH].join(path.delimiter);
   const { out } = f.token(install('global'), { PATH });
   assert.match(out, /Claude Code: absent/);
   assert.match(out, /Codex: absent/);
@@ -796,6 +803,20 @@ test('review: doctor sees a registration for all projects without a saved choice
   assert.ok(!f.cli(['doctor', '--env', 'cursor']).out.includes('Claude Code: project'));
 });
 
+test('doctor recognizes a Claude project registration recorded under a Windows path alias', {
+  skip: process.platform !== 'win32' && 'Windows checkout path aliases',
+}, t => {
+  const f = fixture(t, ['claude']);
+  const alias = path.join(f.root, 'PROJECT');
+  if (!fs.existsSync(alias)) return t.skip('checkout is on a case-sensitive volume');
+  const state = path.join(f.stub, 'claude.json');
+  const record = projectPath => ({ markets: [], plugins: [{ id: PLUGIN, version: VERSION, scope: 'project', projectPath }] });
+  fs.writeFileSync(state, JSON.stringify(record(alias)));
+  assert.match(f.cli(['doctor']).out, /Claude Code: project nitm-setup@nitm-tools.*\[project\], global none/);
+  fs.writeFileSync(state, JSON.stringify(record(f.root)));
+  assert.match(f.cli(['doctor']).out, /Claude Code: project none, global none/);
+});
+
 test('review: one 7.0.0 floor for upgrade, and no downgrade of a newer project', (t) => {
   const f = fixture(t, []);
   const cli = require('../bin/cli.js');
@@ -818,7 +839,7 @@ test('review: upgrade --force can apply a reviewed setup plugin token', (t) => {
   const cli = require('../bin/cli.js');
   const calls = [];
   cli.cmdUpgrade(f.project, { _: ['upgrade', VERSION], force: true, setupPlugin: 'project', expect: '0'.repeat(64) },
-    { npmView: () => VERSION, spawn: (_, args) => { calls.push(args); return { status: 0 }; } });
+    { npmView: () => VERSION, spawn: (_, args) => { calls.push(args); return { status: 0 }; }, platform: 'linux' });
   assert.ok(calls[0].includes('--expect') && calls[0].includes('--force'));
 });
 

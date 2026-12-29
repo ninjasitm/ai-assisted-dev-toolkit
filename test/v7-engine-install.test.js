@@ -13,6 +13,7 @@ const { gzipSync } = require('node:zlib');
 const { spawnSync } = require('node:child_process');
 const dist = require('../scripts/v7-dist.js');
 const engine = require('../bin/engine.js');
+const toolStub = require('./helpers/tool-stub.js');
 
 const root = path.join(__dirname, '..');
 const hash = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -20,6 +21,9 @@ let fixture;
 before(() => {
   fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-engine-install-'));
   for (const name of ['bin', 'src', 'scripts']) fs.cpSync(path.join(root, name), path.join(fixture, name), { recursive: true });
+  // These tests verify installation bytes and recovery, not execution of the shell stand-in.
+  if (process.platform === 'win32') fs.appendFileSync(path.join(fixture, 'bin/engine.js'),
+    `\nmodule.exports.runEngine = () => ({ status: 0, stdout: '{"outcome":"ok","status":"consistent","wrote":[],"requiredActions":[]}' });\n`);
   fs.writeFileSync(path.join(fixture, 'bin/earlier-template-history.json.gz'),
     gzipSync(JSON.stringify({ versions: ['6.0.0'], files: {}, origins: {} })));
   fs.copyFileSync(path.join(root, 'package.json'), path.join(fixture, 'package.json'));
@@ -47,7 +51,7 @@ function sandbox(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'home'), project = path.join(dir, 'project'), bin = path.join(dir, 'bin');
   for (const p of [home, project, bin]) fs.mkdirSync(p, { mode: 0o700 });
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.6.7\n', { mode: 0o755 });
+  toolStub(bin, 'opencode', "console.log('2.6.7');");
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'),
     XDG_CACHE_HOME: path.join(home, '.cache'), PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   const run = (...args) => spawnSync(process.execPath, [path.join(fixture, 'bin', 'cli.js'), ...args], { cwd: project, env, encoding: 'utf8' });
@@ -106,6 +110,17 @@ test('unavailable or unsupported engines never plan a persistent write', (t) => 
     assert.equal(engine.installedPlan({ status }, '7.0.0', s.project, 'project', s.home), null);
   }
   assert.deepEqual(fs.readdirSync(s.home), []);
+});
+
+test('engine staging under a long home does not need legacy mkdtemp paths', (t) => {
+  const s = sandbox(t);
+  const home = path.join(s.home, 'long-home-'.repeat(10));
+  fs.mkdirSync(home, { mode: 0o700 });
+  const artifact = engine.resolveEngine({ binDir: path.join(fixture, 'bin') });
+  const plan = engine.installedPlan(artifact, '7.0.0', s.project, 'global', home);
+  t.mock.method(fs, 'mkdtempSync', () => { throw Object.assign(new Error('legacy path limit'), { code: 'ENAMETOOLONG' }); });
+  assert.equal(engine.installVerified(artifact, plan, home).file, plan.file);
+  assert.equal(engine.inspectInstalled(plan, home), 'reuse');
 });
 
 test('global review binds the path and rejects stale tokens without installing', (t) => {
@@ -168,8 +183,8 @@ fs.writeFileSync=function(file,data,...rest){
   throw Object.assign(new Error('forced staged write failure'),{code:'EIO'});
  return write.call(this,file,data,...rest);
 };`);
-  const failed = spawnSync(process.execPath, [path.join(fixture, 'bin', 'cli.js'), 'patch', '--repo', '--expect', review], {
-    cwd: s.project, env: { ...s.env, NODE_OPTIONS: `--require=${preload}` }, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
+  const failed = spawnSync(process.execPath, ['--require', preload, path.join(fixture, 'bin', 'cli.js'), 'patch', '--repo', '--expect', review], {
+    cwd: s.project, env: s.env, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
   });
   assert.ifError(failed.error);
   assert.notEqual(failed.status, 0);
@@ -188,8 +203,8 @@ test('interruption after publication is recovered only after a new reviewed prev
   const preload = path.join(s.dir, 'fail-cleanup.js');
   fs.writeFileSync(preload, `const fs=require('node:fs'),remove=fs.rmSync;
 fs.rmSync=function(p,...args){if(String(p).includes('.nitm-stage-')) throw Error('forced cleanup interruption');return remove.call(this,p,...args)};`);
-  const interrupted = spawnSync(process.execPath, [path.join(fixture, 'bin', 'cli.js'), 'patch', '--repo', '--expect', review], {
-    cwd: s.project, env: { ...s.env, NODE_OPTIONS: `--require=${preload}` }, encoding: 'utf8',
+  const interrupted = spawnSync(process.execPath, ['--require', preload, path.join(fixture, 'bin', 'cli.js'), 'patch', '--repo', '--expect', review], {
+    cwd: s.project, env: s.env, encoding: 'utf8',
   });
   assert.ifError(interrupted.error);
   assert.notEqual(interrupted.status, 0);
@@ -248,8 +263,8 @@ test('global transaction can review and complete interrupted engine cleanup', (t
   const preload = path.join(s.dir, 'fail-cleanup.js');
   fs.writeFileSync(preload, `const fs=require('node:fs'),remove=fs.rmSync;
 fs.rmSync=function(p,...args){if(String(p).includes('.nitm-stage-')) throw Error('forced cleanup interruption');return remove.call(this,p,...args)};`);
-  const interrupted = spawnSync(process.execPath, [path.join(fixture, 'bin', 'cli.js'), ...args, '--expect', review], {
-    cwd: s.project, env: { ...s.env, NODE_OPTIONS: `--require=${preload}` }, encoding: 'utf8',
+  const interrupted = spawnSync(process.execPath, ['--require', preload, path.join(fixture, 'bin', 'cli.js'), ...args, '--expect', review], {
+    cwd: s.project, env: s.env, encoding: 'utf8',
   });
   assert.notEqual(interrupted.status, 0);
   assert.match(interrupted.stdout + interrupted.stderr, /forced cleanup interruption/);
@@ -282,6 +297,7 @@ test('offline simulated upgrade installs the verified destination', (t) => {
   assert.equal(fs.readFileSync(path.join(s.project, '.toolkit-version'), 'utf8').trim(), '7.0.0');
   const script = `const cli=require(process.argv[1]);
 const result=cli.cmdUpgrade(process.cwd(),cli.parseFlags(['upgrade','7.0.0','--repo']),{
+  platform: 'linux',
   npmView:()=> '7.0.0',
   spawn:(cmd,args,opts)=>require('node:child_process').spawnSync(process.execPath,[process.argv[1],...args.slice(2)],opts)
 });

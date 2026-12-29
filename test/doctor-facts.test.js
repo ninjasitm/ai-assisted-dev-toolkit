@@ -138,6 +138,14 @@ test('facts: a linked worktree is trusted only when both directions agree', (t) 
   git('-C', main, 'worktree', 'add', '-q', tree);
   quiet(() => cli.cmdInstall(tree, {}));
   assert.deepEqual(tracker(tree), ['github']);
+  if (process.platform === 'win32') {
+    const backlink = path.join(main, '.git', 'worktrees', 'tree', 'gitdir');
+    const marker = path.join(base, 'TREE', '.git');
+    if (fs.existsSync(marker)) {
+      fs.writeFileSync(backlink, `${marker.replaceAll('\\', '/')}\r\n`);
+      assert.deepEqual(tracker(tree), ['github'], 'another spelling of the same backlink');
+    }
+  }
   // Another folder that points at the same admin folder is not that worktree.
   const copy = path.join(base, 'copy');
   quiet(() => { fs.mkdirSync(copy); cli.cmdInstall(copy, {}); });

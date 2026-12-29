@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
+const toolStub = require('./helpers/tool-stub.js');
+const { hostCommand } = require('../bin/host-command.js');
 
 const root = path.resolve(__dirname, '..');
 const live = { skip: process.env.NITM_EARLIER_LIVE !== '1' && 'set NITM_EARLIER_LIVE=1 to use real npm releases' };
@@ -18,8 +20,8 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const pkg = path.join(dir, 'v7'), archives = {};
   for (const version of versions) {
-    const [packed] = JSON.parse(execFileSync('npm', ['pack', `nitm-ai-dev-toolkit@${version}`, '--ignore-scripts',
-      '--registry', 'https://registry.npmjs.org', '--pack-destination', dir, '--json']));
+    const [packed] = JSON.parse(execFileSync(...hostCommand('npm', ['pack', `nitm-ai-dev-toolkit@${version}`, '--ignore-scripts',
+      '--registry', 'https://registry.npmjs.org', '--pack-destination', dir, '--json'])));
     const archive = archives[version] = path.join(dir, packed.filename);
     fs.mkdirSync(path.join(dir, version));
     execFileSync('tar', ['-xzf', archive, '-C', path.join(dir, version)]);
@@ -36,7 +38,7 @@ function fixture(t, versions = ['6.0.0'], tags = []) {
   const cli = path.join(pkg, 'bin/cli.js');
   execFileSync(process.execPath, [path.join(pkg, 'bin/skill-integrity.js'), 'snapshot', candidate], { cwd: pkg });
   fs.copyFileSync(candidate, path.join(pkg, 'bin/skill-integrity.manifest.json'));
-  fs.writeFileSync(path.join(dir, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
+  toolStub(dir, 'opencode', "console.log('2.4.3');");
   function checkout(name, sharedHome, source = '6.0.0') {
     const project = path.join(dir, name), home = sharedHome || path.join(project, 'home');
     fs.mkdirSync(project, { recursive: true });
@@ -621,12 +623,12 @@ test('kept skill names are escaped in the terminal preview', (t) => {
   const f = fixture(t, [], ['3.0.0']), p = f.checkout('unsafe-name', null, '3.0.0');
   p.manual();
   fs.writeFileSync(p.file('.toolkit-version'), '3.0.0\n');
-  const name = 'user-\x1b[31m-\u202e';
+  const name = process.platform === 'win32' ? 'user-\u202e' : 'user-\x1b[31m-\u202e';
   fs.mkdirSync(p.file(`.agents/skills/${name}`), { recursive: true });
   fs.writeFileSync(p.file(`.agents/skills/${name}/SKILL.md`), 'user skill');
   f.prepare();
   const preview = p.current('patch', '--dry-run');
   assert.equal(preview.status, 0, preview.out);
   assert.ok(!preview.out.includes(name), 'raw terminal controls must not be printed');
-  assert.match(preview.out, /user-\\u001b\[31m-\\u202e/);
+  assert.match(preview.out, process.platform === 'win32' ? /user-\\u202e/ : /user-\\u001b\[31m-\\u202e/);
 });

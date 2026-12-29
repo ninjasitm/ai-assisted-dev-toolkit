@@ -11,7 +11,12 @@ const symlink = require('./helpers/symlink.js');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { execFileSync, spawnSync: runChild } = require('node:child_process');
+const spawnSync = (file, args, options) => {
+  const result = runChild(file, args, { timeout: 90000, ...options });
+  if (result.error?.code === 'ETIMEDOUT') throw result.error;
+  return result;
+};
 const { EventEmitter, once } = require('node:events');
 const { PassThrough } = require('node:stream');
 const cli = require('../bin/cli.js');
@@ -33,7 +38,7 @@ function temp(t, name = 'remove-') {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', stdio: 'pipe' });
+const git = (root, ...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { encoding: 'utf8', stdio: 'pipe', timeout: 15000 });
 const at = (root, key) => path.join(root, ...key.split('/'));
 const has = (root, key) => fs.existsSync(at(root, key));
 function write(root, key, text) {
@@ -439,7 +444,10 @@ test('a removal cut off halfway leaves the file findable, and the next run says 
     fs.renameSync = (from, to) => { rename(from, to); if (from.endsWith('prisma-migrations.md') && from.includes('rules-snippets')) process.kill(process.pid, 'SIGKILL'); };
     const root = process.argv[1];
     u.remove(root, u.current(root).topics.filter((t) => t.id === 'prisma').map(({ id, digest }) => ({ id, digest })));`;
-  assert.equal(spawnSync(process.execPath, ['-e', script, root]).signal, 'SIGKILL');
+  const interrupted = spawnSync(process.execPath, ['-e', script, root]);
+  assert.ifError(interrupted.error);
+  if (process.platform === 'win32') assert.notEqual(interrupted.status, 0);
+  else assert.equal(interrupted.signal, 'SIGKILL');
   assert.ok(!has(root, PRISMA_RULE));
   const [folder] = holding(root);
   const at_ = `.nitm/${folder}/${PRISMA_RULE}`;

@@ -284,6 +284,7 @@ test('the command stops when the process that started it is killed', { skip }, a
   run.child.kill('SIGKILL');
   // stdin stays open here: only the parent check can end the command.
   await until(() => run.closed && !alive(pid), 'still running two seconds later', 2000);
+  if (WINDOWS) await until(() => fs.readdirSync(run.tmp).length === 0, 'launcher did not remove its copy');
   nothingLeft(run);
 });
 

@@ -198,7 +198,7 @@ jobs:
           node <<'JS'
           const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
           const { execFileSync } = require('node:child_process');
-          const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-packed-'));
+          const base = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'nitm-packed-'));
           try {
             const home = path.join(base, 'home'), tools = path.join(base, 'tools'), project = path.join(base, 'project');
             for (const dir of [home, tools, project]) fs.mkdirSync(dir, { mode: 0o700 });

@@ -7,12 +7,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
-async function runFiles(files, { args = [], timeoutMs = 300000, concurrency = 4, write = text => process.stdout.write(text) } = {}) {
+// These suites repeatedly install or scan full template trees. The first Windows
+// runner took about five times as long per comparable install as Linux.
+const windowsIO = /^(?:cli-workflow|patch-skip-review|remove-unneeded|v7-setup-plugin)\.test\.js$/;
+const fileTimeout = (file, platform = process.platform) =>
+  platform === 'win32' && windowsIO.test(path.basename(file)) ? 1_200_000 : 300_000;
+
+async function runFiles(files, { args = [], timeoutMs, concurrency = 4, write = text => process.stdout.write(text) } = {}) {
   const failures = [];
   let next = 0;
   async function worker() {
     while (next < files.length) {
       const file = files[next++];
+      const deadline = timeoutMs ?? fileTimeout(file);
       const result = await new Promise(resolve => {
         const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-test-file-'));
         const env = { ...process.env };
@@ -29,11 +36,11 @@ async function runFiles(files, { args = [], timeoutMs = 300000, concurrency = 4,
         const timer = setTimeout(() => {
           timedOut = true;
           if (process.platform === 'win32') {
-            spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
+            spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', timeout: 10000 });
             child.kill('SIGKILL');
           }
           else try { process.kill(-child.pid, 'SIGKILL'); } catch (_) { child.kill('SIGKILL'); }
-        }, timeoutMs);
+        }, deadline);
         child.on('close', code => {
           clearTimeout(timer);
           try { fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
@@ -44,7 +51,7 @@ async function runFiles(files, { args = [], timeoutMs = 300000, concurrency = 4,
       write(`\n--- ${file} ---\n${result.output}`);
       if (result.code !== 0 || result.error || result.timedOut) {
         const detail = result.output.match(/^\s*error:\s*(?:\|[-+]?\s*\r?\n\s*([^\r\n]+)|([^\r\n]+))/m);
-        const first = result.timedOut ? `Timed out after ${timeoutMs} ms`
+        const first = result.timedOut ? `Timed out after ${deadline} ms`
           : result.error || detail?.[1] || detail?.[2]
           || result.output.match(/^not ok .+$/m)?.[0] || `Exit ${result.code}`;
         failures.push({ file, error: first.replace(/[\r\n]+/g, ' ').slice(0, 500) });
@@ -74,5 +81,5 @@ async function main() {
   if (failures.length) process.exitCode = 1;
 }
 
-module.exports = { runFiles, summary };
+module.exports = { runFiles, summary, fileTimeout };
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

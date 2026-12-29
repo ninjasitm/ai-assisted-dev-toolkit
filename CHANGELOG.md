@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The inherited DCP check reads OpenCode V2 `{ "package": ... }` plugin entries.
+- On Windows, engine installs support long staging paths, Doctor and Factory recognize linked worktrees and checkout path aliases, and npm shims accept short Windows paths.
 
 ## [6.0.0] - 2026-12-01
 

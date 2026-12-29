@@ -11,7 +11,7 @@ const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const SKILL = 'src/repo/.agents/skills/factory';
 const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map(String)
-  .filter((f) => fs.statSync(path.join(ROOT, dir, f)).isFile()).sort();
+  .filter((f) => fs.statSync(path.join(ROOT, dir, f)).isFile()).map(f => f.split(path.sep).join('/')).sort();
 // Whitespace-insensitive, so wrapping never breaks a check.
 const text = (name) => read(`${SKILL}/${name}.md`).replace(/\s+/g, ' ');
 

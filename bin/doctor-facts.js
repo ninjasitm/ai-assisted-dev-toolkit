@@ -123,6 +123,8 @@ const sameFile = (a, b) => {
   return x.dev === y.dev && x.ino === y.ino;
 };
 
+const realGitPath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
+
 // The common config of a linked worktree, only when both directions agree: <root>/.git names an admin folder
 // <common>/worktrees/<name> whose commondir is <common> and whose gitdir names this very .git file.
 function worktreeConfig(root, io) {
@@ -135,8 +137,8 @@ function worktreeConfig(root, io) {
     const back = pointer(inAdmin.read('commondir'), admin);
     const own = pointer(inAdmin.read('gitdir'), admin);
     const dotGit = path.join(root, '.git');
-    if (!back || !own || fs.realpathSync(back) !== fs.realpathSync(common)) return null;
-    if (fs.realpathSync(own) !== fs.realpathSync(dotGit) || !sameFile(own, dotGit)) return null;
+    if (!back || !own || realGitPath(back) !== realGitPath(common)) return null;
+    if (realGitPath(own) !== realGitPath(dotGit) || !sameFile(own, dotGit)) return null;
     return createReader(common, { maxBytes: GIT_CONFIG_LIMIT }).read('config');
   } catch (_) {
     return null;

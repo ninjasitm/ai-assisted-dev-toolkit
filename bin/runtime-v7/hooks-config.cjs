@@ -46,19 +46,33 @@ function metadata(file) {
   } finally { fs.closeSync(fd); }
 }
 
+const realGitPath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
+
+function matchesBacklink(backlink, own) {
+  if (backlink === own) return true;
+  if (process.platform !== 'win32' ||
+      path.parse(backlink).root.toLowerCase() !== path.parse(own).root.toLowerCase() ||
+      !fs.lstatSync(backlink).isFile()) return false;
+  // Let Git use a different Windows spelling, but not a linked path to the marker.
+  for (let dir = path.dirname(backlink); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (!fs.lstatSync(dir).isDirectory()) return false;
+  }
+  return realGitPath(backlink) === realGitPath(own);
+}
+
 function mainCheckout(root) {
   try {
     const match = /^gitdir: ([^\r\n]+)\s*$/.exec(metadata(path.join(root, '.git')));
     if (!match) return null;
-    const gitdir = fs.realpathSync(path.resolve(root, match[1]));
-    const common = fs.realpathSync(path.resolve(gitdir, metadata(path.join(gitdir, 'commondir'))));
+    const gitdir = realGitPath(path.resolve(root, match[1]));
+    const common = realGitPath(path.resolve(gitdir, metadata(path.join(gitdir, 'commondir'))));
     // Only the conventional Git worktree layout, not submodules or arbitrary gitdirs.
     if (path.dirname(path.dirname(gitdir)) !== common || path.basename(path.dirname(gitdir)) !== 'worktrees') return null;
     const main = path.dirname(common);
-    if (path.basename(common) !== '.git' || fs.realpathSync(path.join(main, '.git')) !== common ||
+    if (path.basename(common) !== '.git' || realGitPath(path.join(main, '.git')) !== common ||
         !fs.lstatSync(path.join(main, '.git')).isDirectory()) return null;
     const backlink = path.resolve(gitdir, metadata(path.join(gitdir, 'gitdir')));
-    if (backlink !== path.join(root, '.git')) return null;
+    if (!matchesBacklink(backlink, path.join(root, '.git'))) return null;
     const config = metadata(path.join(common, 'config'));
     let extra = '';
     try { extra = metadata(path.join(common, 'config.worktree')); }

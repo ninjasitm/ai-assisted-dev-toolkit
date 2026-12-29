@@ -7,7 +7,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runFiles, summary } = require('../scripts/run-tests.js');
+const { runFiles, summary, fileTimeout } = require('../scripts/run-tests.js');
+
+test('only Windows full-template suites get the larger file budget', () => {
+  const full = 'test/cli-workflow.test.js';
+  assert.equal(fileTimeout(full, 'linux'), 300000);
+  assert.equal(fileTimeout(full, 'win32'), 1200000);
+  assert.equal(fileTimeout('test/relevance.test.js', 'win32'), 300000);
+});
 
 test('runs later files after failures, bounds hangs and reports their first errors', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-runner-'));

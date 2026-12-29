@@ -149,7 +149,7 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 
 function git(cwd, args) {
-  return spawnSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });
+  return spawnSync('git', ['-c', 'core.autocrlf=false', '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });
 }
 function write(dir, rel, body) {
   const p = path.join(dir, rel);
