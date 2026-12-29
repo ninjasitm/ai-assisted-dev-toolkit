@@ -75,7 +75,9 @@ type setupFacts struct {
 	NotRelevant []setupUnneeded `json:"notRelevant"`
 	Skills      []setupSkill    `json:"skills"`
 	Commands    []setupWorkflow `json:"commands"`
-	Factory     struct {
+	// Absent names shipped OpenCode commands that no settings define.
+	Absent  []string `json:"absent,omitempty"`
+	Factory struct {
 		Requested bool   `json:"requested"`
 		Engine    string `json:"engine"`
 	} `json:"factory"`
@@ -459,6 +461,12 @@ func (f *setupFacts) valid(root string) bool {
 		if !validSetupCommand(c, f.Global != nil) {
 			return false
 		}
+	}
+	if len(f.Absent) > len(setupCommands) || slices.ContainsFunc(f.Absent, func(name string) bool {
+		base, ok := strings.CutPrefix(name, "nitm:")
+		return !ok || !setupCommands[base]
+	}) {
+		return false
 	}
 	for _, in := range f.Inputs.Files {
 		if !setupPath(in.Path) || !sum(in.SHA256) {

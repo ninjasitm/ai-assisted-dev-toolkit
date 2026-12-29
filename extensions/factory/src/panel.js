@@ -169,6 +169,7 @@ export function createPanelTransport(host) {
     evals: () => checked(read.evals()),
     checkSetup: () => checked(read.checkSetup()),
     removeUnneeded: (confirmed) => checked(read.removeUnneeded(confirmed)),
+    markNotNeeded: (body) => checked(read.markNotNeeded(body)),
     exercise: (body) => checked(read.exercise(body)),
     // The one way text leaves for the chat: the prompt of a check read here, named by its ID.
     fix(id) {

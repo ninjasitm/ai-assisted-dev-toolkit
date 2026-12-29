@@ -111,6 +111,9 @@ export function restAdapter(send) {
     exerciseNews: guarded((after) => call('GET', `/api/evals/exercise?after=${segment(String(after))}`)),
     // Reads the project again; it changes nothing.
     checkSetup: guarded(() => call('POST', '/api/evals/check', { body: {} }).catch((error) => { throw { ...error, uncertain: false }; })),
+    // Records in the project's settings that a suggestion is not needed, or takes that back.
+    markNotNeeded: guarded(({ project, id, notNeeded }) => call('POST', '/api/evals/not-needed', { body: { project, id, notNeeded } })
+      .catch((error) => { throw { ...error, uncertain: false }; })),
     // Deletes project files. Parts are named as they were shown, never files.
     removeUnneeded: guarded(({ project, digest, topics }) => call('POST', '/api/evals/remove', { body: { project, digest, topics: named(topics) } })),
     // The one-time confirmation for what a removal dialog shows.
@@ -301,6 +304,12 @@ export function createClient(transport) {
     async removeUnneeded(confirmed) {
       const asked = epoch;
       const report = await transport.removeUnneeded(confirmed);
+      if (asked !== epoch) throw stale();
+      return report;
+    },
+    async markNotNeeded(mark) {
+      const asked = epoch;
+      const report = await transport.markNotNeeded(mark);
       if (asked !== epoch) throw stale();
       return report;
     },

@@ -1003,6 +1003,54 @@ function printPatchHandoff(env, h) {
 
 const setupPluginSpec = () => `${PKG_NAME}@${packageVersion()}`;
 
+// Changes one setting of .nitm/toolkit.json and keeps the others. A file that can't be read, is damaged,
+// linked or changes under the write is left as it is. `change` gets a copy and may refuse by throwing.
+function writeToolkitSetting(cwd, change) {
+  const before = pathState(cwd, CONFIG_KEY);
+  const saved = configFrom(before);
+  if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
+  const next = { ...(saved || { exclude: [], only: [] }) };
+  change(next, saved);
+  const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
+  if (before.kind === 'file' && before.buf.equals(bytes)) return;
+  const target = path.join(cwd, CONFIG_KEY);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
+  let created = false;
+  try {
+    const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
+    created = true;
+    try { writeAllSync(fd, bytes); fs.fchmodSync(fd, before.kind === 'file' ? before.mode : 0o666 & ~process.umask()); } finally { fs.closeSync(fd); }
+    if (!sameState(before, pathState(cwd, CONFIG_KEY)) || !require('./project-path.js').ownPaths(cwd)(CONFIG_KEY))
+      throw new Error(`${CONFIG_FILE} changed or is not owned by this project; nothing was written.`);
+    fs.renameSync(tmp, target);
+  } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+}
+
+// Setup suggestions a project may decide it doesn't need. No blocker is one.
+const NOT_NEEDED = { 'deploy.guide': 'DEPLOY.md', 'design.guide': 'DESIGN.md' };
+
+function setNotNeeded(cwd, id, notNeeded = true) {
+  if (!Object.hasOwn(NOT_NEEDED, id) || typeof notNeeded !== 'boolean') {
+    throw new Error(`Use not-needed ${Object.keys(NOT_NEEDED).join(' or not-needed ')} [--undo].`);
+  }
+  if (pathState(cwd, VERSION_KEY).kind !== 'file') throw new Error('Not needed is for an installed project toolkit.');
+  writeToolkitSetting(cwd, (next) => {
+    const list = (next.notNeeded || []).filter((entry) => entry !== id);
+    if (notNeeded) list.push(id);
+    if (list.length) next.notNeeded = list.sort();
+    else delete next.notNeeded;
+  });
+}
+
+function cmdNotNeeded(cwd, flags) {
+  const id = flags._[1];
+  if (flags._.length !== 2 || Object.keys(flags).some((key) => key !== '_' && key !== 'undo')) setNotNeeded(cwd, null);
+  setNotNeeded(cwd, id, !flags.undo);
+  ok(flags.undo ? `Setup checks suggest ${NOT_NEEDED[id]} again.` : `Setup checks no longer suggest ${NOT_NEEDED[id]}.`);
+  info(`Teammates get this if .nitm/toolkit.json is committed. Undo: npx ${PKG_NAME} not-needed ${id}${flags.undo ? '' : ' --undo'}`);
+}
+
 function cmdHooks(cwd, flags) {
   const action = flags._[1];
   if (flags._.length !== 2 || !['on', 'off', 'status'].includes(action) ||
@@ -1019,25 +1067,8 @@ function cmdHooks(cwd, flags) {
   if (action === 'on' && (selection.exclude.includes('opencode') ||
       (selection.only.length && !selection.only.includes('opencode')) ||
       (harnesses && !harnesses.includes('opencode')))) throw new Error('Hooks need OpenCode among the project tools.');
-  if (action !== 'status') {
-    const next = { ...(saved || { exclude: [], only: [] }) };
-    next.hooks = action === 'on'; // a recorded no is not asked again
-    const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
-    if (before.kind !== 'file' || !before.buf.equals(bytes)) {
-      const target = path.join(cwd, CONFIG_KEY);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
-      let created = false;
-      try {
-        const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
-        created = true;
-        try { writeAllSync(fd, bytes); fs.fchmodSync(fd, before.kind === 'file' ? before.mode : 0o666 & ~process.umask()); } finally { fs.closeSync(fd); }
-        if (!sameState(before, pathState(cwd, CONFIG_KEY)) || !require('./project-path.js').ownPaths(cwd)(CONFIG_KEY))
-          throw new Error(`${CONFIG_FILE} changed or is not owned by this project; nothing was written.`);
-        fs.renameSync(tmp, target);
-      } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
-    }
-  }
+  // A recorded no is not asked again.
+  if (action !== 'status') writeToolkitSetting(cwd, (next) => { next.hooks = action === 'on'; });
   const state = setupPlugin.HOSTS.opencode.inspect({ cwd, spec: setupPluginSpec(), pathState });
   const scopes = [state.project, state.global];
   const unknown = scopes.some((scope) => scope.unknown);
@@ -1236,7 +1267,9 @@ function doctorEngine(cwd, flags = {}) {
           !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
           !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) throw new Error('unsupported result');
       info(`Setup checks: ${value.setup.status}.`);
-      for (const item of value.setup.gaps) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
+      // Doctor printed these above, file by file.
+      const said = ['files.placeholders', 'files.undecided', 'files.wrappers'];
+      for (const item of value.setup.gaps.filter((gap) => !said.includes(gap.id))) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
       for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
       report.setup = value;
     } catch (_) {
@@ -3065,6 +3098,7 @@ function parseFlags(argv) {
     else if (a === '--dry-run') flags.dryRun = true;
     else if (a === '--verbose') flags.verbose = true;
     else if (a === '--yes') flags.yes = true;
+    else if (a === '--undo') flags.undo = true;
     else if (a === '--abandoned') flags.abandoned = true;
     else if (a === '--accept-unconfirmed') {
       const v = argv[++i];
@@ -3160,6 +3194,9 @@ Usage:
 
   npx nitm-ai-assisted-dev-toolkit hooks on|off|status
       Enable, disable or check the OpenCode hooks for this project.
+
+  npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide|design.guide [--undo]
+      Record in .nitm/toolkit.json that setup checks need not suggest DEPLOY.md or DESIGN.md.
 
   npx nitm-ai-assisted-dev-toolkit doctor [--monorepo|--repo] [--env <env>]
       Inspect the current install (read-only): missing files, retired paths (.nitm/retired.json,
@@ -3288,6 +3325,7 @@ function main() {
       usage();
       return;
     }
+    if (flags.undo && cmd !== 'not-needed') throw new Error('--undo is only for not-needed.');
     if (flags.skipPath && cmd !== 'patch' && cmd !== 'upgrade') {
       throw new Error(`--skip-path is only for patch and upgrade, not ${cmd || 'this command'}`);
     }
@@ -3355,6 +3393,7 @@ function main() {
         return cmdUpgrade(cwd, flags);
       }
       case 'hooks': return cmdHooks(cwd, flags);
+      case 'not-needed': return cmdNotNeeded(cwd, flags);
       case 'doctor': return cmdDoctor(cwd, flags);
       case 'undo-config': {
         if (flags._.length !== 2) throw new Error('Use undo-config <backup> to preview, or add --expect <token> to apply.');
@@ -3388,6 +3427,8 @@ function main() {
 
 module.exports = {
   RECORDED_HARNESSES,
+  setNotNeeded,
+  selectionKeeps,
   manifestOf,
   pathState,
   sameState,

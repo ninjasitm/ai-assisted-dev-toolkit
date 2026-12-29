@@ -49,7 +49,7 @@ function toolkitRecord(text) {
   for (const [key, value] of Object.entries(config)) {
     if ((key === 'mode' && !['project', 'global'].includes(value)) ||
         (key === 'hooks' && typeof value !== 'boolean') ||
-        (['exclude', 'only', 'denyRules', 'setupPluginHosts'].includes(key) && !Array.isArray(value))) {
+        (['exclude', 'only', 'denyRules', 'setupPluginHosts', 'notNeeded'].includes(key) && !Array.isArray(value))) {
       throw new Error(`Invalid setting ${shown(key)}: ${shown(value)}`);
     }
     if (key === 'exclude' || key === 'only') {

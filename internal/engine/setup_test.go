@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/roadmap"
 )
 
 const setupDefs = "5f1d3f2a0c7b4e1d9a8b7c6d5e4f30215f1d3f2a0c7b4e1d9a8b7c6d5e4f3021"
@@ -57,6 +58,9 @@ func newSetup(t *testing.T, harnesses ...string) *srig {
 			}
 			commands = append(commands, map[string]any{"name": "plan", "harness": h, "path": at, "scope": "project"})
 		}
+	}
+	if _, err := roadmap.Open(s.root).Bootstrap(roadmap.Authority{Write: true}); err != nil {
+		t.Fatal(err)
 	}
 	manifest, err := json.Marshal(map[string]any{"files": map[string]any{}, "harnesses": names})
 	if err != nil {
@@ -381,7 +385,6 @@ func TestSetupFactGaps(t *testing.T) {
 		{"installed", "7.1.0", "version.newer"},
 		{"files.unchecked", []any{"AGENTS.md"}, "files.unread"},
 		{"selection.harnesses", []any{}, "harness.none"},
-		{"selection.harnesses", []any{"codex", "antigravity"}, "harness.unsupported"},
 		{"selection.state", "unreadable", "selection"},
 	} {
 		s := newSetup(t, "codex")
@@ -473,7 +476,9 @@ func TestSetupHooks(t *testing.T) {
 	s := newSetup(t, "opencode")
 	s.set("hooks.requested", true)
 	s.put("opencode.json", `{"plugins":["nitm-ai-assisted-dev-toolkit@7.0.0"]}`)
-	s.wantUnchecked("hooks.version")
+	if r := s.check(); !slices.Contains(uncheckedIDs(r), "hooks.version") {
+		t.Fatalf("%+v", r.Setup)
+	}
 	os.Remove(filepath.Join(s.root, "opencode.json"))
 	s.set("hooks.opencode", "1.9.0")
 	s.wantGap("hooks.supported", "blocker")

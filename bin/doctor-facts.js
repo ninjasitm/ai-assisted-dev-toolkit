@@ -6,7 +6,10 @@
 // The rules stay where install and patch use them; this file only supplies how the project is read.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
+const { findOnPath, hostCommand } = require('./host-command.js');
 const crypto = require('crypto');
 const { createReader } = require('./doctor-reader.js');
 const relevance = require('./relevance.js');
@@ -587,8 +590,59 @@ function workflow(found) {
 
 const emptyFiles = () => ({ missing: [], undecided: [], placeholders: [], wrappers: [], stale: [], customized: [], unchecked: [], dangling: [] });
 
-// The facts object of the contract. `opencode` is the version the caller knows; this module starts nothing.
-function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
+// Shipped OpenCode commands that no settings define: not turned off, retired, left out, supplied globally
+// or kept as a command file. Empty when a settings file can't be read, which is reported as unchecked.
+function absentCommands(found) {
+  if (!found.harnesses?.includes('opencode')) return [];
+  const { selectionKeeps, globalProjectFilter } = cli();
+  const retired = (key) => relevance.retiredFor(key, found.retired.entries);
+  if (retired(openCodeCommands.TEMPLATE_CONFIG)) return [];
+  const defined = new Set();
+  const configs = openCodeCommands.PROJECT_CONFIGS.map((key) => found.io.read(key));
+  if (found.global && fs.existsSync(found.global.root)) {
+    const reader = createReader(found.global.root);
+    configs.push(...openCodeCommands.GLOBAL_CONFIGS.map((key) => reader.read(key)));
+  }
+  for (const state of configs) {
+    if (state.kind === 'missing') continue;
+    if (state.kind !== 'file') return [];
+    try { Object.keys(openCodeCommands.values(state.buf.toString('utf8'))).forEach((name) => defined.add(name)); }
+    catch (_) { return []; }
+  }
+  const elsewhere = found.global && globalProjectFilter(found.selection, found.global.snapshot);
+  return Object.keys(openCodeCommands.entries('project', found.type)).filter((name) => {
+    const key = `.opencode/commands/${name.slice(5)}.md`;
+    return !defined.has(name) && selectionKeeps(key, found.selection) && !retired(key) &&
+      (!elsewhere || elsewhere(key, name)) && relevance.relevanceOf(key, found.facts).status === 'add' &&
+      found.io.read(key).kind === 'missing';
+  }).sort();
+}
+
+// Factory applies unless the selection leaves it out or the project retired it.
+function factoryWanted(found) {
+  if (!found) return false;
+  const skill = '.agents/skills/factory/SKILL.md';
+  const commands = { claude: '.claude/commands/nitm/factory.md', cursor: '.cursor/commands/nitm-factory.md',
+    copilot: '.github/prompts/nitm-factory.prompt.md', opencode: '.opencode/commands/factory.md' };
+  return cli().selectionKeeps(path.normalize(skill), found.selection) &&
+    ![skill, ...(found.harnesses || []).map((h) => commands[h]).filter(Boolean)]
+      .some((key) => relevance.retiredFor(key, found.retired.entries));
+}
+
+// The installed OpenCode's version, or null. Never a copy inside the project; offline and bounded.
+function openCodeVersion(root) {
+  const file = findOnPath('opencode', root);
+  if (!file) return null;
+  try {
+    const found = spawnSync(...hostCommand(file, ['--version'],
+      { cwd: os.homedir(), encoding: 'utf8', timeout: 3000 }, process.platform, root));
+    return /(?:^|[\sv])(\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z.-]{1,64})?)\s*$/.exec(found.status === 0 ? found.stdout : '')?.[1] || null;
+  } catch (_) { return null; }
+}
+
+// The facts object of the contract. `opencode` is the version the caller knows; without one it is asked for
+// when the runtime plugin is expected, which is the only thing this module starts.
+function setupFacts(cwd, { env, opencode, ...flags } = {}) {
   let found = null;
   try { found = inspect(cwd, { ...flags, env }); } catch (error) {
     // Only an unreadable selection is reported as facts; anything else is the caller's "failed".
@@ -630,6 +684,8 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
     notRelevant = require('./remove-unneeded.js').plan(found, io.read).map(({ states, ...topic }) => topic);
   }
   const global = found && found.global;
+  const absent = found ? absentCommands(found) : [];
+  const expected = Array.isArray(saved.setupPluginHosts) && saved.setupPluginHosts.includes('opencode');
   const inputs = io.inputs();
   inputs.files = inputs.files.filter(({ path }) => path !== 'DEPLOY.md'); // read by the optional engine check
   const design = found?.facts.ui ? ['DESIGN.md', 'docs/DESIGN.md'] : [];
@@ -649,10 +705,11 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
     guides: { deploy: Boolean(found?.plan.some((e) => e.key === 'DEPLOY.md' && e.action !== 'retired')), design: design.slice(0, MAX_LIST) },
     notRelevant,
     ...lists,
-    factory: { requested: selection.only.includes('factory'), engine: factoryEngine() },
+    ...(absent.length ? { absent } : {}),
+    factory: { requested: factoryWanted(found), engine: factoryEngine() },
     hooks: {
-      requested: Array.isArray(saved.setupPluginHosts) && saved.setupPluginHosts.includes('opencode'),
-      opencode,
+      requested: expected,
+      opencode: opencode !== undefined ? opencode : expected && harnesses.includes('opencode') ? openCodeVersion(root) : null,
     },
     global: !global ? null : {
       version: VERSION_RE.test(global.version || '') ? global.version : null,

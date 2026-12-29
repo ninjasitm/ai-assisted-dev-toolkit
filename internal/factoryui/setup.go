@@ -26,6 +26,7 @@ const (
 	maxRemoveBody = 2048
 	opFacts       = "setup.facts"
 	opRemove      = "setup.remove"
+	opMark        = "setup.mark"
 	// maxLine bounds a line of the parent, with its end.
 	maxLine = engine.MaxSetupFacts
 )
@@ -45,6 +46,16 @@ var (
 
 var errBusy = apiError{409, "busy", "A check is already running. Wait for it to finish."}
 
+var errMarkElsewhere = apiError{409, "other_project", "This check is from another project. Nothing was changed."}
+
+var errNotSaved = apiError{409, "not_saved", "Couldn’t save this. .nitm/toolkit.json was left as it is."}
+
+// setupMark records that a suggestion is not needed, or takes that back.
+type setupMark struct {
+	ID        string `json:"id"`
+	NotNeeded bool   `json:"notNeeded"`
+}
+
 // setupParent is the process that started this one, as far as setup goes.
 type setupParent interface {
 	// helper waits a moment for a parent that has only just started.
@@ -56,6 +67,11 @@ type setupParent interface {
 	// setupRemove asks once. facts is nil without a usable answer, and removal
 	// is nil when nobody can say what happened.
 	setupRemove(context.Context, []engine.SetupTopicRef) (facts []byte, removal *engine.SetupRemoval)
+	// marks says whether the parent can record that a suggestion is not needed.
+	marks(context.Context) bool
+	// setupMark asks once; done is false when nothing is known to be saved.
+	// facts may be nil after it was.
+	setupMark(context.Context, setupMark) (facts []byte, done bool)
 }
 
 type setupRoutes struct {
@@ -181,6 +197,52 @@ func (s *server) evalsRemove(ctx context.Context, w http.ResponseWriter, data []
 	s.sendEvals(ctx, w, root, report)
 }
 
+// evalsMark has the parent record a suggestion as not needed, or undo that,
+// then answers with a fresh check.
+func (s *server) evalsMark(ctx context.Context, w http.ResponseWriter, data []byte) {
+	body, ok := object(data, "project", "id", "notNeeded")
+	project, isProject := body["project"].(string)
+	id, isID := body["id"].(string)
+	notNeeded, isBool := body["notNeeded"].(bool)
+	if !ok || !isProject || !isID || !isBool || !hexDigest.MatchString(project) || !engine.ValidSetupMark(id) {
+		fail(w, errInvalid)
+		return
+	}
+	if !s.setup.checking.TryLock() {
+		fail(w, errBusy)
+		return
+	}
+	defer s.setup.checking.Unlock()
+	root, err := engine.CheckoutRoot(s.root)
+	if err != nil {
+		fail(w, errUnavailable)
+		return
+	}
+	if project != projectID(root) {
+		fail(w, errMarkElsewhere)
+		return
+	}
+	if s.setup.parent == nil || !s.setup.parent.marks(ctx) {
+		fail(w, errUnavailable)
+		return
+	}
+	facts, done := s.setup.parent.setupMark(ctx, setupMark{id, notNeeded})
+	if !done {
+		fail(w, errNotSaved)
+		return
+	}
+	report, err := engine.CheckSetup(ctx, root, "", facts)
+	if err != nil {
+		fail(w, errUnavailable)
+		return
+	}
+	if facts == nil {
+		report.CheckedOn, report.Version = nil, ""
+	}
+	report.Project = projectID(root)
+	s.sendEvals(ctx, w, root, report)
+}
+
 // removalRequest reads {"project","topics":[{"id","digest"}]}, with the
 // confirmation's "digest" when confirmed, and nothing else.
 func removalRequest(data []byte, confirmed bool) (project, digest string, topics []engine.SetupTopicRef, ok bool) {
@@ -217,6 +279,7 @@ type parentPipe struct {
 
 	mu          sync.Mutex
 	canRemove   bool
+	canMark     bool
 	canPractise bool
 	who         engine.SetupHelper
 	waiting     map[string]chan []byte // requests without an answer yet, by ID
@@ -280,6 +343,7 @@ func (p *parentPipe) helper(ctx context.Context) engine.SetupHelper {
 type parentReply struct {
 	facts   []byte
 	removal *engine.SetupRemoval
+	ok      bool
 }
 
 var (
@@ -310,6 +374,7 @@ func (p *parentPipe) receive(data []byte) error {
 				p.who = engine.SetupHelper{Package: line.Package, Definitions: line.Definitions}
 				if p.who != (engine.SetupHelper{}) {
 					p.canRemove, p.canPractise = slices.Contains(line.Ops, opRemove), slices.Contains(line.Ops, opStart)
+					p.canMark = slices.Contains(line.Ops, opMark)
 					close(p.heard)
 				}
 			}
@@ -355,6 +420,23 @@ func (p *parentPipe) setupRemove(ctx context.Context, topics []engine.SetupTopic
 	return reply.facts, reply.removal
 }
 
+func (p *parentPipe) marks(ctx context.Context) bool {
+	p.helper(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.canMark
+}
+
+func (p *parentPipe) setupMark(ctx context.Context, mark setupMark) ([]byte, bool) {
+	ctx, cancel := context.WithTimeout(ctx, factsTimeout)
+	defer cancel()
+	if !p.marks(ctx) {
+		return nil, false
+	}
+	reply := p.ask(ctx, processLine{Op: opMark, Mark: &mark})
+	return reply.facts, reply.ok
+}
+
 // ask sends one setup request and waits for its answer, which is empty without one.
 func (p *parentPipe) ask(ctx context.Context, request processLine) parentReply {
 	p.asking.Lock()
@@ -371,7 +453,7 @@ func (p *parentPipe) ask(ctx context.Context, request processLine) parentReply {
 	if !line.OK || json.Unmarshal(line.Facts, &from) != nil || engine.SetupHelper(from) != p.helper(ctx) {
 		line.Facts = nil
 	}
-	return parentReply{line.Facts, engine.DecodeSetupRemoval(line.Removal)}
+	return parentReply{line.Facts, engine.DecodeSetupRemoval(line.Removal), line.OK}
 }
 
 // request sends one line and waits for the line that answers it, or nil.

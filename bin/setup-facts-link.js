@@ -8,7 +8,8 @@ const DEADLINE = 7000;
 const MODULE = path.join(__dirname, 'doctor-facts.js');
 const PRACTICE = path.join(__dirname, 'practice-link.js');
 const REMOVER = path.join(__dirname, 'remove-unneeded.js');
-const OPS = ['setup.facts', 'setup.remove'];
+const OPS = ['setup.facts', 'setup.remove', 'setup.mark'];
+const CLI = path.join(__dirname, 'cli.js');
 const MAX_TOPICS = 16;
 
 // The topics of a removal: names and digests only, never a path.
@@ -31,6 +32,10 @@ const { parentPort, workerData } = require('worker_threads');
         { onDelete: () => parentPort.postMessage({ deleting: true }) });
       removal = { changed, failed, held };
     } catch (_) { return parentPort.postMessage({ code: 'failed' }); }
+  }
+  if (workerData.mark) {
+    try { require(workerData.cli).setNotNeeded(workerData.root, workerData.mark.id, workerData.mark.notNeeded); }
+    catch (_) { return parentPort.postMessage({ code: 'refused' }); }
   }
   try {
     if (workerData.source) fn = (0, eval)('(' + workerData.source + ')');
@@ -97,11 +102,16 @@ function setupFactsLink(child, { root, facts, definitions, onLine, onError, prac
     if (!OPS.includes(message.op)) return reply(id, 'unsupported');
     const removing = message.op === 'setup.remove';
     if (removing && !validTopics(message.topics)) return reply(id, 'failed');
+    const marking = message.op === 'setup.mark';
+    if (marking && !(message.mark && typeof message.mark.id === 'string' && typeof message.mark.notNeeded === 'boolean')) {
+      return reply(id, 'failed');
+    }
     if (workers.size) return reply(id, 'failed');
     let worker;
     try {
       worker = new Worker(WORKER, { eval: true, stdout: true, stderr: true,
-        workerData: { root, module: MODULE, source: facts && facts.toString(), remover: REMOVER, topics: removing ? message.topics : null } });
+        workerData: { root, module: MODULE, source: facts && facts.toString(), remover: REMOVER, topics: removing ? message.topics : null,
+          cli: CLI, mark: marking ? message.mark : null } });
       worker.stdout.resume();
       worker.stderr.resume();
     } catch (_) { return reply(id, 'failed'); }
