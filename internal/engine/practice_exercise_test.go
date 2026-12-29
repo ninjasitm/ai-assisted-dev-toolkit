@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,7 +113,7 @@ func TestLevel1DoneRight(t *testing.T) {
 	}
 }
 
-// The user's decision: exercises stay closed until this is caught.
+// An exercise done out of order must not get credit.
 func TestLevel1DoneWrong(t *testing.T) {
 	x := newExercise(t)
 	d := x.plan()
@@ -245,6 +246,21 @@ func TestExerciseOneAtATimeAndStop(t *testing.T) {
 	begin(t, x.frig)
 }
 
+func TestExerciseDefaultAvailability(t *testing.T) {
+	if runtime.GOOS == "linux" { // also WSL 2
+		if got := ExercisesStatus(); got != "ready" {
+			t.Fatalf("default status = %q; want ready", got)
+		}
+		return // the browser integration starts an exercise on Linux without overriding the default
+	}
+	if got := ExercisesStatus(); got != "linux_only" {
+		t.Fatalf("default status = %q; want linux_only", got)
+	}
+	if _, err := StartExercise("", "", ExerciseStart{Tier: 1, Prompt: "1a"}); !errors.Is(err, ErrExerciseClosed) {
+		t.Fatalf("start outside Linux: %v", err)
+	}
+}
+
 func TestExerciseClosedAndChoices(t *testing.T) {
 	r := openExercises(t)
 	for _, in := range []ExerciseStart{{Tier: 1, Prompt: "2a"}, {Tier: 1}, {Tier: 0, Prompt: "3a"}, {Tier: 9, Prompt: "random"}} {
@@ -252,7 +268,9 @@ func TestExerciseClosedAndChoices(t *testing.T) {
 			t.Error(in, err)
 		}
 	}
+	wasOpen := exercisesOpen
 	exercisesOpen = false
+	t.Cleanup(func() { exercisesOpen = wasOpen })
 	if _, err := StartExercise(r.main, "", ExerciseStart{Tier: 1, Prompt: "1a"}); !errors.Is(err, ErrExerciseClosed) || ExercisesStatus() != "" {
 		t.Error(err)
 	}

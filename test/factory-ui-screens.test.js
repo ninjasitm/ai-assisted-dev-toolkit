@@ -370,12 +370,12 @@ describe('Evals shows real states as what they are', () => {
 
   it('offers to start an exercise only when the report says so', () => {
     const none = exercises({});
-    assert.match(none, /3\. Start[\s\S]*You can’t start exercises yet\. We’re still building and testing this\./);
+    assert.match(none, /3\. Start[\s\S]*Exercises aren’t available in this setup\./);
     assert.match(none, /No exercises yet\. Steps appear here/);
     assert.doesNotMatch(none, /data-exercise|data-choice|Same prompt again|Preview, being tested/);
-    assert.match(exercises({ exercise: { status: 'ready', current: null } }), /never the chat or code\.[\s\S]*data-choice="a"[\s\S]*Start exercise/);
+    assert.match(exercises({ exercise: { status: 'ready', current: null } }), /never the chat or code\.[\s\S]*your own API key\. Paid models cost money\.[\s\S]*data-choice="a"[\s\S]*Start exercise/);
     const other = exercises({ exercise: { status: 'linux_only', current: null } });
-    assert.match(other, /Exercises work only on Linux for now\./);
+    assert.match(other, /Exercises run only on Linux or WSL 2\./);
     assert.doesNotMatch(other, /data-exercise/);
   });
 
@@ -385,7 +385,7 @@ describe('Evals shows real states as what they are', () => {
     const html = exercises({ exercise: { status: 'ready', current } });
     assert.match(html, /data-live[\s\S]*ex-now[\s\S]*Checked at the end[\s\S]*ex-chat[\s\S]*Level 1 · Fix[\s\S]*Fix it\.[\s\S]*id="chat-box"[\s\S]*ex-bar[\s\S]*Running for 12 min[\s\S]*Stop exercise/);
     assert.equal(html.match(/class="step-card"/g).length, 1);
-    assert.doesNotMatch(html, /Start exercise|data-choice|Not reached|How one will work|Choose a level|terminal|asked me something|class="proof"|Evidence|Show proof/);
+    assert.doesNotMatch(html, /Start exercise|data-choice|Not reached|How exercises work|Choose a level|terminal|asked me something|class="proof"|Evidence|Show proof/);
   });
 
   const talking = (messages, agent = 'waiting', talk, cards = []) => {
@@ -448,7 +448,7 @@ describe('Evals shows real states as what they are', () => {
     assert.match(bar({ status: 'ready', current: { id: 'r', state: 'finished' } }, { practice: [done] }), /Same prompt again[\s\S]*btn primary[\s\S]*Start exercise/);
     assert.equal(bar({ status: 'linux_only', current: null }), undefined);
     assert.equal(bar(null), undefined);
-    assert.doesNotMatch(exercises({ exercise: { status: 'ready', current: null } }), /How one will work|3\. Start/);
+    assert.doesNotMatch(exercises({ exercise: { status: 'ready', current: null } }), /How exercises work|3\. Start/);
   });
 
   it('keeps a step’s evidence in sight and its longer proof behind a button', async () => {
@@ -495,7 +495,7 @@ describe('Evals shows real states as what they are', () => {
   it('offers no start on a level that can’t be started yet, or where the safety check failed', () => {
     const closed = { ...picker, levels: [{ ...picker.levels[0], closed: true }] };
     const html = exercises({ picker: closed, exercise: { status: 'ready', current: null } });
-    assert.match(html, /You can’t start this level yet\. Choose another\./);
+    assert.match(html, /You can’t start this level\. Choose another\./);
     assert.doesNotMatch(html, /data-exercise|data-choice/);
     const no = exercises({ picker: { ...picker, unsupported: 'Exercises need bubblewrap.' }, exercise: { status: 'ready', current: null } });
     assert.match(no, /Practice unsupported[\s\S]*Exercises need bubblewrap\./);
@@ -535,7 +535,7 @@ describe('Evals shows real states as what they are', () => {
 
   it('says exercises aren’t available, with nothing to press, where the server has none', () => {
     const out = page(report(), 'exercises');
-    assert.match(out, /Exercises aren’t available yet\./);
+    assert.match(out, /Exercises aren’t available in this setup\./);
     assert.doesNotMatch(out.slice(out.indexOf('</header>')), /<button|min|tokens/);
   });
 });

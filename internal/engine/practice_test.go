@@ -32,8 +32,6 @@ func openExercises(t *testing.T) *frig {
 	}
 	r := newFactory(t)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(filepath.Dir(r.main), "config"))
-	exercisesOpen = true
-	t.Cleanup(func() { exercisesOpen = false })
 	return r
 }
 

@@ -703,7 +703,7 @@ Analytics counts steps reached, merges, stops, answers, review rounds, findings,
 | Tab | What it's for |
 | --- | --- |
 | Status | Setup checks. They read your files and change nothing. Under Not needed here, **Remove** deletes unedited toolkit files you don't need, after asking. |
-| Exercises | Practice tasks by level. Starting one isn't available yet. |
+| Exercises | Practice tasks by level on Linux or WSL 2. Use your own API key. The chosen paid model costs money. |
 | Results | Earlier setup checks and exercise runs. |
 
 A setup check shows whether your files look set up correctly. It doesn't test whether your agent follows the rules. Copying a fix prompt changes nothing; your agent proposes the change for you to review.

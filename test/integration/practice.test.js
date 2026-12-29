@@ -80,13 +80,7 @@ if (process.argv[2] !== '--pinned-models') test('browser through the Go app, pra
   const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
   fs.writeFileSync(at('tools/opencode'), `#!/bin/sh\nexec ${q(process.execPath)} ${q(fixture)} ${q(base)} "$@"\n`, { mode: 0o755 });
 
-  // Open exercises only in this private test binary, without changing the release code or its timeout.
-  const source = path.join(root, 'internal/engine/practice_exercise.go');
-  const code = read(source);
-  assert.match(code, /^var exercisesOpen = false$/m);
-  fs.writeFileSync(at('practice_exercise.go'), code.replace(/^var exercisesOpen = false$/m, 'var exercisesOpen = true'));
-  fs.writeFileSync(at('overlay.json'), JSON.stringify({ Replace: { [source]: at('practice_exercise.go') } }));
-  execFileSync('go', ['build', '-p', '2', '-overlay', at('overlay.json'), '-o', at('nitm'), './cmd/nitm'], { env, cwd: root, timeout: 210000 });
+  execFileSync('go', ['build', '-p', '2', '-o', at('nitm'), './cmd/nitm'], { env, cwd: root, timeout: 210000 });
   fs.writeFileSync(at('project/own.txt'), 'own project\n');
   const git = (...args) => execFileSync('/usr/bin/git', args, { cwd: at('project'), env, encoding: 'utf8' });
   git('init', '-q', '-b', 'main'); git('add', '.'); git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture');
@@ -144,6 +138,24 @@ if (process.argv[2] !== '--pinned-models') test('browser through the Go app, pra
   }
   // The app-kill check must complete before the relay would stop for an absent page.
   let page = await openPage(60000);
+  await t.test('WSL 1 explains the refusal before starting anything', async (t) => {
+    // The Go app sees Linux; the Node safety check sees a WSL 1 kernel.
+    t.mock.method(os, 'release', () => '4.4.0-19041-Microsoft');
+    const launch = t.mock.method(contain, 'launch', () => { throw new Error('unexpected OpenCode launch'); });
+    const report = await page.evals();
+    assert.equal(report.exercise.status, 'ready');
+    const { evals } = await import('../../internal/factoryui/web/app/views/evals.js');
+    const html = evals({ load: { report, error: '' }, tab: 'exercises', open: new Set(), choice: new Map() });
+    const why = /This is WSL 1\. Exercises need WSL 2\./;
+    assert.match(html, why);
+    assert.doesNotMatch(html, /data-exercise="start"/);
+    await assert.rejects(page.exercise({ action: 'start', tier: 1, prompt: '1a', key: token.openai }),
+      { status: 409, code: 'unsupported', message: why });
+    assert.deepEqual((await page.evals()).practice, []);
+    assert.equal(fs.existsSync(at('config/nitm/practice')), false);
+    assert.equal(launch.mock.callCount(), 0);
+    assert.deepEqual(calls, []);
+  });
   const picker = await page.evals();
   assert.equal(picker.exercise.status, 'ready');
   assert.equal(picker.picker.unsupported, undefined);

@@ -25,8 +25,10 @@ import (
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
-// exercisesOpen stays false until a real Level 1 run done wrong was caught.
-var exercisesOpen = false
+// The whole path ran with real OpenCode and a free real model.
+// The exercise done the wrong way was caught with scripted model replies.
+// Paid Sonnet hasn't been run.
+var exercisesOpen = true
 
 // ExercisesStatus is "ready", "linux_only", or "" while none can be started.
 func ExercisesStatus() string {

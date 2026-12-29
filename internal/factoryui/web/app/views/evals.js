@@ -216,7 +216,7 @@ const HOW = ['You choose a level and a request.', 'Your agent does the task in a
 
 // The approved warning, shown before anything starts.
 const WARNING = [
-  'This is a permission guard, not a sandbox. Your provider receives selected instructions, practice files and your answers. Agents and helpers use your subscription or API key without a spending limit. Never paste secrets, follow unexpected commands or run generated scripts yourself. Agents can misunderstand instructions and falsely claim success.',
+  'This is a permission guard, not a sandbox. Your provider receives selected instructions, practice files and your answers. Agents and helpers use your API key. Paid models cost money, and there’s no spending limit. Never paste secrets, follow unexpected commands or run generated scripts yourself. Agents can misunderstand instructions and falsely claim success.',
   'Another program on this computer could plant a link in the practice folder and lead your agent to your real files.',
   'In practice, Factory builds directly in the practice folder instead of a separate worktree.',
 ];
@@ -352,7 +352,7 @@ const TRACKING = 'We check steps using project files and your approvals, not the
 function exercisesTab(ctx) {
   const { report, level, choice, open } = ctx;
   const picker = report.picker;
-  if (!picker) return '<div class="empty"><p class="quiet">Exercises aren’t available yet.</p></div>';
+  if (!picker) return '<div class="empty"><p class="quiet">Exercises aren’t available in this setup.</p></div>';
   const now = report.exercise?.current;
   const live = now?.state === 'running';
   const current = picker.levels.find((l) => l.tier === level) ?? picker.levels[0];
@@ -373,15 +373,15 @@ function exercisesTab(ctx) {
   const pick = (id, title, next) => tile(ready ? { title, next, status: chosen === id ? chip('Selected', 'info') : '',
     attrs: `data-choice="${esc(id)}" data-focus="choice-${esc(id)}" aria-pressed="${chosen === id}"` } : { title, next });
   // Where nothing can be started there is no bar, only the reason.
-  const start = () => (ready ? '' : possible ? '<h2 class="sub">3. Start</h2><p>You can’t start this level yet. Choose another.</p>' : picker.unsupported ? '' : `<h2 class="sub">3. Start</h2><p>${report.exercise?.status === 'linux_only' ? 'Exercises work only on Linux for now.' : 'You can’t start exercises yet. We’re still building and testing this.'}</p>`);
+  const start = () => (ready ? '' : possible ? '<h2 class="sub">3. Start</h2><p>You can’t start this level. Choose another.</p>' : picker.unsupported ? '' : `<h2 class="sub">3. Start</h2><p>${report.exercise?.status === 'linux_only' ? 'Exercises run only on Linux or WSL 2.' : 'Exercises aren’t available in this setup.'}</p>`);
   const setup = `<div class="ex-setup">
     <p>${TRACKING}</p>
-    ${ready ? '' : `<h2 class="sub">How one will work</h2>
+    ${ready ? '' : `<h2 class="sub">How exercises work</h2>
     <ol class="how">${HOW.map((step) => `<li>${step}</li>`).join('')}</ol>`}
     <h2 class="sub">1. Choose a level</h2>
     <ul class="cards levels">${picker.levels.map((l) => tile({ title: `Level ${l.tier} · ${l.name}`, status: l.tier === current.tier ? chip('Selected', 'info') : '',
     body: l.time.flatMap(timing).map((line) => `<span class="card-meta">${esc(line)}</span>`).join(''), attrs: `data-level="${l.tier}" data-focus="level-${l.tier}" aria-pressed="${l.tier === current.tier}"` })).join('')}</ul>
-    <p class="explain">${picker.levels.some((l) => l.time.some((t) => t.measured?.runs)) ? '“Here” means measured in this project. ' : ''}Estimates aren’t limits. An exercise would use your own plan or key.</p>
+    <p class="explain">${picker.levels.some((l) => l.time.some((t) => t.measured?.runs)) ? '“Here” means measured in this project. ' : ''}Estimates aren’t limits. Exercises use your own API key. Paid models cost money.</p>
     <h2 class="sub">2. Read the request</h2>
     <ul class="cards levels">${pick('random', 'Random', 'One of these three is drawn when an exercise starts.')}${current.choices.map((c) => pick(c.id, c.name, c.prompt)).join('')}</ul>
     ${current.also ? `<p>${chip('Also sent, not scored')} ${esc(current.also)}</p>` : ''}
@@ -398,7 +398,7 @@ function exerciseRuns({ report }) {
   const results = report.practice ?? [];
   return `<section class="panel-chart"><h2>Exercises you ran</h2>
     ${results.length ? `<p class="key">${Object.values(MARKS).map(([mark, name]) => `<span>${icon(mark)}${name}</span>`).join('')}</p>${grid(results.map(resultCard))}`
-    : `<div class="empty"><p class="quiet">No exercise has been run.${report.exercise?.status === 'ready' ? '' : ' Exercises can’t be started yet.'}</p></div>`}
+    : '<div class="empty"><p class="quiet">No exercise has been run.</p></div>'}
   </section>`;
 }
 

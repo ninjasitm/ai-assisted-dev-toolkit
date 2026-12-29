@@ -920,7 +920,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await see('#main', /Fix 1 thing first[\s\S]*doesn.t test whether agents follow the rules/);
     assert.doesNotMatch(await text('#main'), /Ready to use/);
     await click('[data-tab="exercises"]');
-    await see('#main', /Estimate 5–10 min, 10–30k tokens[\s\S]*3\. Start[\s\S]*You can.t start exercises yet/);
+    await see('#main', /Estimate 5–10 min, 10–30k tokens[\s\S]*3\. Start[\s\S]*Exercises aren.t available in this setup/);
     assert.match(await text('#main'), /Fix the open count\.[\s\S]*No exercises yet/);
     // Nothing to start, choose or repeat until the server says so.
     assert.ok(!(await has('[data-exercise]')) && !(await has('[data-choice]')));
@@ -932,7 +932,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.equal(await run(`document.querySelector('[data-choice="a"]').getAttribute('aria-pressed')`), 'true');
     await run(`document.querySelector('[data-focus="start"]').focus()`);
     await click('[data-focus="start"]');
-    await see('#cleanup', /not a sandbox[\s\S]*I understand, continue/);
+    await see('#cleanup', /not a sandbox[\s\S]*Paid models cost money[\s\S]*I understand, continue/);
     await click('#cleanup [data-focus="cancel"]');
     await until(() => run(`!document.querySelector('#cleanup').open && document.activeElement.dataset.focus === 'start'`), 'focus on Start');
     delete checks.exercise;

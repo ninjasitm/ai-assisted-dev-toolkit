@@ -456,15 +456,6 @@ func TestExerciseSelfTest(t *testing.T) {
 	p.want(p.post(`{"action":"start","tier":1,"prompt":"1a"}`), 409, "closed")
 }
 
-// The product keeps Start off until the user opens it.
-func TestExercisesAreClosed(t *testing.T) {
-	r := newRig(t, false)
-	r.want(r.do("POST", "/api/evals/exercise", `{"action":"start","tier":1,"prompt":"1a"}`, nil), 409, "closed")
-	if engine.ExercisesStatus() != "" {
-		t.Fatal("open")
-	}
-}
-
 func TestExerciseStopDoesNotWait(t *testing.T) {
 	p := newPractice(t)
 	p.start()
