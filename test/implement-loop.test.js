@@ -165,6 +165,8 @@ for (const layout of LAYOUTS) {
     assert.match(rule[0], /Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions/);
     assert.match(rule[0], /Affected code elsewhere: test and review it too/);
     assert.match(rule[0], /only the review must be independent/);
+    assert.match(rule[0], /Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards/);
+    assert.match(rule[0], /Stricter project rules win/);
     assert.match(rule[0], /A Factory job keeps its own route/);
   });
 

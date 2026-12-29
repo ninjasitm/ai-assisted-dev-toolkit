@@ -64,7 +64,7 @@ Before an ambiguous or high-impact decision, read and follow [agent-conduct](.cl
 ### Clarification & Alignment Guidelines
 
 - **Identify Ambiguity**: Ask a targeted question if a task lacks clear acceptance criteria, inputs, or expected outputs. It blocks only that task and its dependents; other clear work continues.
-- **Never assume scope**: "add search" could mean basic text, full-text or faceted search. Ask.
+- **Never assume scope**: "add search" could mean text, full-text or faceted search. Ask.
 - **Surface conflicts and assumptions**: flag conflicts with the code or docs before writing code; state assumptions and have high-impact ones confirmed.
 - **Propose better paths**: a simpler or idiomatic option; name any debt, anti-pattern or architecture break.
 - **Ask first** before adding or upgrading dependencies, or changing anything outside the task's scope.
@@ -72,7 +72,7 @@ Before an ambiguous or high-impact decision, read and follow [agent-conduct](.cl
 
 ### How to Ask Questions
 
-Use numbered options with a trade-off each and your recommendation, or a fill-in-the-blank block for missing data (endpoints, variables). Never an open-ended wall of text.
+Use numbered options with a trade-off each and your recommendation, or a fill-in-the-blank block for missing data (endpoints, variables). Never a wall of text.
 
 ### Guardrails
 
@@ -81,13 +81,13 @@ Use numbered options with a trade-off each and your recommendation, or a fill-in
 - **Never skip tests** for assumed-correct behavior; confirm expectations first
 - **Prefer reversible changes** when acting without full clarity
 - **Consent**: Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. Before any deploy, or a merge that may start one: read and follow [DEPLOY.md](DEPLOY.md). If it's missing or incomplete, offer to set it up; the user may choose to deploy without it.
-- **Clean up temporary artifacts you create** (test folders, builds, copies, screenshots, processes, containers) as soon as they're no longer needed, and at the latest before reporting done. Scripts and tests clean up after themselves, even on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why
+- **Clean up temporary artifacts you create** (test folders, builds, copies, screenshots, processes, containers) once no longer needed, at the latest before reporting done. Scripts and tests clean up after themselves, even on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why
 
 ## ⚠️ CRITICAL: Orchestration Checkpoint (READ FIRST)
 
 If the work combines two or more of research, planning, implementation, testing and review, coordinate it through subagents (use a coordinator such as Feature Builder or TDD if your tool has one). A read-only question stays direct; a single-file edit may be built directly under the small-fix rule below. **Before dispatching anything, read and follow [subagent-workflow](.claude/rules-snippets/subagent-workflow.md)**: routing, dependency batches, waiting, blockers, plan changes and model fallback. During a Factory job, Factory's own briefs replace it. `/nitm:plan` reads only the parts its prompt names.
 
-- **Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Anything larger: [implement](.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
+- **Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards. Stricter project rules win. Anything larger: [implement](.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
 - **Delegate by default** substantial, separable work. The coordinator owns the outcome and verifies every result; give each subagent a narrow scope and the task text itself.
 - **Batch by dependency**: at each phase and after each batch, dispatch all ready independent work together with exclusive writable scopes; shared-write or dependent tasks run one at a time. Reconcile each result before dispatching dependents. See [Split Before Dispatch](.claude/rules-snippets/subagent-workflow.md#split-before-dispatch).
 - **Review before done**: before claiming done use `verification-before-completion`; obtain independent review and re-review repairs.
@@ -110,7 +110,7 @@ Documentation is **mandatory before committing** any feature or fix, in the same
 - Update `docs/api/`, `docs/integration/`, `docs/guides/`, `README.md` and `CHANGELOG.md` where they apply. Principles: `docs/constitution.md`.
 - Exceptions to spec/plan, defined there: the supplied-task exception (`implement`, `implement-feature`, `implement-fixes`), requirement-only `/nitm:plan`, and Factory plan-only jobs.
 
-**Process:** feature branch → spec/plan docs (subject to the requirement-only planning and supplied-task exceptions above) → tests → implementation → docs → lint → build → PR, following {{FRAMEWORK}} and {{LANGUAGE}} best practices.
+**Process:** feature branch → spec/plan docs (subject to the requirement-only planning and supplied-task exceptions above) → tests → implementation → docs → lint → build → PR.
 
 ## Toolkit v7 Engine
 
@@ -125,5 +125,5 @@ Documentation is **mandatory before committing** any feature or fix, in the same
 
 ## Related Documentation
 
-- [README.md](README.md) and [docs/](docs/) - project overview and detail
+- [README.md](README.md) and [docs/](docs/) - overview and detail
 - [.claude/prompt-snippets/](.claude/prompt-snippets/) and [.claude/agents-snippets/](.claude/agents-snippets/) - sources for every tool's commands and agents. Typed names: `/nitm:<name>` (Claude Code, OpenCode, Copilot), `/nitm-<name>` (Cursor), `$nitm-<name>` (Codex)
