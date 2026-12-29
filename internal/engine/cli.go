@@ -304,7 +304,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader) (any, contrac
 		if command == "factory oracle" {
 			source = oracleSource
 		}
-		return factoryTransition(root, store, data, source)
+		return factoryTransition(ctx, root, store, data, source)
 	}
 	if args[0] == "analytics" && store == "" {
 		// One place per repository, whichever worktree asks.
@@ -330,7 +330,7 @@ func dispatch(ctx context.Context, args []string, stdin io.Reader) (any, contrac
 		store = filepath.Join(dir, "nitm", "state", fmt.Sprintf("%x", sha256.Sum256([]byte(root))))
 	}
 	if args[0] == "roadmap" {
-		return roadmaps.Run(root, store, args[1], write)
+		return roadmaps.RunContext(ctx, root, store, args[1], write)
 	}
 	if command == "evidence ref" {
 		if revision == "" || !contract.ValidRepoPath(ref) {

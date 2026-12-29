@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -62,7 +63,7 @@ func (r *frig) lateWrites(j state.Job, d *decision) map[string]func() error {
 			_, err := f.commit(j, func(n *state.Job) error { n.Factory["size"] = json.RawMessage(`"late"`); return nil })
 			return err
 		},
-		"mirror": func() error { _, err := f.writeMirror(j); return err },
+		"mirror": func() error { _, err := f.writeMirror(j, filereplace.DefaultWait); return err },
 	}
 }
 
@@ -286,6 +287,32 @@ func TestDeleteRacesDelivery(t *testing.T) {
 		}
 	}
 	t.Log("deleted", deleted)
+}
+
+func TestMirrorRoundsShareDeadline(t *testing.T) {
+	r := newFactory(t)
+	r.create("spec")
+	j := r.job()
+	f, err := openReader(r.main, r.storeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.req.Job = j.ID
+	var deadlines []time.Time
+	latest, err := f.reconcileMirror(j, consentMirrorWait, func(j state.Job, _ string, deadline time.Time) error {
+		deadlines = append(deadlines, deadline)
+		if len(deadlines) == 1 {
+			_, err := f.store.UpdateJob(j.ID, j.Revision, func(n *state.Job) error {
+				n.Factory["feature"] = quoted("A newer revision")
+				return nil
+			})
+			return err
+		}
+		return nil
+	})
+	if err != nil || latest.Revision == j.Revision || len(deadlines) != 2 || deadlines[0] != deadlines[1] {
+		t.Fatalf("wanted two rounds with one deadline; got %v, revision %s, error %v", deadlines, latest.Revision, err)
+	}
 }
 
 // A process that dies with the lock gives it back.

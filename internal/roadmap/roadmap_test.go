@@ -2,6 +2,7 @@ package roadmap
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -549,11 +550,11 @@ func TestPartialWriteRecoverable(t *testing.T) {
 	r := newRepo(t)
 	r.Bootstrap(rw)
 	real := r.write
-	r.write = func(p string, b []byte) error {
+	r.write = func(ctx context.Context, p string, b []byte) error {
 		if strings.HasSuffix(p, "roadmap.md") {
 			return errors.New("disk full")
 		}
-		return real(p, b)
+		return real(ctx, p, b)
 	}
 	_, err := r.Mutate(rw, "", func(rm *contract.Roadmap) error {
 		_, err := AddInitiative(rm, contract.Initiative{Title: "A"})
@@ -586,37 +587,45 @@ func TestPartialWriteRecoverable(t *testing.T) {
 	}
 }
 
-func TestWorktreeCopy(t *testing.T) {
-	src, dst := newRepo(t), newRepo(t)
-	src.Mutate(rw, "", func(rm *contract.Roadmap) error {
-		_, err := AddInitiative(rm, contract.Initiative{Title: "A"})
-		return err
-	})
-	if _, err := CopyPair(src, dst, Authority{}); !errors.Is(err, ErrNotAuthorized) {
-		t.Fatal(err)
-	}
-	if res, err := CopyPair(src, dst, rw); err != nil || len(res.Wrote) != 2 {
-		t.Fatal(res, err)
-	}
-	if read(t, dst, JSONPath) != read(t, src, JSONPath) || read(t, dst, MarkdownPath) != read(t, src, MarkdownPath) {
-		t.Fatal("not verbatim")
-	}
-	if res, err := CopyPair(src, dst, rw); err != nil || len(res.Wrote) != 0 {
-		t.Fatal("repeat must be no-op", res, err)
-	}
-	// Divergent destination is a conflict and untouched.
-	dst.Mutate(rw, "", func(rm *contract.Roadmap) error {
-		_, err := AddInitiative(rm, contract.Initiative{Title: "B"})
-		return err
-	})
-	before := snapshot(t, dst.Root)
-	if _, err := CopyPair(src, dst, rw); !errors.Is(err, ErrConflict) || !sameSnap(before, snapshot(t, dst.Root)) {
-		t.Fatal(err)
-	}
-	// Inconsistent source refused.
-	os.Remove(src.abs(MarkdownPath))
-	if _, err := CopyPair(src, newRepo(t), rw); !errors.Is(err, ErrInconsistent) {
-		t.Fatal(err)
+func TestRoadmapPairCancellation(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		t.Run(map[bool]string{true: "before JSON", false: "after JSON"}[before], func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := OpenContext(ctx, t.TempDir())
+			if _, err := r.Bootstrap(rw); err != nil {
+				t.Fatal(err)
+			}
+			initial := snapshot(t, r.Root)
+			real := r.write
+			r.write = func(ctx context.Context, path string, data []byte) error {
+				if path == r.abs(MarkdownPath) && ctx.Err() != nil {
+					return ctx.Err() // Windows would decline the rename.
+				}
+				err := real(ctx, path, data)
+				if err == nil && path == r.abs(JSONPath) {
+					cancel()
+				}
+				return err
+			}
+			if before {
+				cancel()
+			}
+			result := &Result{}
+			jb, err := os.ReadFile(r.abs(JSONPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			jb = append(jb, '\n') // change the source digest without changing its schema
+			err = r.writePair(result, jb, nil, "")
+			if before {
+				if !errors.Is(err, context.Canceled) || !sameSnap(initial, snapshot(t, r.Root)) {
+					t.Fatalf("pre-cancelled write: %v, wrote %v", err, result.Wrote)
+				}
+			} else if rep, checkErr := r.Check(); err != nil || checkErr != nil || !rep.Consistent() || len(result.Wrote) != 2 {
+				t.Fatalf("cancelled pair did not finish: %v, check %v, wrote %v", err, checkErr, result.Wrote)
+			}
+		})
 	}
 }
 

@@ -68,7 +68,7 @@ func (r *frig) answerJob(job, replyID string, d *decision) {
 	r.t.Helper()
 	data := request(map[string]any{"op": "answer", "job": job, "incarnation": r.otherJob(job).Incarnation, "replyID": replyID,
 		"decisionID": d.DecisionID, "viewedDigest": d.ContentDigest, "answer": map[string]any{"selected": []string{"a"}}})
-	if out, code, err := AnswerFromBrowser(r.main, r.storeDir, []byte(data)); err != nil || code != contract.ExitOK {
+	if out, code, err := AnswerFromBrowser(r.t.Context(), r.main, r.storeDir, []byte(data)); err != nil || code != contract.ExitOK {
 		r.t.Fatal(code, err, out)
 	}
 }

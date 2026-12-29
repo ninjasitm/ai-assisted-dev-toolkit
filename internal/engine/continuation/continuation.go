@@ -30,6 +30,7 @@ import (
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine/roadmaps"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine/syncer"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/execution"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/roadmap"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/tracker"
@@ -953,7 +954,7 @@ func (r *run) reconcileInFlight(job state.Job, executing bool) (state.Job, bool)
 // roadmap refresh provider for its own intents, otherwise the host's.
 func (r *run) provider(in contract.ActionIntent) execution.Provider {
 	if isRefresh(in) {
-		return refreshProvider{repo: roadmap.Open(r.root)}
+		return refreshProvider{repo: roadmap.OpenContext(r.ctx, r.root)}
 	}
 	return r.host.Provider(in.Kind)
 }
@@ -1076,7 +1077,7 @@ func (r *run) handoff(job state.Job) {
 		err = contract.Encode(&buf, view)
 	}
 	if err == nil {
-		err = writeFile(filepath.Join(r.stateDir, "handoffs"), job.ID+".json", buf.Bytes())
+		err = writeFile(r.ctx, filepath.Join(r.stateDir, "handoffs"), job.ID+".json", buf.Bytes())
 	}
 	if err != nil {
 		r.block(contract.BlockerValidation, "handoff_failed", "handoff could not be produced")
@@ -1087,7 +1088,7 @@ func (r *run) handoff(job state.Job) {
 }
 
 // writeFile atomically replaces dir/name with data unless it already holds it.
-func writeFile(dir, name string, data []byte) error {
+func writeFile(ctx context.Context, dir, name string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -1117,7 +1118,7 @@ func writeFile(dir, name string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), target)
+	return filereplace.Replace(ctx, f.Name(), target, filereplace.DefaultWait)
 }
 
 var severity = map[contract.BlockerKind]int{

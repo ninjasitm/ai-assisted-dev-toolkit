@@ -178,7 +178,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/pair" && !s.launcher:
 		s.post(w, r, maxPairBytes, s.pair)
 	case path == "/api/answer":
-		s.post(w, r, maxAnswerBytes, s.answer)
+		s.post(w, r, maxAnswerBytes, func(w http.ResponseWriter, data []byte) { s.answer(r.Context(), w, data) })
 	case path == "/api/cleanup/preview":
 		s.post(w, r, maxCleanupBytes, func(w http.ResponseWriter, data []byte) { s.cleanupPreview(r.Context(), w, data) })
 	case path == "/api/cleanup":

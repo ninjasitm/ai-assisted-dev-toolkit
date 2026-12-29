@@ -136,7 +136,7 @@ func isRefresh(in contract.ActionIntent) bool {
 // one, or for conflicting, invalid or absent JSON, nothing is written and
 // the required reconciliation is reported.
 func (r *run) refreshRoadmap(job state.Job) {
-	repo := roadmap.Open(r.root)
+	repo := roadmap.OpenContext(r.ctx, r.root)
 	rep, err := repo.Inspect()
 	if err != nil || rep.Roadmap == nil || (rep.Status != roadmap.StatusStale && rep.Status != roadmap.StatusMissing) {
 		return

@@ -423,7 +423,7 @@ func readAnswer(body map[string]any) (req answerRequest, ok bool) {
 }
 
 // answer records one reply as the local browser's and returns its receipt.
-func (s *server) answer(w http.ResponseWriter, data []byte) {
+func (s *server) answer(ctx context.Context, w http.ResponseWriter, data []byte) {
 	req, ok := parseAnswer(data)
 	if !ok {
 		fail(w, errInvalid)
@@ -434,7 +434,7 @@ func (s *server) answer(w http.ResponseWriter, data []byte) {
 		fail(w, errInternal)
 		return
 	}
-	result, _, err := engine.AnswerFromBrowser(s.root, "", data)
+	result, _, err := engine.AnswerFromBrowser(ctx, s.root, "", data)
 	if err != nil {
 		fail(w, errInternal)
 		return
