@@ -1,6 +1,7 @@
 # The engine (`nitm`)
 
 `nitm` alone writes the job record, checks gates and stores the user's answers. `factory/jobs/<id>/job.json` is its mirror: read it, never write it.
+`toolkit: 7` identifies the record format. Optional `toolkitVersion` names the exact toolkit release that started the job; it stays unchanged on upgrade.
 
 ## Find it, once per session
 

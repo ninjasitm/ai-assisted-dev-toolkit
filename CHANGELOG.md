@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- New Factory jobs record the exact starting toolkit version when the engine knows it; the record format stays at 7.
 - Evals exercises can now start on Linux or WSL 2. Use your own API key; paid models cost money.
 - `remove-unneeded` and a **Remove** action under Not needed here on the Evals page delete toolkit files a project doesn't use, after showing them. Only files identical to the release's templates go; edited, linked or added files keep their whole skill or rule, and nothing is staged or committed. Another host's guide matching the project's Git origin now counts as needed.
 - The Factory app and panel draw ```` ```mermaid ```` blocks in documents as diagrams and charts (vendored `@mermaid-js/tiny` 12.4.1, MIT, no network). Each is drawn in a sandboxed frame and shown as a passive image; a diagram that can't be drawn shows its code. No mind maps or architecture diagrams.

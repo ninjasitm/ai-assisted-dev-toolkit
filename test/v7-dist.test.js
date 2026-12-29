@@ -52,8 +52,16 @@ test('builds reproducible six-platform bundles and requires an external digest',
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, 'source');
   fs.mkdirSync(path.join(source, 'cmd', 'nitm'), { recursive: true });
-  fs.writeFileSync(path.join(source, 'go.mod'), 'module example.test/fixture\n\ngo 1.20\n');
-  fs.writeFileSync(path.join(source, 'cmd', 'nitm', 'main.go'), 'package main\nfunc main() {}\n');
+  fs.mkdirSync(path.join(source, 'internal', 'engine'), { recursive: true });
+  fs.writeFileSync(path.join(source, 'go.mod'), 'module github.com/ninjasitm/ai-assisted-dev-toolkit\n\ngo 1.20\n');
+  fs.writeFileSync(path.join(source, 'internal', 'engine', 'version.go'), 'package engine\nvar toolkitVersion string\nfunc Version() string { return toolkitVersion }\n');
+  fs.writeFileSync(path.join(source, 'cmd', 'nitm', 'main.go'), `package main
+import "fmt"
+import "github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine"
+func main() { fmt.Print(engine.Version()) }
+`);
+  const version = '7.0.0-rc.1+fixture';
+  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ version }));
   const goVersion = execFileSync('go', ['env', 'GOVERSION'], { encoding: 'utf8', env: { ...process.env, GOTOOLCHAIN: 'local' } }).trim();
   const first = path.join(root, 'first');
   const second = path.join(root, 'nitm-engine');
@@ -73,7 +81,7 @@ test('builds reproducible six-platform bundles and requires an external digest',
   assert.throws(() => build({ ...options, output: first }), /EEXIST/);
   const native = `${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch === 'x64' ? 'amd64' : process.arch}`;
   if (targets.includes(native)) {
-    execFileSync(path.join(first, filename(native)), [], { env: { PATH: '' } });
+    assert.equal(execFileSync(path.join(first, filename(native)), [], { encoding: 'utf8', env: { PATH: '' } }), version);
   }
   // The native executable can still be locked immediately after it exits.
   fs.appendFileSync(path.join(first, filename(targets.find(target => target !== native))), 'tampered');
