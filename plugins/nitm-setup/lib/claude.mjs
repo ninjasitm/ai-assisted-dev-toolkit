@@ -7,7 +7,7 @@
 // alone never refuses.
 
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { createRequire } from "node:module"
 import path from "node:path"
 
@@ -15,6 +15,10 @@ const require = createRequire(import.meta.url)
 const { hooksState } = require("./runtime-v7/hooks-config.cjs")
 
 const DEADLINE_MS = 7000 // Claude Code lets the call through after the hook's 10 s
+const POLL_MS = 5000
+const START_MS = 8000 // the session start hook speaks first
+const WATCH_MS = 43_140_000 // just under the 12 hours in hooks/claude.json
+const MAX_FAILURES = 5
 const MAX_LINE = 200
 const PACKAGE = "nitm-ai-assisted-dev-toolkit"
 const FILES = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
@@ -47,7 +51,12 @@ export async function main(mode, options = {}) {
   const directory = process.env.CLAUDE_PROJECT_DIR || input?.cwd
   if (!input || !hooksState(directory).enabled) return process.exit(0)
   const chat = { input, directory, options, job: false, unsure: false }
-  if (mode === "watch") return
+  if (mode === "watch") {
+    let said
+    try { said = await watch(Object.assign(chat, await prepare(chat))) } catch {}
+    if (said) writeSync(2, `nitm: ${said}\n`)
+    process.exit(said ? 2 : 0) // 2 wakes Claude with what is on stderr
+  }
   const answer = (out) => {
     const { deny, lines = [] } = out ?? {}
     const text = lines.length ? clip(`nitm: ${lines.join(" ")}`, out.limit) : undefined
@@ -62,7 +71,7 @@ export async function main(mode, options = {}) {
   setTimeout(giveUp, options.deadlineMs ?? DEADLINE_MS)
   try {
     Object.assign(chat, await prepare(chat))
-    const handler = { PreToolUse: before, PostToolUse: after, PostToolUseFailure: after, PermissionDenied: denied, SessionStart: started }[input.hook_event_name]
+    const handler = { PreToolUse: before, PostToolUse: after, PostToolUseFailure: after, PermissionDenied: denied, SessionStart: started, SessionEnd: (at) => drop(at, "watch") }[input.hook_event_name]
     answer(await handler?.(chat))
   } catch (error) {
     if (error instanceof Refusal) answer({ deny: error.message })
@@ -331,9 +340,10 @@ async function finished(chat, call, done) {
 
 // ---- SessionStart --------------------------------------------------------------------
 
-export const takeAnswer = ({ job, decisionID }) => `The user answered job ${job} in the Factory app. Run \`nitm factory wait ${job} --decision ${decisionID}\` to take the answer, then continue the job.`
-export const isReady = (chat, reply) => reply?.outcome === "ok" && reply.status === "ready" && chat.lib.isId(reply.job) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(reply.decisionID ?? "")
-export const look = (chat) => chat.ask(["factory", "delivery"], chat.repo.root, { op: "look", session: chat.main })
+const takeAnswer = ({ job, decisionID }) => `The user answered job ${job} in the Factory app. Run \`nitm factory wait ${job} --decision ${decisionID}\` to take the answer, then continue the job.`
+const isReady = (chat, reply) => reply?.outcome === "ok" && reply.status === "ready" && chat.lib.isId(reply.job) && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(reply.decisionID ?? "")
+const answered = ({ decisionID }) => `answer-${createHash("sha256").update(decisionID).digest("hex").slice(0, 32)}`
+const look = (chat) => chat.ask(["factory", "delivery"], chat.repo.root, { op: "look", session: chat.main })
 
 // Folders of chats nobody opened for a month.
 function prune(chat) {
@@ -366,7 +376,10 @@ async function started(chat) {
   if (job) {
     lines.push(`job ${job.job} is bound. Resume it with \`nitm factory transition\` before changing files.`)
     const reply = await look(chat)
-    if (isReady(chat, reply)) lines.push(takeAnswer(reply))
+    if (isReady(chat, reply)) {
+      lines.push(takeAnswer(reply))
+      once(chat, answered(reply))
+    }
   } else if (input.source !== "resume" && exists(path.join(repo.root, "CHANGELOG.md"))) lines.push("recent changes are under [Unreleased] in CHANGELOG.md.")
   if (chat.unsure && once(chat, "unsure")) lines.push(UNSURE)
   return { lines, limit: 1000 }
@@ -377,4 +390,34 @@ const older = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split(/[-+]/)[0].split(".").map(Number))
   const i = x.findIndex((n, k) => n !== y[k])
   return i >= 0 && x[i] < y[i]
+}
+
+// ---- Stop and SessionStart, in the background ------------------------------------------
+
+// Waits for the answer to an open question. It only tells Claude to run `nitm factory
+// wait`, which takes the answer: were it taken here, a wake that never arrives
+// would lose it. Each answer is told once, and again at the next session start.
+async function watch(chat) {
+  const { input, repo, options, main, directory } = chat
+  const parent = process.ppid, until = Date.now() + (options.watchMs ?? WATCH_MS)
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  if (!repo || !evidence(chat, main, repo)) return
+  // The newest waiter of a chat is the only one.
+  const token = randomBytes(8).toString("hex")
+  keep(chat, "watch", token)
+  if (input.hook_event_name === "SessionStart") await sleep(options.startMs ?? START_MS)
+  for (let failures = 0; Date.now() < until && readKept(chat, "watch") === token && alive(parent) && hooksState(directory).enabled; await sleep(options.pollMs ?? POLL_MS)) {
+    const reply = await look(chat)
+    if (isReady(chat, reply)) return once(chat, answered(reply)) ? takeAnswer(reply) : undefined
+    if (reply?.outcome === "ok" && reply.status !== "pending") return
+    failures = reply?.outcome === "ok" ? 0 : failures + 1
+    if (failures >= MAX_FAILURES) return
+  }
+}
+
+// Claude Code started this process itself. Windows keeps the ID of a dead parent.
+function alive(parent) {
+  if (process.ppid !== parent) return false
+  try { process.kill(parent, 0) } catch (error) { return error?.code === "EPERM" }
+  return true
 }

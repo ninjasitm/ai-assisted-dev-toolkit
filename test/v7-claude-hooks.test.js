@@ -11,6 +11,7 @@ const path = require('node:path');
 const { spawnSync, spawn } = require('node:child_process');
 const { setup, PLUGIN, VERSION } = require('./helpers/claude-hook.js');
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const posix = { skip: process.platform === 'win32' && 'the stand-in engine is a POSIX shell script' };
 const TRANSITION = { command: 'nitm factory transition' };
 const ok = (extra = {}) => ({ stdout: JSON.stringify({ schemaVersion: 1, outcome: 'ok', job: { id: '001-demo', incarnation: 'i1', revision: 'r' }, stage: 'build', nextAction: { name: 'build' }, ...extra }), stderr: '', interrupted: false, isImage: false });
@@ -33,6 +34,10 @@ test('Claude Code loads the hooks from its own file, without a shell', () => {
     assert.ok(Number.isInteger(hook.timeout), hook.event);
     assert.equal(hook.if, undefined, 'a filter would miss a project\'s own deploy command');
   }
+  const waiting = all.filter(({ args }) => args[1] === 'watch');
+  assert.deepEqual(waiting.map(({ event }) => event).sort(), ['SessionStart', 'Stop']);
+  for (const hook of all) assert.equal(hook.asyncRewake, hook.args[1] === 'watch' || undefined);
+  assert.ok(waiting.every(({ timeout }) => timeout > 600), 'Claude Code stops a waiter at 600 s by default');
   const pre = all.find(({ event }) => event === 'PreToolUse').matcher.split('|');
   for (const tool of ['Bash', 'PowerShell', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'Agent']) assert.ok(pre.includes(tool), tool);
   assert.ok(!('PreSkillShellCommand' in hooks), 'older versions have not been tested with it');
@@ -362,6 +367,69 @@ test('a lookup that fails without a job is mentioned once', posix, (t) => {
   assert.deepEqual(said.map((r) => r.denied), [undefined, undefined]);
   assert.match(said[0].said, /could not be looked up/);
   assert.equal(said[1].said, undefined);
+});
+
+// ---- waiting for an answer -------------------------------------------------
+
+test('an answer from the app wakes the chat once, without taking it', posix, async (t) => {
+  const f = setup(t);
+  f.bind();
+  f.reply('look', { outcome: 'ok', status: 'pending' });
+  const waiting = f.watch();
+  while (f.calls().length < 3) await sleep(20);
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
+  const { status, stderr } = await waiting.done;
+  assert.equal(status, 2);
+  assert.match(stderr, /^nitm: The user answered job 001-demo.*nitm factory wait 001-demo --decision d1/);
+  assert.ok(f.calls().every((c) => c.op === 'look' && c.session === 'main'), 'nothing is claimed or confirmed');
+  assert.deepEqual(await f.watch().done, { status: 0, stderr: '' });
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd2' });
+  assert.equal((await f.watch().done).status, 2, 'another question');
+  assert.match(f.start('resume').said, /--decision d2/);
+  assert.equal((await f.watch('SessionStart', { startMs: 20 }).done).status, 0, 'the session start said it');
+});
+
+test('nothing waits without a job, an open question or hooks, nor on a broken engine for long', posix, async (t) => {
+  const f = setup(t);
+  assert.equal((await f.watch().done).status, 0);
+  assert.equal(f.calls().length, 0);
+  f.bind();
+  assert.equal((await f.watch().done).status, 0);
+  assert.equal(f.calls().length, 1);
+  f.reply('look', 'oops');
+  assert.deepEqual(await f.watch().done, { status: 0, stderr: '' });
+  f.reply('look', { outcome: 'ok', status: 'pending' });
+  assert.deepEqual(await f.watch('Stop', { watchMs: 200 }).done, { status: 0, stderr: '' });
+  const waiting = f.watch();
+  await sleep(300);
+  f.put(path.join(f.repo, '.nitm/toolkit.json'), '{"hooks":false}');
+  assert.equal((await waiting.done).status, 0);
+});
+
+test('one waiter per chat: a newer one, the end of the chat or of Claude Code stops it', posix, async (t) => {
+  const f = setup(t);
+  f.bind();
+  f.reply('look', { outcome: 'ok', status: 'pending' });
+  const first = f.watch();
+  await sleep(400);
+  const second = f.watch();
+  assert.equal((await first.done).status, 0);
+  assert.equal(second.child.exitCode, null);
+  f.raw({ session_id: 'main', cwd: f.repo, hook_event_name: 'SessionEnd', reason: 'clear' });
+  assert.equal((await second.done).status, 0);
+
+  // A parent that dies without a word, as Claude Code would.
+  const input = JSON.stringify({ session_id: 'main', cwd: f.repo, hook_event_name: 'Stop' });
+  const parent = spawn(process.execPath, ['-e', `
+    const c = require('node:child_process').spawn(process.execPath, ${JSON.stringify(f.code('watch', { pollMs: 20 }))}, { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    c.stdin.end(${JSON.stringify(input)}); console.log(c.pid); setInterval(() => {}, 1000)`], { env: f.env });
+  const pid = Number(await new Promise((resolve) => parent.stdout.once('data', resolve)));
+  await sleep(400);
+  process.kill(pid, 0);
+  parent.kill('SIGKILL');
+  const alive = () => { try { process.kill(pid, 0); return !/\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; } };
+  for (let i = 0; i < 100 && alive(); i++) await sleep(50);
+  assert.equal(alive(), false);
 });
 
 // ---- finding the engine ----------------------------------------------------

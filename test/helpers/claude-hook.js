@@ -82,7 +82,7 @@ cat "${base}/reply-$f"; [ -f "${base}/code-$f" ] && exit $(cat "${base}/code-$f"
   };
   const event = (name, tool_name, tool_input, extra) => common_(name, { tool_name, tool_input, tool_use_id: extra?.tool_use_id ?? `toolu_${++id}`, ...extra });
   return {
-    base, home, repo, config, record, bind, pending, put, install, script, reply, calls, file, env, event,
+    base, home, repo, config, record, bind, pending, put, install, script, reply, calls, file, env, event, code,
     before: (tool, input, extra, options) => send('event', event('PreToolUse', tool, input, extra), options),
     after: (tool, input, response, extra) => send('event', event('PostToolUse', tool, input, { tool_response: response, ...extra })),
     failed: (tool, input, error, extra) => send('event', event('PostToolUseFailure', tool, input, { error, ...extra })),

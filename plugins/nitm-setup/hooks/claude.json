@@ -12,6 +12,17 @@
             ],
             "timeout": 10,
             "onFailure": "continue"
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/claude.cjs",
+              "watch"
+            ],
+            "timeout": 43200,
+            "onFailure": "continue",
+            "asyncRewake": true
           }
         ]
       }
@@ -70,6 +81,39 @@
     "PermissionDenied": [
       {
         "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/claude.cjs",
+              "event"
+            ],
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/claude.cjs",
+              "watch"
+            ],
+            "timeout": 43200,
+            "onFailure": "continue",
+            "asyncRewake": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
         "hooks": [
           {
             "type": "command",
