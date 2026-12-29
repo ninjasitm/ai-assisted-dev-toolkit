@@ -1,0 +1,406 @@
+'use strict';
+
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+// The Claude Code hooks of the setup plugin, driven with recorded hook input.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync, spawn } = require('node:child_process');
+const { setup, PLUGIN, VERSION } = require('./helpers/claude-hook.js');
+
+const posix = { skip: process.platform === 'win32' && 'the stand-in engine is a POSIX shell script' };
+const TRANSITION = { command: 'nitm factory transition' };
+const ok = (extra = {}) => ({ stdout: JSON.stringify({ schemaVersion: 1, outcome: 'ok', job: { id: '001-demo', incarnation: 'i1', revision: 'r' }, stage: 'build', nextAction: { name: 'build' }, ...extra }), stderr: '', interrupted: false, isImage: false });
+const write = (f, name = 'src/a.go') => ({ file_path: path.join(f.repo, name), content: 'x' });
+
+// ---- registration ---------------------------------------------------------
+
+test('Claude Code loads the hooks from its own file, without a shell', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8'));
+  assert.equal(manifest.hooks, './hooks/claude.json');
+  // Codex loads hooks/hooks.json from the same folder by default.
+  assert.ok(!fs.existsSync(path.join(PLUGIN, 'hooks/hooks.json')));
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/claude.json'), 'utf8'));
+  const all = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks.map((hook) => ({ event, matcher: group.matcher, ...hook }))));
+  for (const hook of all) {
+    assert.equal(hook.type, 'command');
+    assert.equal(hook.command, 'node');
+    assert.deepEqual(hook.args.slice(0, 1), ['${CLAUDE_PLUGIN_ROOT}/hooks/claude.cjs']);
+    assert.equal(hook.onFailure, 'continue');
+    assert.ok(Number.isInteger(hook.timeout), hook.event);
+    assert.equal(hook.if, undefined, 'a filter would miss a project\'s own deploy command');
+  }
+  const pre = all.find(({ event }) => event === 'PreToolUse').matcher.split('|');
+  for (const tool of ['Bash', 'PowerShell', 'Monitor', 'Edit', 'Write', 'NotebookEdit', 'Agent']) assert.ok(pre.includes(tool), tool);
+  assert.ok(!('PreSkillShellCommand' in hooks), 'older versions have not been tested with it');
+});
+
+test('the entry script runs from a copy of the plugin folder alone, also under a path with spaces', (t) => {
+  const f = setup(t, { engine: false });
+  const copy = path.join(f.base, 'plugin cache', 'nitm-setup');
+  fs.cpSync(PLUGIN, copy, { recursive: true });
+  const run = (input) => spawnSync(process.execPath, [path.join(copy, 'hooks/claude.cjs'), 'event'], { env: f.env, input: JSON.stringify(input), encoding: 'utf8' });
+  const event = f.event('PreToolUse', 'Bash', { command: 'nitm factory unbind 001-demo' });
+  assert.match(run(event).stdout, /for the user only/);
+  fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"hooks":false}');
+  const off = run(event);
+  assert.deepEqual([off.status, off.stdout, off.stderr], [0, '', '']);
+});
+
+// ---- the gate --------------------------------------------------------------
+
+test('a job\'s refusal stops writes and gated commands; an allowed step runs', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  assert.equal(f.before('Write', write(f), { tool_use_id: 'toolu_9' }).denied, undefined);
+  const { cwd, args, ...asked } = f.calls()[0];
+  assert.deepEqual([cwd, args], [f.repo, 'factory gate']);
+  assert.deepEqual(asked, { schemaVersion: 1, sessionID: 'main', action: 'write', paths: ['src/a.go'], call: 'toolu_9' });
+  f.reply('gate', { decision: 'refuse', next: 'Confirm the Spec.' });
+  assert.equal(f.before('Write', write(f)).denied, 'nitm: Confirm the Spec.');
+  assert.equal(f.before('Edit', { file_path: path.join(f.repo, 'b.go'), old_string: 'a', new_string: 'b' }).denied, 'nitm: Confirm the Spec.');
+  assert.equal(f.before('NotebookEdit', { notebook_path: path.join(f.repo, 'n.ipynb'), new_source: '' }).denied, 'nitm: Confirm the Spec.');
+  for (const command of ['git push', 'gh pr create', 'npm publish', 'cd src && git push', 'nitm factory publish 001-demo']) assert.ok(f.before('Bash', { command }).denied, command);
+  assert.ok(f.before('Monitor', { command: 'git push', description: 'x' }).denied);
+  const count = f.calls().length;
+  for (const command of ['ls', 'npm test', 'git push --dry-run', 'echo git push']) assert.equal(f.before('Bash', { command }).stdout, '', command);
+  assert.equal(f.before('Agent', { subagent_type: 'Explore', prompt: 'x' }).stdout, '');
+  assert.equal(f.calls().length, count, 'ordinary commands do not start the engine');
+});
+
+test('PowerShell spelling of the same commands is recognised', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  f.reply('gate', { decision: 'refuse', next: 'No.' });
+  for (const command of ['git push', '& "C:\\Program Files\\Git\\bin\\git.exe" push', 'git `\r\n push', '.\\deploy.cmd']) assert.equal(f.before('PowerShell', { command }).denied, 'nitm: No.', command);
+  assert.equal(f.before('PowerShell', { command: 'Get-ChildItem C:\\temp' }).denied, undefined);
+});
+
+test('without a job nothing is refused and no engine runs, whatever is broken', (t) => {
+  for (const engine of [false, true]) {
+    const f = setup(t, { engine });
+    f.put(path.join(f.repo, 'factory/jobs/001-demo/job.json'), '{}');
+    f.bind('teammate');
+    for (const [tool, input] of [['Write', write(f)], ['Bash', { command: 'git push' }], ['Bash', { command: 'gh pr create' }], ['Agent', { subagent_type: 'x' }], ['Write', {}], ['Bash', { command: 5 }]]) {
+      const r = f.before(tool, input);
+      assert.deepEqual([r.status, r.denied], [0, undefined], `${tool} ${JSON.stringify(input)}`);
+    }
+    assert.equal(f.calls().length, 0);
+  }
+});
+
+test('with a job, a missing, damaged, slow or unclear engine refuses gated steps only', posix, (t) => {
+  const broken = {
+    missing: (f) => fs.rmSync(path.join(f.home, '.nitm'), { recursive: true }),
+    changed: (f) => fs.appendFileSync(f.file, '\n# changed'),
+    'writable by others': (f) => fs.chmodSync(f.file, 0o722),
+    'another version': (f) => fs.writeFileSync(path.join(f.repo, '.toolkit-version'), '9.9.9\n'),
+    'a version that is a path': (f) => fs.writeFileSync(path.join(f.repo, '.toolkit-version'), '../../../repo/evil\n'),
+    'not JSON': (f) => f.reply('gate', 'oops'),
+    'another protocol': (f) => f.reply('gate', { decision: 'allow', surprise: 1 }),
+    failing: (f) => f.reply('gate', { decision: 'allow' }, 1),
+    slow: (f) => { fs.rmSync(path.join(f.home, '.nitm'), { recursive: true }); f.install(f.script('sleep 20')); },
+  };
+  for (const [name, breakIt] of Object.entries(broken)) {
+    const f = setup(t);
+    f.bind();
+    breakIt(f);
+    const began = Date.now();
+    assert.match(f.before('Write', write(f)).denied ?? '', /could not be checked/, name);
+    assert.ok(Date.now() - began < 8000, `${name}: ${Date.now() - began} ms`);
+    assert.equal(f.before('Bash', { command: 'npm test' }).denied, undefined, name);
+    assert.equal(f.before('Write', { file_path: path.join(f.base, 'elsewhere.txt'), content: '' }).denied, undefined, name);
+  }
+});
+
+test('a call that cannot be read is refused only with a job', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  assert.match(f.before('Write', { content: 'x' }).denied, /could not be read/);
+  assert.match(f.before('Bash', { command: 5 }).denied, /could not be read/);
+  assert.equal(f.raw('{not json').status, 0);
+  assert.equal(f.raw('[]').stdout, '');
+});
+
+test('running out of time refuses with a job and allows without one', posix, (t) => {
+  for (const bound of [true, false]) {
+    const f = setup(t);
+    if (bound) f.bind();
+    const r = f.before('Write', write(f), {}, { deadlineMs: bound ? 1 : 0 });
+    assert.equal(Boolean(r.denied), bound);
+    assert.equal(r.status, 0);
+  }
+});
+
+test('private records and user-only commands are refused without a job', (t) => {
+  const f = setup(t, { engine: false });
+  const own = process.platform === 'win32' ? f.env.APPDATA : f.config;
+  assert.match(f.before('Write', { file_path: path.join(own, 'nitm/factory/x'), content: '' }).denied, /written only by/);
+  assert.match(f.before('Bash', { command: 'nitm factory ui' }).denied, /for the user only/);
+});
+
+test('hooks off, unset or outside a repository do nothing', (t) => {
+  for (const hooks of [false, null]) {
+    const f = setup(t, { hooks, engine: false });
+    f.bind();
+    for (const r of [f.before('Write', write(f)), f.before('Bash', { command: 'nitm factory unbind x' }), f.start()]) assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
+  }
+  const f = setup(t, { engine: false });
+  f.bind();
+  // The project the session started in decides, not where `cd` went.
+  const plain = path.join(f.base, 'plain');
+  fs.mkdirSync(plain);
+  assert.match(f.raw(f.event('PreToolUse', 'Write', write(f), { cwd: plain })).denied, /could not be checked/);
+  assert.equal(f.raw(f.event('PreToolUse', 'Write', write(f)), { CLAUDE_PROJECT_DIR: plain }).stdout, '');
+});
+
+test('a subagent is held to its chat\'s job; its own job comes first', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  f.reply('gate', { decision: 'refuse', next: 'No.' });
+  const agent = { agent_id: 'a1', agent_type: 'fixer' };
+  assert.equal(f.before('Write', write(f), agent).denied, 'nitm: No.');
+  assert.deepEqual(f.calls().map((c) => c.sessionID), ['main']);
+  f.bind('main.a1');
+  f.before('Write', write(f), agent);
+  assert.equal(f.calls().at(-1).sessionID, 'main.a1');
+  // The engine released the subagent's: its chat's is asked next.
+  f.reply('gate', { decision: 'unbound' });
+  assert.equal(f.before('Write', write(f), agent).denied, undefined);
+  assert.deepEqual(f.calls().slice(-2).map((c) => c.sessionID), ['main.a1', 'main']);
+});
+
+test('only a subagent of the configured type deploys under its name', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  f.put(path.join(f.repo, 'factory/README.md'), '## Project settings\n\n| a | b |\n| --- | --- |\n| MERGE_MODE | `local` |\n| PREVIEW_MERGE | `{"enabled":true,"deployAgent":"deployer","deployCommand":"make up"}` |\n');
+  f.before('Agent', { subagent_type: 'deployer', prompt: 'x' });
+  assert.equal(f.calls().at(-1).target, 'agent:deployer');
+  const deploy = (extra) => { f.before('Bash', { command: 'make up' }, extra); return f.calls().at(-1).target; };
+  assert.equal(deploy({ agent_id: 'a1', agent_type: 'deployer' }), 'agent:deployer');
+  assert.equal(deploy({ agent_id: 'a1', agent_type: 'other' }), 'make up');
+  assert.equal(deploy({ agent_type: 'deployer' }), 'make up', '--agent names the chat itself');
+});
+
+// ---- binding -----------------------------------------------------------------
+
+test('a transition binds the chat with the number from before it, from the checkout it ran in', posix, (t) => {
+  const f = setup(t);
+  const id = { tool_use_id: 'toolu_t' };
+  assert.equal(f.before('Bash', TRANSITION, id).denied, undefined);
+  assert.equal(f.pending().length, 1);
+  // Claude keeps the directory a command moved to, so the input's own is no guide.
+  const r = f.after('Bash', TRANSITION, ok(), { ...id, cwd: f.base });
+  assert.match(r.said, /job 001-demo is at build; next: build/);
+  const { cwd, ...bind } = f.calls().find((c) => c.op === 'bind');
+  assert.deepEqual([cwd, bind.session, bind.job, bind.incarnation, bind.last], [f.repo, 'main', '001-demo', 'i1', 3]);
+  assert.deepEqual(f.pending(), []);
+});
+
+test('a transition is refused where its result could never be seen', posix, (t) => {
+  const f = setup(t);
+  assert.match(f.before('Bash', { ...TRANSITION, run_in_background: true }).denied, /foreground/);
+  assert.match(f.before('Monitor', TRANSITION).denied, /foreground/);
+  assert.equal(f.before('Bash', { command: 'nitm factory transition --help', run_in_background: true }).denied, undefined);
+  assert.deepEqual(f.pending(), []);
+  f.reply('number', { outcome: 'failure' }, 1);
+  assert.match(f.before('Bash', TRANSITION).denied, /transition was not run/);
+  assert.deepEqual(f.pending(), []);
+});
+
+test('a marker that cannot be saved refuses only the transition', posix, (t) => {
+  const f = setup(t);
+  f.put(path.join(f.config, 'nitm/pending'), 'a file');
+  assert.match(f.before('Bash', TRANSITION).denied, /transition was not run/);
+  assert.equal(f.before('Write', write(f)).denied, undefined);
+});
+
+test('a lost receipt keeps the chat gated until the job is started again', posix, (t) => {
+  const f = setup(t);
+  f.before('Bash', TRANSITION, { tool_use_id: 'lost' });
+  // Moved to the background with Ctrl+B, or timed out.
+  f.after('Bash', TRANSITION, { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, { tool_use_id: 'lost' });
+  assert.equal(f.pending().length, 1);
+  f.reply('gate', { decision: 'error', next: 'This session\'s job binding cannot be read.' }, 1);
+  assert.match(f.before('Write', write(f)).denied, /ended before its result was seen.*\/nitm:factory start <job>/s);
+  f.reply('gate', { decision: 'allow' });
+  f.before('Bash', TRANSITION, { tool_use_id: 'again' });
+  f.after('Bash', TRANSITION, ok(), { tool_use_id: 'again' });
+  assert.deepEqual(f.pending(), []);
+  assert.equal(f.before('Write', write(f)).denied, undefined);
+});
+
+test('a transition that visibly changed nothing leaves nothing behind', posix, (t) => {
+  const f = setup(t);
+  for (const [n, error] of ['Exit code 3\n{"schemaVersion":1,"outcome":"refused","code":"gate_failed"}', 'Exit code 127\n/bin/bash: nitm: command not found'].entries()) {
+    f.before('Bash', TRANSITION, { tool_use_id: `f${n}` });
+    f.failed('Bash', TRANSITION, error, { tool_use_id: `f${n}` });
+    assert.deepEqual(f.pending(), [], error);
+  }
+  f.before('Bash', TRANSITION, { tool_use_id: 'denied' });
+  f.raw(f.event('PermissionDenied', 'Bash', TRANSITION, { tool_use_id: 'denied', reason: 'x' }));
+  assert.deepEqual(f.pending(), [], 'auto mode never ran it');
+  f.before('Bash', TRANSITION, { tool_use_id: 'killed' });
+  f.failed('Bash', TRANSITION, 'Command timed out after 2m 0s', { tool_use_id: 'killed' });
+  assert.equal(f.pending().length, 1, 'it may have worked');
+});
+
+test('a receipt the engine did not take is told again before the next gated step', posix, (t) => {
+  const f = setup(t);
+  f.reply('bind', { outcome: 'failure', code: 'unavailable' }, 1);
+  f.before('Bash', TRANSITION, { tool_use_id: 'x' });
+  const r = f.after('Bash', TRANSITION, ok(), { tool_use_id: 'x' });
+  assert.doesNotMatch(r.said ?? '', /at build/);
+  assert.match(f.before('Write', write(f)).denied, /could not be reported/);
+  assert.ok(!f.calls().some((c) => c.action === 'write'));
+  f.reply('bind', { outcome: 'ok', status: 'bound' });
+  f.bind();
+  assert.equal(f.before('Write', write(f)).denied, undefined);
+  assert.deepEqual(f.calls().slice(-2).map((c) => c.op ?? c.action), ['bind', 'write']);
+});
+
+test('two parallel transitions are both reported, neither as the newer one', posix, async (t) => {
+  const f = setup(t);
+  const run = (input) => new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `import { main } from ${JSON.stringify(require('node:url').pathToFileURL(path.join(PLUGIN, 'lib/claude.mjs')).href)}; await main("event", ${JSON.stringify({ home: f.home })})`], { env: f.env });
+    child.on('close', resolve);
+    child.stdin.end(JSON.stringify(input));
+  });
+  const both = (make) => Promise.all(['p1', 'p2'].map((id) => run(make(id))));
+  await both((id) => f.event('PreToolUse', 'Bash', TRANSITION, { tool_use_id: id }));
+  assert.equal(f.pending().length, 2);
+  await both((id) => f.event('PostToolUse', 'Bash', TRANSITION, { tool_use_id: id, tool_response: ok({ job: { id: `00${id.slice(1)}-x`, incarnation: id } }) }));
+  // The later one may find its number settled by the first: 0 is as old as 3 by then,
+  // and the engine then records that the job is unclear.
+  const told = f.calls().filter((c) => c.op === 'bind');
+  assert.deepEqual([...new Set(told.map((c) => c.job))].sort(), ['001-x', '002-x']);
+  assert.equal(told[0].last, 3);
+  assert.ok(told.every((c) => c.last === 3 || c.last === 0));
+  assert.deepEqual(f.pending(), []);
+});
+
+test('settling one switch keeps another finished one that nobody reported', async (t) => {
+  const f = setup(t, { engine: false });
+  const lib = await import('../plugins/nitm-setup/lib/recognition.mjs');
+  const repo = lib.repoOf(f.repo), receipt = { job: '002-x', incarnation: 'i2' };
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => lib.markerOf('main', id));
+  lib.writeMarker(repo, f.config, 'main', a, { number: 3, receipt: { job: '001-x', incarnation: 'i1' } });
+  lib.writeMarker(repo, f.config, 'main', b, { number: 3, receipt });
+  lib.writeMarker(repo, f.config, 'main', c, { number: 3 });
+  lib.settleMarkers(repo, f.config, 'main', { name: a, last: 3, bound: true });
+  assert.deepEqual(lib.readMarkers(repo, f.config, 'main').map(({ value }) => value.receipt), [receipt]);
+});
+
+test('a published question gets its chat as owner, also when a subagent asked or the engine was away', posix, (t) => {
+  const f = setup(t);
+  const asked = ok({ decision: { decisionID: 'd1', status: 'pending' } });
+  const step = (extra) => { f.before('Bash', TRANSITION, extra); return f.after('Bash', TRANSITION, asked, extra); };
+  step({ tool_use_id: 'q1' });
+  const own = () => f.calls().filter((c) => c.op === 'own');
+  assert.deepEqual([own()[0].session, own()[0].decisionID, own()[0].forChild], ['main', 'd1', undefined]);
+  step({ tool_use_id: 'q2', agent_id: 'a1', agent_type: 'x' });
+  assert.deepEqual([own()[1].session, own()[1].forChild], ['main', true]);
+  assert.equal(f.calls().filter((c) => c.op === 'bind').at(-1).session, 'main.a1');
+  f.reply('own', { outcome: 'failure', code: 'unavailable' }, 1);
+  step({ tool_use_id: 'q3' });
+  f.reply('own', { outcome: 'ok', status: 'owner' });
+  const count = own().length;
+  f.start('resume');
+  assert.equal(own().length, count + 1, 'told again');
+  f.start('resume');
+  assert.equal(own().length, count + 1, 'and then no more');
+});
+
+// ---- reminders ---------------------------------------------------------------
+
+test('a chat with a job is reminded about docs and stale approvals; others are not', posix, (t) => {
+  const f = setup(t);
+  const commit = () => f.after('Bash', { command: 'git commit -m x' }, { stdout: '', stderr: '', interrupted: false }).said;
+  const spec = () => f.after('Write', write(f, 'docs/f/spec.md'), { type: 'update' }).said;
+  assert.deepEqual([commit(), spec()], [undefined, undefined]);
+  assert.equal(f.calls().length, 0);
+  f.bind();
+  assert.match(commit(), /update the docs/);
+  assert.match(spec(), /spec\.md changed; approvals/);
+  assert.ok(Buffer.byteLength(spec()) <= 200);
+  assert.equal(f.after('Write', write(f), { type: 'update' }).said, undefined);
+  f.reply('binding', { decision: 'unbound' });
+  assert.equal(commit(), undefined, 'the user released the job');
+});
+
+test('a session start names the job, a waiting answer and a missing engine, and nothing else', posix, (t) => {
+  const f = setup(t);
+  assert.equal(f.start().stdout, '');
+  f.put(path.join(f.repo, 'CHANGELOG.md'), '# Changelog\n');
+  assert.match(f.start().said, /\[Unreleased\]/);
+  f.bind();
+  assert.match(f.start('resume').said, /job 001-demo is bound/);
+  assert.match(f.start('compact').said, /job 001-demo is bound/);
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
+  for (let i = 0; i < 2; i++) assert.match(f.start('resume').said, /nitm factory wait 001-demo --decision d1/);
+  fs.rmSync(path.join(f.home, '.nitm'), { recursive: true });
+  assert.match(f.start().said, new RegExp(`engine.*${VERSION.replaceAll('.', '\\.')}.*patch`));
+});
+
+test('an older plugin than the project\'s toolkit is named once, at the start', posix, (t) => {
+  const f = setup(t);
+  fs.writeFileSync(path.join(f.repo, '.toolkit-version'), '99.0.0\n');
+  f.install(f.script(), '99.0.0');
+  assert.match(f.start().said, /claude plugin update nitm-setup@nitm-tools/);
+});
+
+test('a lookup that fails without a job is mentioned once', posix, (t) => {
+  const f = setup(t);
+  f.put(path.join(f.config, 'nitm/pending'), 'x');
+  fs.mkdirSync(path.join(f.config, 'nitm/factory'), { recursive: true });
+  const store = path.join(f.config, 'nitm/factory', path.basename(path.dirname(path.dirname(f.record('main')))));
+  fs.symlinkSync(store, store); // a loop: neither there nor absent
+  const said = [1, 2].map(() => f.before('Write', write(f)));
+  assert.deepEqual(said.map((r) => r.denied), [undefined, undefined]);
+  assert.match(said[0].said, /could not be looked up/);
+  assert.equal(said[1].said, undefined);
+});
+
+// ---- finding the engine ----------------------------------------------------
+
+test('the engine is chosen by version, system and digest, from the global install where the project uses it', async (t) => {
+  const { findEngine } = await import('../plugins/nitm-setup/lib/engine.mjs');
+  const f = setup(t, { engine: false });
+  const sum = require('./helpers/claude-hook.js').sha;
+  const add = (root, version, target, name, bytes) => {
+    const file = path.join(f.home, root, version, target, sum(bytes), name);
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, bytes, { mode: 0o700 });
+    return file;
+  };
+  const find = (platform = 'linux', arch = 'x64') => findEngine({ directory: f.repo, home: f.home, platform, arch });
+  assert.equal(find(), undefined);
+  const old = add('.nitm/engines', VERSION, 'linux-amd64', 'nitm', 'old');
+  fs.utimesSync(old, 1, 1);
+  const now = add('.nitm/engines', VERSION, 'linux-amd64', 'nitm', 'new');
+  assert.equal(find(), now);
+  const windows = add('.nitm/engines', VERSION, 'windows-arm64', 'nitm.exe', 'win');
+  assert.equal(find('win32', 'arm64'), windows);
+  assert.equal(find('sunos', 'x64'), undefined);
+  fs.writeFileSync(now, 'tampered');
+  assert.equal(find(), old, 'one whose bytes do not match its name is never used');
+
+  fs.chmodSync(path.join(f.home, '.config'), 0o700);
+  const shared = add('.config/opencode/nitm/engines', '7.1.0', 'linux-amd64', 'nitm', 'shared');
+  f.put(path.join(f.home, '.local/state/nitm-ai-assisted-dev-toolkit/state.json'), '{"version":"7.1.0"}');
+  assert.equal(find(), old);
+  fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"mode":"global","hooks":true}');
+  assert.equal(find(), shared);
+});
+
+test('an engine behind a link is not used', posix, async (t) => {
+  const { findEngine } = await import('../plugins/nitm-setup/lib/engine.mjs');
+  const f = setup(t);
+  assert.equal(findEngine({ directory: f.repo, home: f.home }), f.file);
+  fs.renameSync(path.join(f.home, '.nitm'), path.join(f.base, 'moved'));
+  fs.symlinkSync(path.join(f.base, 'moved'), path.join(f.home, '.nitm'));
+  assert.equal(findEngine({ directory: f.repo, home: f.home }), undefined);
+});

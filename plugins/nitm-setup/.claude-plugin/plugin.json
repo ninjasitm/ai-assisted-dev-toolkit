@@ -4,5 +4,6 @@
   "description": "Sets up the toolkit in a project. Workflow skills are installed there.",
   "author": {
     "name": "ninjasitm"
-  }
+  },
+  "hooks": "./hooks/claude.json"
 }

@@ -26,6 +26,7 @@
     "bin/skill-integrity.manifest.json",
     "src",
     "plugins/nitm-setup/server.js",
+    "plugins/nitm-setup/hooks",
     "plugins/nitm-setup/lib",
     "plugins/nitm-setup/skills",
     "extensions/factory/package.json",

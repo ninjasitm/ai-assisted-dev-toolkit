@@ -143,12 +143,12 @@ export const removeMarker = (repo, configDir, sessionID, name) => {
 
 // The engine answered for a switch that began at `last`. When the session is on
 // that job, every transition begun no later is settled too: its own report could
-// only be an older one now.
+// only be an older one now. One that already has its receipt is still reported.
 export function settleMarkers(repo, configDir, sessionID, { name, last, bound }) {
   removeMarker(repo, configDir, sessionID, name)
   if (!bound) return
   for (const marker of readMarkers(repo, configDir, sessionID)) {
-    if (!(marker.value.number > last)) removeMarker(repo, configDir, sessionID, marker.name)
+    if (!(marker.value.number > last) && !marker.value.receipt) removeMarker(repo, configDir, sessionID, marker.name)
   }
 }
 

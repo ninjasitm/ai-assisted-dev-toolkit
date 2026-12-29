@@ -44,6 +44,10 @@ test('plugin ships exactly these files: one skill and the opt-in hooks, no MCP, 
     '.antigravity-plugin/plugin.json',
     '.claude-plugin/marketplace.json',
     `${PLUGIN}/.claude-plugin/plugin.json`,
+    `${PLUGIN}/hooks/claude.cjs`,
+    `${PLUGIN}/hooks/claude.json`,
+    `${PLUGIN}/lib/claude.mjs`,
+    `${PLUGIN}/lib/engine.mjs`,
     `${PLUGIN}/lib/recognition.mjs`,
     `${PLUGIN}/lib/runtime-v7/hooks-config.cjs`,
     `${PLUGIN}/lib/strict-json.js`,
@@ -66,7 +70,7 @@ test('the settings reader the plugin carries is the CLI\'s own', () => {
 
 test('manifests carry the same name, version, description and author and no extra components', () => {
   const identity = { name: NAME, version: VERSION, description: DESCRIPTION, author: { name: 'ninjasitm' } };
-  assert.deepStrictEqual(json(`${PLUGIN}/.claude-plugin/plugin.json`), identity);
+  assert.deepStrictEqual(json(`${PLUGIN}/.claude-plugin/plugin.json`), { ...identity, hooks: './hooks/claude.json' });
   assert.deepStrictEqual(json(`${PLUGIN}/plugin.json`),
     { $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', ...identity });
   const { skills, ...antigravity } = json('.antigravity-plugin/plugin.json');
