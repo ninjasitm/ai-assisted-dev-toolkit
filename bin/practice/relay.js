@@ -29,6 +29,42 @@ const ROUTES = {
 const SESSION = /^ses_[A-Za-z0-9]{8,64}$/;
 const FORM = /^frm_[A-Za-z0-9]{8,64}$/;
 
+function providerError({ type, status, message }) {
+  const credit400 = status === 400 && typeof message === 'string' && message.startsWith('Your credit balance is too low to access the Anthropic API.');
+  let cause;
+  switch (type) {
+    // OpenCode groups authentication and authorization under provider.auth; distinguish them by status.
+    case 'provider.auth': cause = status === 403 ? 'access' : 'auth'; break;
+    case 'provider.quota':
+    case 'provider.budget-limit':
+    case 'provider.model-budget-limit': cause = 'credit'; break;
+    case 'provider.transport':
+    case 'provider.timeout': cause = 'transport'; break;
+    case 'provider.internal': cause = 'unavailable'; break;
+    case 'provider.content-filter': cause = 'content-filter'; break;
+    case 'provider.rate-limit': cause = 'rate-limit'; break;
+    case 'provider.invalid-request': cause = credit400 ? 'credit' : 'request'; break;
+    default:
+      cause = 'failed';
+      if (Number.isInteger(status)) {
+        cause = credit400 ? 'credit' : ({ 400: 'request', 401: 'auth', 402: 'credit', 403: 'access', 429: 'rate-limit' })[status]
+          || (status >= 500 && status <= 599 ? 'unavailable' : 'failed');
+      }
+  }
+  const text = {
+    auth: 'The provider rejected the API key. Check that the key is correct.',
+    access: 'The provider did not allow access to this model. Check your account’s permissions.',
+    request: 'The provider refused the request. Try changing it.',
+    credit: 'The provider reported a credit, quota or budget limit. Check your provider account.',
+    transport: 'Could not reach the provider. Check the network connection and try again.',
+    'rate-limit': 'The provider is rate-limiting requests. Wait and try again.',
+    'content-filter': 'The provider blocked this request under its content policy.',
+    unavailable: 'The provider is unavailable or overloaded. Try again later.',
+    failed: 'The request failed. The cause is unknown.',
+  }[cause];
+  return { code: `provider.${cause}`, text };
+}
+
 /** A refusal the app may show. code is stable. */
 class Refusal extends Error { constructor(code, message) { super(message); this.code = code; } }
 
@@ -43,7 +79,8 @@ function cleared(state, remove) {
   try { names = names.concat(fs.readdirSync(state).filter((n) => /^(nitm-check-|test-run-)/.test(n))); } catch { /* seen below */ }
   const all = names.map((n) => path.join(state, n));
   if (remove) for (const p of all) try { fs.rmSync(p, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch { /* seen below */ }
-  return all.filter(contain.remains);
+  // The cleanup folder is useful; arbitrary names left inside it are not.
+  return [...new Set(all.flatMap((p, i) => contain.remains(p) ? [i < 2 ? p : state] : []))];
 }
 
 // Whole characters, at most MAX_TEXT bytes each.
@@ -91,12 +128,12 @@ function createRelay(setup) {
   function finish(reason, text) {
     if (x.reason) return;
     x.reason = reason; x.text = text;
-    if (x.server) x.server.end(text);
+    if (x.server) x.server.end(reason);
   }
 
   async function call(route, body) {
     const r = await x.server.request(route[0], route[1], body);
-    if (r.status < 200 || r.status > 299) throw Object.assign(new Error(`OpenCode refused (${r.status})`), { status: r.status });
+    if (r.status < 200 || r.status > 299) throw Object.assign(new session.Failure('open_code_refused', r.status), { status: r.status });
     return r.body;
   }
 
@@ -133,7 +170,7 @@ function createRelay(setup) {
     });
     if (m.error && m.error.type !== 'aborted' && !x.seen.has(`${m.id}/error`)) {
       x.seen.add(`${m.id}/error`);
-      add({ type: 'error', code: short(hide(m.error.type), 60), text: short(hide(m.error.message || ''), 500) });
+      add({ type: 'error', ...providerError(m.error) });
     }
   }
 
@@ -175,12 +212,12 @@ function createRelay(setup) {
     const mine = x;
     const base = path.join(mine.state, 'opencode');
     let result = { reason: '', left: [], complete: true };
-    let failed = ''; let code = '';
+    let failed;
     try {
       const dirs = Object.fromEntries(['home', 'config', 'data', 'state', 'cache', 'tmp', 'run'].map((d) => [d, path.join(base, d)]));
       if (contained) {
         const test = await contain.selfTest({ node, engine, parent: mine.state });
-        if (!test.ok) throw Object.assign(new Error(test.message), { code: test.code, told: true });
+        if (!test.ok) throw new Refusal(test.code, test.message); // locally generated safety report
         if (mine.reason) throw new Error(mine.text); // stopped meanwhile
       }
       fs.mkdirSync(base, { mode: 0o700 }); // must be new
@@ -190,12 +227,12 @@ function createRelay(setup) {
       const config = profile.globalConfig({ provider, model, agents, skills, providers, practice: mine.practice, operations: [node, path.join(__dirname, 'bridge.js'), at] });
       const own = path.join(mine.practice, 'AGENTS.md');
       profile.checkpoint(mine.practice); // before the file below is read
-      repository.assertRepository(mine.practice); // and only a folder that is fully prepared
+      try { repository.assertRepository(mine.practice); } catch { throw new session.Failure('repository_changed'); }
       profile.writeProfile(dirs, config, fs.existsSync(own) ? fs.readFileSync(own, 'utf8') : '');
       const server = await session.serve({ opencode, practice: mine.practice, state: mine.state, env: profile.environment({ dirs, provider, ripgrep }), operations, ownTable: contained, secrets: { [profile.KEY_VARIABLES[provider]]: key } });
       mine.server = server; mine.hide = server.hide;
       server.over.then(() => { mine.gone = true; }, () => { mine.gone = true; });
-      if (mine.reason) server.end(mine.text); // stopped while it started
+      if (mine.reason) server.end(mine.reason); // stopped while it started
       else {
         const lead = Object.keys(agents).find((a) => agents[a].mode === 'primary');
         const made = (await call(ROUTES.create(), { agent: lead, location: { directory: mine.practice } })).data;
@@ -207,14 +244,20 @@ function createRelay(setup) {
       }
       result = await server.over;
     } catch (e) {
-      failed = e.message; code = e.told ? e.code : '';
-      if (mine.server) { mine.server.end(failed); result = await mine.server.over.catch(() => result); } else if (e.left) result = { reason: failed, left: e.left, complete: e.complete };
+      failed = e instanceof session.Failure || e instanceof Refusal ? e
+        : e instanceof profile.StopSession ? new session.Failure(session.protection(e.code))
+          : e.code === 'namespaces_blocked' ? new Refusal(e.code, contain.blocked()) : new session.Failure('startup_failed');
+      if (mine.server) { mine.server.end(failed.code); result = await mine.server.over.catch(() => result); }
+      else if (Array.isArray(e.left)) result = { reason: '', left: e.left, complete: e.complete };
     }
     const kept = cleared(mine.state, !result.left.length);
-    const signal = /^stopped/.test(result.reason);
-    const reason = mine.reason || (failed ? 'not_started' : signal ? 'stopped' : result.reason ? 'protection' : 'crashed');
-    const text = mine.text || failed || result.reason || 'OpenCode ended by itself';
-    add({ type: 'ended', reason, code, text: short(mine.hide(text), 500), left: result.left, complete: result.complete, kept });
+    const stopped = failed?.code === 'stopped' || result.reason === 'stopped';
+    const reason = mine.reason || (stopped ? 'stopped' : failed ? 'not_started' : result.reason ? 'protection' : 'crashed');
+    const diagnostic = stopped ? new session.Failure('stopped') : failed ||
+      (reason === 'protection' ? new session.Failure(session.protection(result.reason)) : new session.Failure('open_code_exit', result.code));
+    // The kernel PID helps cleanup; the executable filename can be chosen by that process.
+    const left = result.left.filter((p) => Number.isSafeInteger(p.pid) && p.pid > 0).map(({ pid }) => ({ pid, path: 'unknown' }));
+    add({ type: 'ended', reason, code: mine.reason || diagnostic.code, text: mine.text || diagnostic.message, left, complete: result.complete, kept });
     mine.finished();
   }
 
@@ -246,7 +289,9 @@ function createRelay(setup) {
       const { practice } = fields(data, ['practice']);
       if (x && !x.ended) throw new Refusal('busy', 'an exercise is already running');
       if (typeof practice !== 'string' || !path.isAbsolute(practice)) throw new Refusal('invalid', 'the practice folder is not usable');
-      try { prepare({ practice, toolkit, skills }); } catch (e) { throw new Refusal('not_prepared', short(e.message, 300)); }
+      try { prepare({ practice, toolkit, skills }); } catch {
+        throw new Refusal('not_prepared', 'Could not prepare the practice repository. Check that the folder is new and Git is available.');
+      }
       return {};
     },
     'exercise.start': (data) => {
@@ -313,7 +358,7 @@ function createRelay(setup) {
       if (typeof op !== 'string' || !Object.prototype.hasOwnProperty.call(OPERATIONS, op)) throw new Refusal('unknown_operation', 'no such operation');
       return { ok: true, ...(await OPERATIONS[op](data)) };
     } catch (e) {
-      if (e instanceof Refusal) return { ok: false, code: e.code, message: e.message };
+      if (e instanceof Refusal || e instanceof session.Failure) return { ok: false, code: e.code, message: e.message };
       return { ok: false, code: 'failed', message: 'OpenCode did not take this' };
     }
   }

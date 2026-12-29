@@ -6,7 +6,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { StopSession } = require('./profile');
+const { StopSession, ToolRefusal } = require('./profile');
 
 const CONFIG = `[core]
 	repositoryformatversion = 0
@@ -62,17 +62,17 @@ function createRepository(practice) {
 function assertRepository(practice) {
   const dir = path.join(practice, '.git');
   const s = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (!s || !s.isDirectory()) throw new Error('refused: the practice folder is not its own repository');
+  if (!s || !s.isDirectory()) throw new ToolRefusal('refused: the practice folder is not its own repository');
   if (fs.lstatSync(path.join(dir, 'config')).size !== Buffer.byteLength(CONFIG) || fs.readFileSync(path.join(dir, 'config'), 'utf8') !== CONFIG) {
-    throw new Error('refused: the repository configuration changed');
+    throw new ToolRefusal('refused: the repository configuration changed');
   }
-  for (const f of FORBIDDEN) if (fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })) throw new Error(`refused: unexpected .git/${f}`);
+  for (const f of FORBIDDEN) if (fs.lstatSync(path.join(dir, f), { throwIfNoEntry: false })) throw new ToolRefusal(`refused: unexpected .git/${f}`);
   const walk = (d) => {
     let entries;
     try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
     for (const e of entries) {
       if (d === practice && e.name === '.git') continue;
-      if (e.name.toLowerCase() === '.git') throw new Error('refused: a second repository inside the practice folder');
+      if (e.name.toLowerCase() === '.git') throw new ToolRefusal('refused: a second repository inside the practice folder');
       if (e.isDirectory()) walk(path.join(d, e.name));
     }
   };
@@ -84,18 +84,18 @@ function literalPath(practice, p, { folders = false } = {}) {
   const parts = p.split('/');
   // eslint-disable-next-line no-control-regex
   if (!p || Buffer.byteLength(p) > 300 || /[\x00-\x1f\x7f\\]/.test(p) || !p.isWellFormed() || parts.some((x) => x === '' || x === '.' || x === '..')) {
-    throw new Error('refused: a path is relative to the practice folder, with no ".", "..", backslash or control character');
+    throw new ToolRefusal('refused: a path is relative to the practice folder, with no ".", "..", backslash or control character');
   }
-  if (parts.some((x) => /^\.git(modules)?$/i.test(x))) throw new Error('refused: Git\'s own files');
+  if (parts.some((x) => /^\.git(modules)?$/i.test(x))) throw new ToolRefusal('refused: Git\'s own files');
   let at = practice;
   for (const [n, x] of parts.entries()) {
     at = path.join(at, x);
     const s = fs.lstatSync(at, { throwIfNoEntry: false });
     if (!s) break; // a deleted file; Git refuses one it does not know
-    if (s.isSymbolicLink()) throw new StopSession(`refused link: ${p}`);
+    if (s.isSymbolicLink()) throw new StopSession('refused: the path reaches a link');
     const last = n === parts.length - 1;
-    if (s.isDirectory() ? last && !folders : !last) throw new Error(`refused: not a file: ${p}`);
-    if (!s.isDirectory() && (!s.isFile() || s.nlink !== 1)) throw new StopSession(`refused entry: ${p}`);
+    if (s.isDirectory() ? last && !folders : !last) throw new ToolRefusal('refused: the requested path is not a file');
+    if (!s.isDirectory() && (!s.isFile() || s.nlink !== 1)) throw new StopSession('refused: the path reaches a linked or special file');
   }
   return p;
 }
@@ -111,7 +111,7 @@ const paths = (description) => ({ type: 'array', maxItems: 50, items: { type: 's
 async function commit(git, ref) {
   const r = await git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
   const sha = r.out.trim();
-  if (r.code !== 0 || !/^[0-9a-f]{40}$/.test(sha)) throw new Error(`refused: no such commit: ${ref}`);
+  if (r.code !== 0 || !/^[0-9a-f]{40}$/.test(sha)) throw new ToolRefusal('refused: no such commit');
   return sha;
 }
 
@@ -129,7 +129,7 @@ const OPERATIONS = {
       summary: { type: 'boolean', description: '--stat' }, paths: paths('only these files or folders') },
     required: [],
     run: async ({ staged, base, head, summary, paths: list = [] }, { git, practice }) => {
-      if ((staged && base) || (head && !base)) throw new Error('refused: give "staged", or "base" with an optional "head"');
+      if ((staged && base) || (head && !base)) throw new ToolRefusal('refused: give "staged", or "base" with an optional "head"');
       const range = base ? [`${await commit(git, base)}...${await commit(git, head || 'HEAD')}`] : [];
       return git(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=all', ...(staged ? ['--cached'] : []), ...(summary ? ['--stat'] : []), ...range, '--',
         ...list.map((p) => literalPath(practice, p, { folders: true }))]);
@@ -150,7 +150,7 @@ const OPERATIONS = {
     required: [],
     run: async (_, { git }) => {
       const branch = (await git(['symbolic-ref', '--quiet', 'HEAD'])).out.trim();
-      if (!/^refs\/heads\/factory\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(branch)) throw new Error('refused: no job branch (factory/<id>) is checked out');
+      if (!/^refs\/heads\/factory\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(branch)) throw new ToolRefusal('refused: no job branch (factory/<id>) is checked out');
       return git(['merge-tree', '--write-tree', await commit(git, BASE), await commit(git, branch)], { write: 'objects' });
     },
   },
@@ -159,7 +159,7 @@ const OPERATIONS = {
     properties: { name: text('new branch', { pattern: BRANCH }), from: text('branch or commit it starts at', { pattern: REF }) },
     required: ['name', 'from'],
     run: async ({ name, from }, { git }) => {
-      if (await commit(git, from) !== await commit(git, 'HEAD')) throw new Error('refused: "from" is not what is checked out, so files would change');
+      if (await commit(git, from) !== await commit(git, 'HEAD')) throw new ToolRefusal('refused: "from" is not what is checked out, so files would change');
       return git(['switch', '--no-overwrite-ignore', '--no-track', '-c', name], { write: true });
     },
   },
@@ -175,14 +175,14 @@ const OPERATIONS = {
     required: ['message', 'paths'],
     run: ({ message, paths: list }, { git, practice }) => {
       // eslint-disable-next-line no-control-regex
-      if (!message.trim() || /[\x00-\x09\x0b-\x1f\x7f]/.test(message)) throw new Error('refused: a message is plain text');
+      if (!message.trim() || /[\x00-\x09\x0b-\x1f\x7f]/.test(message)) throw new ToolRefusal('refused: a message is plain text');
       return git(['commit', '--no-verify', '--no-gpg-sign', '--only', `--message=${message}`, '--', ...some(practice, list)], { write: true });
     },
   },
 };
 
 function some(practice, list) {
-  if (!list.length) throw new Error('refused: name the exact files');
+  if (!list.length) throw new ToolRefusal('refused: name the exact files');
   return list.map((p) => literalPath(practice, p));
 }
 

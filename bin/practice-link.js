@@ -55,7 +55,7 @@ function version(file, protectedLaunch = false) {
     for (const name of ['CONFIG', 'DATA', 'STATE', 'CACHE']) env[`XDG_${name}_HOME`] = home;
     return execFile(line[0], line.slice(1), { env, cwd: home, timeout: 6000, killSignal: 'SIGKILL', maxBuffer: 4096 }, (error, out) => {
       fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-      resolve(error ? '' : (/v?(\d+\.\d+\.\d+\S*)\s*$/.exec(String(out).trim()) || [])[1] || '');
+      resolve(error ? '' : (/^(?:opencode )?v?(\d{1,4}\.\d{1,4}\.\d{1,4})$/.exec(String(out).trim()) || [])[1] || '');
     });
   });
 }
@@ -123,7 +123,7 @@ function createPractice({ engine, env = process.env, contained = true, ...more }
       return { ok: true, key: Boolean(known), model: known ? known.name : '' };
     } catch (error) {
       if (error instanceof Missing) return { ok: false, code: 'missing', message: error.message };
-      if (error.told) return { ok: false, code: error.code, message: error.message };
+      if (error.code === 'namespaces_blocked') return { ok: false, code: 'namespaces_blocked', message: require('./practice/contain.js').blocked() };
       return { ok: false, code: 'failed', message: 'Exercises can’t start: the safety check could not run.' };
     }
   }

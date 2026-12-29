@@ -176,7 +176,7 @@ if (process.argv[2] !== '--pinned-models') test('browser through the Go app, pra
         if (current.state === 'finished') assert.fail(JSON.stringify(current.chat.messages));
         return hasText(current, 'Stand-in received text.') && current;
       });
-      assert.ok(hasText(started, 'synthetic provider echoed [hidden]'));
+      assert.ok(hasText(started, 'The provider rejected the API key.'));
       const pids = family(process.pid).flatMap((pid) => {
         if (pid === process.pid || pid === child.pid) return [];
         const command = read(`/proc/${pid}/cmdline`);
@@ -342,7 +342,7 @@ async function verifyPinnedModels() {
       config.compaction = { keep: { tokens: 1 } }; // make a few short turns sufficient for manual compaction
       profile.writeProfile(dirs, config);
       server = await session.serve({ opencode: '/opt/opencode', practice: dirs.project, state: dirs.state, ownTable: false,
-        env: profile.environment({ dirs, provider, ripgrep: '/opt/rg', key: token[provider] }) });
+        env: profile.environment({ dirs, provider, ripgrep: '/opt/rg' }), secrets: { [profile.KEY_VARIABLES[provider]]: token[provider] } });
       const api = async (method, url, data) => {
         const result = await server.request(method, url, data);
         assert.ok(result.status >= 200 && result.status < 300, `${url}: ${JSON.stringify(result.body)}`);

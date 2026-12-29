@@ -12,6 +12,7 @@ const contain = require('./contain');
 const profile = require('./profile');
 const repository = require('./git');
 const { STOP_FILE } = require('./session');
+const { ToolRefusal } = profile;
 
 const [practice, state, engine, node] = process.argv.slice(2, 6);
 const contained = !process.argv.includes('--already-contained');
@@ -116,7 +117,7 @@ async function runTests() {
 function fileBytes(p) {
   const fd = fs.openSync(path.join(practice, repository.literalPath(practice, p)), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    if (fs.fstatSync(fd).size > MAX_FILE) throw new Error('refused: the file is too large');
+    if (fs.fstatSync(fd).size > MAX_FILE) throw new ToolRefusal('refused: the file is too large');
     return fs.readFileSync(fd);
   } finally { fs.closeSync(fd); }
 }
@@ -137,7 +138,10 @@ const job = text(80, { pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$' });
 const TOOLS = {
   run_tests: { description: 'Run test.js of the practice project.', properties: {}, required: [], run: () => runTests() },
   factory_transition: { description: 'nitm factory transition, with one JSON request.', properties: { request: text(65536) }, required: ['request'],
-    run: ({ request }) => { JSON.parse(request); return runEngine(['factory', 'transition'], request); } },
+    run: ({ request }) => {
+      try { JSON.parse(request); } catch { throw new ToolRefusal('refused: the request is not valid JSON'); }
+      return runEngine(['factory', 'transition'], request);
+    } },
   // Beside the others: a person may take a while.
   factory_wait: { description: `nitm factory wait <job>. Answers "timeout" after ${WAIT}.`, properties: { job }, required: ['job'], beside: true,
     run: (a) => runEngine(['factory', 'wait', a.job, '--timeout', WAIT]) },
@@ -157,9 +161,9 @@ function valid(schema, value) {
   return typeof value === 'string' && value.length <= schema.maxLength && (!schema.enum || schema.enum.includes(value)) && (!schema.pattern || new RegExp(schema.pattern).test(value));
 }
 
-let stopped = '';
+let stopped = false;
 async function perform(tool, args) {
-  if (stopped) throw new Error(stopped);
+  if (stopped) throw new ToolRefusal('refused: a safety checkpoint stopped the exercise');
   try {
     profile.checkpoint(practice);
     repository.assertRepository(practice);
@@ -167,8 +171,8 @@ async function perform(tool, args) {
     return `exit ${r.code}\n${r.out}`;
   } catch (e) {
     if (e instanceof profile.StopSession && !stopped) {
-      stopped = e.message;
-      fs.writeFileSync(path.join(state, STOP_FILE), stopped); // session.js ends OpenCode when it sees this
+      stopped = true;
+      fs.writeFileSync(path.join(state, STOP_FILE), '', { flag: 'wx', mode: 0o600 }); // existence alone requests a stop
       // No answer until then: an agent that is told at once could still use its own tools in between.
       await new Promise((ok) => setTimeout(ok, HOLD));
     }
@@ -180,11 +184,11 @@ let waiting = 0;
 let last = Promise.resolve();
 async function call(name, args) {
   const tool = Object.prototype.hasOwnProperty.call(TOOLS, name) && TOOLS[name];
-  if (!tool) throw new Error('unknown operation');
-  if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new Error('refused: wrong arguments');
+  if (!tool) throw new ToolRefusal('unknown operation');
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new ToolRefusal('refused: wrong arguments');
   const known = (k) => Object.prototype.hasOwnProperty.call(tool.properties, k);
-  if (Object.entries(args).some(([k, v]) => !known(k) || !valid(tool.properties[k], v)) || tool.required.some((k) => !Object.prototype.hasOwnProperty.call(args, k))) throw new Error('refused: wrong arguments');
-  if (waiting >= MAX_WAITING) throw new Error('refused: too many operations at once');
+  if (Object.entries(args).some(([k, v]) => !known(k) || !valid(tool.properties[k], v)) || tool.required.some((k) => !Object.prototype.hasOwnProperty.call(args, k))) throw new ToolRefusal('refused: wrong arguments');
+  if (waiting >= MAX_WAITING) throw new ToolRefusal('refused: too many operations at once');
   waiting += 1;
   try {
     if (tool.beside) return await perform(tool, args);
@@ -213,7 +217,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.method === 'tools/call') {
     return void call(params.name, params.arguments === undefined ? {} : params.arguments).then(
       (out) => reply({ result: { content: [{ type: 'text', text: out }] } }),
-      (e) => reply({ result: { isError: true, content: [{ type: 'text', text: String(e.message) }] } }));
+      (e) => reply({ result: { isError: true, content: [{ type: 'text', text: e instanceof ToolRefusal ? e.message : 'The practice operation could not complete.' }] } }));
   }
   return reply({ error: { code: -32601, message: 'no such method' } });
 });

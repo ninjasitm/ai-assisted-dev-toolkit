@@ -80,7 +80,7 @@ const beside = (command) => [AT.setpriv, '--pdeathsig', 'KILL', '--', ...command
  */
 function launch(command, { ownTable = true } = {}) {
   if (ownTable && spawnSync(OWN_TABLE[0], [...OWN_TABLE.slice(1), '/usr/bin/true'], { env: {}, stdio: 'ignore' }).status !== 0) {
-    throw Object.assign(new Error(blocked()), { code: 'namespaces_blocked', told: true });
+    throw Object.assign(new Error(blocked()), { code: 'namespaces_blocked' });
   }
   return { line: beside([...(ownTable ? OWN_TABLE : []), ...command]), complete: ownTable };
 }
@@ -254,7 +254,7 @@ async function selfTest({ node, engine, parent = os.tmpdir() }) {
     return { ok: true };
   };
   try { result = await check(); } catch (e) {
-    result = e.told ? no(e.code, e.message) : no('check_failed', `Exercises can't start: the safety check could not run (${e.code || 'error'}).`);
+    result = e.code === 'namespaces_blocked' ? no(e.code, blocked()) : no('check_failed', "Exercises can't start: the safety check could not run.");
   } finally {
     for (const l of lines) await l.family.end();
     if (victim) victim.kill('SIGKILL');
@@ -266,4 +266,4 @@ async function selfTest({ node, engine, parent = os.tmpdir() }) {
   return result;
 }
 
-module.exports = { supported, prerequisites, wrap, testCommand, beside, launch, follow, remains, shortPath, selfTest };
+module.exports = { supported, prerequisites, wrap, testCommand, beside, launch, follow, remains, shortPath, selfTest, blocked };

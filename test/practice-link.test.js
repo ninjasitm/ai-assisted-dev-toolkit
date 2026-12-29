@@ -94,7 +94,7 @@ test('OpenCode version never runs when its process table is unavailable', posix,
     const practice = createPractice({ env: { PATH: dir }, engine: () => { throw Error('unexpected'); } });
     const result = await practice.handle('exercise.check', {});
     assert.equal(result.code, 'namespaces_blocked');
-    assert.equal(result.message, 'process table unavailable');
+    assert.equal(result.message, contain.blocked());
     assert.equal(fs.existsSync(marker), false);
     await practice.close();
   } finally {

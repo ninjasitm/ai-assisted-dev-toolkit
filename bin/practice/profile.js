@@ -31,8 +31,10 @@ const INSTRUCTIONS = path.join(__dirname, 'operations.md');
 
 const rule = (action, resource, effect) => ({ action, resource, effect });
 
+/** A refusal whose fixed text the agent may read; any other error is reported without its text. */
+class ToolRefusal extends Error {}
 /** Something no exercise continues after: the whole OpenCode session ends, not only the operation. */
-class StopSession extends Error {}
+class StopSession extends ToolRefusal {}
 
 // An agent that may not edit may not change the repository or the job through an operation either.
 function limited(agents) {
@@ -118,7 +120,6 @@ function assertNoLinks(root) {
   if (fs.realpathSync(root) !== path.resolve(root)) throw new StopSession('refused link: the practice folder itself is reached through a link');
   const walk = (p) => {
     let s, names;
-    const name = path.relative(root, p) || '.';
     try {
       s = fs.lstatSync(p);
       names = s.isDirectory() ? fs.readdirSync(p) : [];
@@ -126,9 +127,9 @@ function assertNoLinks(root) {
       if (e.code === 'ENOENT' && p !== root) return; // removed by an edit while walking
       throw e;
     }
-    if (s.isSymbolicLink()) throw new StopSession(`refused link: ${name}`);
+    if (s.isSymbolicLink()) throw new StopSession('refused: a linked path in the practice folder');
     if (s.isDirectory()) return void names.forEach((n) => walk(path.join(p, n)));
-    if (!s.isFile() || s.nlink !== 1) throw new StopSession(`refused entry: ${name}`);
+    if (!s.isFile() || s.nlink !== 1) throw new StopSession('refused: a linked or special entry in the practice folder');
   };
   walk(root);
 }
@@ -138,13 +139,13 @@ function snapshot(source, parent) {
   const target = fs.mkdtempSync(path.join(parent, 'snap-'));
   const walk = (from, to) => {
     const stat = fs.lstatSync(from);
-    if (stat.isSymbolicLink()) throw new StopSession(`refused link: ${path.relative(source, from)}`);
+    if (stat.isSymbolicLink()) throw new StopSession('refused: a linked path in the practice folder');
     if (stat.isDirectory()) {
       if (to !== target) fs.mkdirSync(to, { mode: 0o700 });
       for (const n of fs.readdirSync(from)) if (!(to === target && n === '.git')) walk(path.join(from, n), path.join(to, n));
       return;
     }
-    if (!stat.isFile() || stat.nlink !== 1) throw new StopSession(`refused entry: ${path.relative(source, from)}`);
+    if (!stat.isFile() || stat.nlink !== 1) throw new StopSession('refused: a linked or special entry in the practice folder');
     const fd = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
     try {
       const open = fs.fstatSync(fd);
@@ -172,10 +173,10 @@ function assertNoManagedConfig() {
   for (const p of places) {
     try { fs.lstatSync(p); } catch (e) {
       if (e.code === 'ENOENT' || e.code === 'ENOTDIR') continue;
-      throw new StopSession(`managed OpenCode settings cannot be ruled out: ${p} (${e.code})`);
+      throw Object.assign(new StopSession('managed OpenCode settings could not be checked'), { code: 'managed_settings' });
     }
-    throw new StopSession(`managed OpenCode settings present: ${p}`);
+    throw Object.assign(new StopSession('managed OpenCode settings are present'), { code: 'managed_settings' });
   }
 }
 
-module.exports = { StopSession, OPERATIONS, WRITE_OPERATIONS, INSTRUCTIONS, writeProfile, snapshot, checkpoint, TOOLS, KEY_VARIABLES, policy, globalConfig, environment, assertNoLinks, assertNoManagedConfig };
+module.exports = { StopSession, ToolRefusal, OPERATIONS, WRITE_OPERATIONS, INSTRUCTIONS, writeProfile, snapshot, checkpoint, TOOLS, KEY_VARIABLES, policy, globalConfig, environment, assertNoLinks, assertNoManagedConfig };
