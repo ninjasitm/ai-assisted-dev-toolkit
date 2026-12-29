@@ -53,6 +53,7 @@ import (
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/roadmap"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/secrettext"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -169,7 +170,7 @@ func runMutating(repo *roadmap.Repo, root, stateDir string, out *Output, write b
 	}
 	if err != nil {
 		out.Outcome = roadmap.ErrorOutcome(err)
-		out.Message = err.Error()
+		out.Message = secrettext.Diagnostic(err.Error())
 		loadPending(out, nil, errors.New("state not read after failure"))
 		return out, out.Outcome.ExitCode(), nil
 	}
@@ -179,7 +180,7 @@ func runMutating(repo *roadmap.Repo, root, stateDir string, out *Output, write b
 		if out.Retired, err = retirePending(repo, st, res.Report.Roadmap); err != nil {
 			// The entries stay pending; the next sync tries again.
 			out.Outcome = contract.OutcomeWaiting
-			out.Message = "pending entries not retired: " + err.Error()
+			out.Message = "pending entries not retired: " + secrettext.Diagnostic(err.Error())
 		}
 	}
 	loadPending(out, st, serr)
@@ -249,6 +250,7 @@ func addFinding(out *Output, f roadmap.Finding) {
 		out.Truncated++
 		return
 	}
+	f.Message, f.Subject = secrettext.Diagnostic(f.Message), secrettext.Diagnostic(f.Subject)
 	out.Findings = append(out.Findings, f)
 }
 
@@ -267,7 +269,7 @@ func loadPending(out *Output, st *state.Store, serr error) {
 	out.StateAvailable = true
 	p, err := st.ListPending()
 	if err != nil {
-		out.Message = strings.TrimSpace(out.Message + " pending unreadable: " + err.Error())
+		out.Message = strings.TrimSpace(out.Message + " pending unreadable: " + secrettext.Diagnostic(err.Error()))
 	}
 	out.PendingCount = len(p)
 	if len(p) > maxPending {

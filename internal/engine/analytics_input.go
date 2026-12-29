@@ -36,7 +36,7 @@ var (
 )
 
 func analyticsLabel(s string) string {
-	if secretText.MatchString(s) {
+	if secretText(s) {
 		return "other"
 	}
 	return s

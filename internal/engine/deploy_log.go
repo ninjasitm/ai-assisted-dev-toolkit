@@ -89,7 +89,7 @@ func validDeployEnvironment(s string) bool {
 
 func deploySession() string {
 	session := runSessionID()
-	if len(session) > 256 || strings.ContainsFunc(session, unicode.IsSpace) || strings.ContainsFunc(session, unicode.IsControl) || secretText.MatchString(session) {
+	if len(session) > 256 || strings.ContainsFunc(session, unicode.IsSpace) || strings.ContainsFunc(session, unicode.IsControl) || secretText(session) {
 		return ""
 	}
 	return session
@@ -106,17 +106,28 @@ func deployOpenError(d *deployEntry) error {
 }
 
 func checkDeploySecrets(req any) error {
-	if field := deploySecret(reflect.ValueOf(req), ""); field != "" {
+	return checkCredentialInput(req, secretText)
+}
+
+func checkCredentialInput(req any, matches func(string) bool) error {
+	if field := inputCredential(reflect.ValueOf(req), "", matches); field != "" {
 		return refuse("secret_text", field+" appears to contain a credential; remove it and retry")
 	}
 	return nil
 }
 
 // Report structure, never the text or user-supplied map key that matched.
-func deploySecret(v reflect.Value, field string) string {
+func inputCredential(v reflect.Value, field string, matches func(string) bool) string {
+	if v.IsValid() && v.Type() == reflect.TypeFor[json.RawMessage]() {
+		var decoded any
+		if json.Unmarshal(v.Bytes(), &decoded) == nil {
+			return inputCredential(reflect.ValueOf(decoded), field, matches)
+		}
+		return ""
+	}
 	switch v.Kind() {
 	case reflect.String:
-		if secretText.MatchString(v.String()) {
+		if matches(v.String()) {
 			return field
 		}
 	case reflect.Struct:
@@ -126,26 +137,26 @@ func deploySecret(v reflect.Value, field string) string {
 			if name == "" {
 				name = strings.ToLower(spec.Name[:1]) + spec.Name[1:]
 			}
-			if found := deploySecret(v.Field(i), strings.TrimPrefix(field+"."+name, ".")); found != "" {
+			if found := inputCredential(v.Field(i), strings.TrimPrefix(field+"."+name, "."), matches); found != "" {
 				return found
 			}
 		}
 	case reflect.Array, reflect.Slice:
 		for i := range v.Len() {
-			if found := deploySecret(v.Index(i), field+"[]"); found != "" {
+			if found := inputCredential(v.Index(i), field+"[]", matches); found != "" {
 				return found
 			}
 		}
 	case reflect.Map:
 		for entry := v.MapRange(); entry.Next(); {
 			for _, part := range []reflect.Value{entry.Key(), entry.Value()} {
-				if found := deploySecret(part, field+"[entry]"); found != "" {
+				if found := inputCredential(part, field+"[entry]", matches); found != "" {
 					return found
 				}
 			}
 		}
 	case reflect.Interface, reflect.Pointer:
-		return deploySecret(v.Elem(), field)
+		return inputCredential(v.Elem(), field, matches)
 	}
 	return ""
 }

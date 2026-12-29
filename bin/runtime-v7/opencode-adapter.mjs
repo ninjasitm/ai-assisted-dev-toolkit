@@ -413,9 +413,12 @@ function plain({ argv, cwd }) {
 }
 
 // `gh api` and its equivalents creating or merging a request.
+const pinnedSHA = values => values.length === 1 && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(values[0]) ? values[0] : undefined
+
 function apiAction({ argv, cwd }) {
   if (!/^(gh|glab|bkt)$/.test(argv[0]) || argv[1] !== "api") return null
-  let method, fields = false, endpoint = ""
+  let method, fields = false, endpoint = "", opaque = false
+  const pins = []
   for (let i = 2; i < argv.length; i++) {
     const word = argv[i]
     const joined = /^(?:-X|--method=)(.+)$/.exec(word)
@@ -423,14 +426,32 @@ function apiAction({ argv, cwd }) {
     else if (word === "-X" || word === "--method") method = argv[++i]
     else if (/^(-[fFd]|--field|--raw-field|--input|--data)/.test(word)) {
       fields = true
-      if (/^(-[fFd]|--field|--raw-field|--input|--data)$/.test(word)) i++
+      const [, flag, joined] = /^(-[fFd]|--field|--raw-field|--input|--data)(.*)$/.exec(word)
+      const value = joined ? joined.replace(/^=/, "") : argv[++i]
+      if (/^(--input|--data|-d)$/.test(flag)) opaque = true
+      else if (value?.startsWith("sha=")) pins.push(value.slice(4))
     } else if (/^(-H|--header|-q|--jq|-t|--template|--cache|-p|--preview)$/.test(word)) i++
     else if (!word.startsWith("-")) endpoint ||= word.split("?")[0].replace(/\/$/, "")
   }
   if (!/^(post|put)$/i.test(method ?? (fields ? "post" : "get"))) return null
   const merge = /(?:^|\/)(?:pulls|merge_requests|pullrequests)\/([^/]+)\/merge$|(?:^|\/)merges$/.exec(endpoint)
-  if (merge) return { action: "merge", cwd, ref: "HEAD", target: `pr:${merge[1] ?? "current"}` }
+  if (merge) return { action: "merge", cwd, target: `pr:${merge[1] ?? "current"}`,
+    revision: opaque || argv[0] === "bkt" || !/^[1-9]\d*$/.test(merge[1] ?? "") ? undefined : pinnedSHA(pins) }
   return /(^|\/)(pulls|merge_requests|pullrequests)$/.test(endpoint) ? { action: "pr", cwd } : null
+}
+
+function forgeMerge({ argv, cwd }) {
+  const flag = argv[0] === "gh" ? "--match-head-commit" : argv[0] === "glab" ? "--sha" : null
+  let request
+  const pins = []
+  for (let i = 3; i < argv.length; i++) {
+    const word = argv[i], [key] = word.split("=")
+    if (word === "--") { request ??= argv[i + 1]; break }
+    if (key === flag) pins.push(word === key ? argv[++i] : word.slice(key.length + 1))
+    else if (/^(-[btsSR]|--body|--body-file|--subject|--message|--author-email|--squash-message)$/.test(word)) i++
+    else if (!word.startsWith("-")) request ??= word
+  }
+  return { action: "merge", cwd, target: `pr:${request ?? "current"}`, revision: pinnedSHA(pins) }
 }
 
 // Recognized push, PR, merge, publish and deploy commands, each with the
@@ -447,7 +468,7 @@ export function shellActions(commands, preview) {
     const { argv, cwd } = command
     if (harmless(argv)) continue
     const git = gitCommand(command)
-    const [, a, b, c] = argv
+    const [, a, b] = argv
     const factory = factoryArgs(argv)
     const api = apiAction(command)
     const forge = argv[0] === "gh" && a === "pr" || argv[0] === "glab" && a === "mr" || argv[0] === "bkt" && a === "pr"
@@ -466,7 +487,7 @@ export function shellActions(commands, preview) {
       actions.push({ action: "merge", cwd: git.cwd, ref: source.at(-1) ?? "@{upstream}" })
     } else if (["publish", "merge"].includes(factory?.[0])) actions.push({ action: "publish", cwd })
     else if (forge && /^(create|new)$/.test(b)) actions.push({ action: "pr", cwd })
-    else if (forge && /^(merge|accept)$/.test(b)) actions.push({ action: "merge", cwd, ref: "HEAD", target: `pr:${c && !c.startsWith("-") ? c : "current"}` })
+    else if (forge && /^(merge|accept)$/.test(b)) actions.push(forgeMerge(command))
     else if (deploys(argv) || preview?.every((word, i) => word === argv[i])) actions.push({ action: "deploy", cwd, ref: "HEAD", target: given.argv.join(" ") })
   }
   return actions
@@ -474,8 +495,8 @@ export function shellActions(commands, preview) {
 
 // Merge and deploy carry their exact destination and the full commit; the engine
 // refuses one whose commit cannot be read without running git.
-function subject({ action, cwd, ref, target }) {
-  if (!ref) return { action }
+function subject({ action, cwd, ref, target, revision }) {
+  if (!ref) return { action, ...(target !== undefined ? { target: target.slice(0, 512) } : {}), ...(revision ? { revision } : {}) }
   let found
   try { found = gitRef(cwd, ref) } catch {}
   return { action, target: (target ?? (found?.sha ? found.branch : ref)).slice(0, 512), ...(found?.sha ? { revision: found.sha } : {}) }

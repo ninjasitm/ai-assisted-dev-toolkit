@@ -29,7 +29,6 @@ const MAX_CONFIG = 1 << 20;
 const CLAUDE_SETTINGS = '.claude/settings.json';
 
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
-const redact = (text) => String(text).replace(/\/\/[^/@\s]+@/g, '//***@');
 
 // ---- OpenCode configuration text ----
 
@@ -153,20 +152,39 @@ function keptEntry(key, current, template) {
 
 // ---- Binaries and commands ----
 
+function action(args) {
+  if (args[0] === '--version') return '--version';
+  if (args[0] === 'plugin') {
+    if (args[1] === 'marketplace' && args[2] === 'list') return 'plugin marketplace list --json';
+    if (args[1] === 'marketplace' && args[2] === 'add') return 'plugin marketplace add';
+    if (args[1] === 'list') return 'plugin list --json';
+    if (args[1] === 'add') return 'plugin add';
+    if (args[1] === 'remove') return 'plugin remove';
+    if (args[1] === 'install') return 'plugin install';
+    if (args[1] === 'uninstall') return 'plugin uninstall';
+  }
+  return 'setup plugin command';
+}
+
 function run(bin, args, cwd, timeout, project = cwd) {
-  const r = spawnSync(...hostCommand(bin, args, {
-    cwd, encoding: 'utf8', timeout, killSignal: 'SIGKILL', shell: false,
-    stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 << 20,
-  }, process.platform, project));
+  let r;
+  try {
+    r = spawnSync(...hostCommand(bin, args, {
+      cwd, encoding: 'utf8', timeout, killSignal: 'SIGKILL', shell: false,
+      stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 16 << 20,
+    }, process.platform, project));
+  } catch (_) {
+    r = {};
+  }
   if (!r.error && r.status === 0) return r.stdout;
-  const tail = redact((r.stderr || r.stdout || '').trim().split('\n').slice(-5).join(' | ')).slice(0, 600);
-  const why = r.error ? (r.error.code === 'ETIMEDOUT' ? 'timed out' : r.error.message) : `exit ${r.status}`;
-  throw new Error(`${path.basename(bin)} ${args.join(' ')} failed (${why})${tail ? `: ${tail}` : ''}`);
+  const why = r.error?.code === 'ETIMEDOUT' ? 'timed out'
+    : Number.isInteger(r.status) ? `exit ${r.status}` : 'could not run to completion';
+  throw new Error(`${path.basename(bin)} ${action(args)} failed (${why}). Run the host command by hand for details; for changes see the --dry-run preview`);
 }
 
 function runJson(bin, args, cwd, project = cwd) {
   const out = run(bin, args, cwd, 60000, project);
-  try { return JSON.parse(out); } catch (_) { throw new Error(`${path.basename(bin)} ${args.join(' ')} returned no JSON`); }
+  try { return JSON.parse(out); } catch (_) { throw new Error(`${path.basename(bin)} ${action(args)} returned no JSON; run the host command by hand for details`); }
 }
 
 // ---- Hosts ----

@@ -69,6 +69,56 @@ func TestLocalRoadmap(t *testing.T) {
 	}
 }
 
+func TestInvalidRoadmapDiagnosticsDoNotRepeatCredentials(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	root := t.TempDir()
+	valid := `{"schemaVersion":1,"initiatives":[{"id":"I-1","title":"x","status":"planned","prds":["docs/prd.md"],"dependsOn":["I-2"],"phases":[{"id":"P-1","title":"p","stories":["US-1"]}]},{"id":"I-2","title":"y","status":"planned"}]}`
+	for _, tc := range []struct{ field, value string }{
+		{`"I-1"`, `"` + marker + `"`},
+		{`"planned"`, `"` + marker + `"`},
+		{`"I-2"`, `"` + marker + `"`},
+		{`"P-1"`, `"` + marker + `"`},
+		{`"US-1"`, `"` + marker + `"`},
+		{`"docs/prd.md"`, `"../` + marker + `"`},
+		{`"x"`, `{"wrongType":"` + marker + `"}`},
+	} {
+		write(t, filepath.Join(root, "docs", "roadmap.json"), strings.Replace(valid, tc.field, tc.value, 1))
+		for _, cmd := range []struct {
+			name string
+			args []string
+		}{{"roadmap validate", nil}, {"roadmap sync", []string{"--write"}}} {
+			out := cli(t, root, cmd.name, "", contract.ExitFailure, cmd.args...)
+			if strings.Contains(out, marker) {
+				t.Errorf("%s %s: credential reached stdout", cmd.name, tc.field)
+			}
+		}
+	}
+	write(t, filepath.Join(root, "docs", "roadmap.json"), valid)
+	write(t, filepath.Join(root, "docs", "prd.md"), "# "+marker+"\nRoadmap initiative: "+marker+"\n### US-1 "+marker+"\n")
+	cli(t, root, "roadmap sync", "", contract.ExitOK, "--write")
+	if out := cli(t, root, "roadmap validate", "", contract.ExitOK); strings.Contains(out, marker) {
+		t.Fatal("PRD heading was echoed")
+	}
+}
+
+func TestMalformedContinuationInputDoesNotRepeatCredentials(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	root := t.TempDir()
+	for _, tc := range []string{
+		`{"schemaVersion":1,"command":"resume","job":"%s","repository":"repo"}`,
+		`{"schemaVersion":1,"command":"%s","job":"001-test","repository":"repo"}`,
+		`{"schemaVersion":1,"command":"resume","job":"001-test","repository":{"unsupported":"%s"}}`,
+		`{"schemaVersion":1,"command":"resume","job":"001-test","repository":"repo","verification":[{"kind":"%s"}]}`,
+		`{"schemaVersion":1,"command":"resume","job":"001-test","repository":"repo","workflow":{"mode":"%s"}}`,
+	} {
+		var out bytes.Buffer
+		code := Run(context.Background(), []string{"ci", "resume", "--root", root, "--state", filepath.Join(root, "state")}, strings.NewReader(fmt.Sprintf(tc, marker)), &out)
+		if code == contract.ExitOK || strings.Contains(out.String(), marker) {
+			t.Errorf("invalid input was accepted or repeated: code=%d", code)
+		}
+	}
+}
+
 func TestWorkflowPreview(t *testing.T) {
 	root := t.TempDir()
 	request := `{"schemaVersion":1,"job":{"id":"abc","revision":"v1"},"mode":"factory","intakeRevision":"r","assessmentRevision":"r"}`

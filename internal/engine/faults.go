@@ -27,8 +27,8 @@ func decodeFault(err error) string {
 	case errors.Is(err, contract.ErrUnsupportedVersion):
 		return base + ": schemaVersion must be 1"
 	}
-	if _, name, ok := strings.Cut(err.Error(), "json: unknown field "); ok {
-		return base + ": unknown field " + clip(name)
+	if strings.Contains(err.Error(), "json: unknown field ") {
+		return base + ": unknown field"
 	}
 	return base
 }

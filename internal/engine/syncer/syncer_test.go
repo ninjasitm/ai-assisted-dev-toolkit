@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,6 +66,28 @@ func setup(t *testing.T) (*Service, *testHost) {
 func source() contract.PendingReconciliation {
 	return contract.PendingReconciliation{SchemaVersion: contract.SchemaVersion, Feature: "F-1", Source: contract.SourceRef{Kind: contract.SourceDocument, Ref: "feature.md"}, RecordedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 }
+
+func TestInvalidPendingInputDoesNotRepeatCredentials(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	s, _ := setup(t)
+	for _, mutate := range []func(*contract.PendingReconciliation){
+		func(p *contract.PendingReconciliation) { p.Feature = marker },
+		func(p *contract.PendingReconciliation) { p.Source.Kind = marker },
+		func(p *contract.PendingReconciliation) { p.Source.Digest = marker },
+		func(p *contract.PendingReconciliation) { p.LastResult = marker },
+	} {
+		for _, readOnly := range []bool{false, true} {
+			p := source()
+			mutate(&p)
+			report, err := s.Sync(context.Background(), []contract.PendingReconciliation{p}, nil, readOnly)
+			data, _ := json.Marshal(report)
+			if strings.Contains(string(data), marker) || err != nil && strings.Contains(err.Error(), marker) {
+				t.Errorf("invalid pending source repeated credential (preview=%v)", readOnly)
+			}
+		}
+	}
+}
+
 func TestSynchronizationAuthorizationOfflineAndReplay(t *testing.T) {
 	s, h := setup(t)
 	a := &adapter{}

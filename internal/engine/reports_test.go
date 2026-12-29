@@ -125,7 +125,7 @@ func TestRefusalsNameTheFault(t *testing.T) {
 	number := r.cas("update", map[string]any{"set": map[string]any{"size": "small"}})
 	number["expectedRevision"] = 7
 	named(number, "invalid_request", "expectedRevision")
-	named(r.cas("update", map[string]any{"colour": "SECRET"}), "invalid_request", "colour")
+	named(r.cas("update", map[string]any{"colour": "SECRET"}), "invalid_request", "unknown field")
 	named(r.cas("update", map[string]any{"set": map[string]any{"owner": "SECRET"}}), "field_not_settable", "owner")
 	named(r.cas("update", map[string]any{"unset": []string{"toolkit"}}), "field_not_settable", "toolkit")
 	named(map[string]any{"op": "create", "job": "002-x", "record": map[string]any{"owner": "SECRET"}}, "field_not_settable", "owner")

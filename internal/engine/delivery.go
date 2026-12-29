@@ -666,6 +666,9 @@ func (f *factoryRun) activeRunSession() (string, error) {
 }
 
 func (f *factoryRun) deliveryRun() (*autonomousRun, error) {
+	if isPractice(f.repo) {
+		return nil, nil // An exercise never has an autonomous run or account consent.
+	}
 	c, err := f.readConsent()
 	if err != nil || !c.Run.active(f.runStore()) || c.Run.Session == "" {
 		return nil, err

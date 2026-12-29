@@ -88,7 +88,7 @@ func (s *Store) latestPending(f contract.FeatureID, create bool) (pendingState, 
 		st.resolution = &r
 		return st, nil
 	}
-	if err := dec.Decode(&st.entry); err != nil || st.entry.Feature != f {
+	if err := dec.Decode(&st.entry); err != nil || st.entry.Feature != f || st.entry.Validate() != nil {
 		return st, fmt.Errorf("%w: pending %s", ErrCorrupt, f)
 	}
 	return st, nil

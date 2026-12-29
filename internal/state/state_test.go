@@ -528,6 +528,23 @@ func TestPendingListOrder(t *testing.T) {
 	}
 }
 
+func TestPendingListDoesNotReturnStructurallyInvalidRecord(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	s := newStore(t, Options{})
+	p := contract.PendingReconciliation{SchemaVersion: 1, Feature: "F-1", RecordedAt: time.Now(),
+		Source: contract.SourceRef{Kind: contract.SourceDocument, Ref: "feature.md"}, LastResult: marker}
+	dir, err := s.pendingDir(p.Feature, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.commit(dir, 1, false, p); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ListPending(); len(got) != 0 || !errors.Is(err, ErrCorrupt) || strings.Contains(err.Error(), marker) {
+		t.Fatalf("invalid saved record was reported: count=%d err=%v", len(got), err)
+	}
+}
+
 func TestAnalyticsDedupAndPrivacy(t *testing.T) {
 	s := newStore(t, Options{})
 	c := startedOn(t, s)

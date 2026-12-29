@@ -656,3 +656,10 @@ func TestStatusChangeRemoteProgressNoMarkdownDiff(t *testing.T) {
 		t.Fatal("render must be pure")
 	}
 }
+func TestRenderKeepsMultilineTrackerRefsInsideCode(t *testing.T) {
+	const bad = "one\n\n<img>"
+	got := trackerLine([]contract.TrackerRef{{Connection: "example", ID: "1", Key: bad, Project: "part`x"}})
+	if got != "`example:one  <img>` (project `` part`x ``)" {
+		t.Fatalf("tracker ref can break its code span: %q", got)
+	}
+}

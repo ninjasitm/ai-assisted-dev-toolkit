@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/secrettext"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -366,7 +367,7 @@ func (f *factoryRun) recordPublication(j state.Job, w approvedWork, address stri
 
 var (
 	// secretText is what common credentials look like. It cannot know them all.
-	secretText = regexp.MustCompile(`(?i)\bgh[pousr]_[a-z0-9]{20,}|\bgithub_pat_[a-z0-9_]{20,}|\bgl(?:pat|dt|rt|cbt|ptt|agent|oas|soat|ft|imt)-[a-z0-9_.-]{16,}|\bAT(?:ATT|CTT|BB)[a-z0-9_=-]{16,}|\bsk-[a-z0-9_-]{20,}|\bxox[abeprs]-[a-z0-9-]{10,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[a-z0-9_-]{30,}|\bnpm_[a-z0-9]{30,}|\beyJ[a-z0-9_-]{10,}\.eyJ[a-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|[a-z][a-z0-9+.-]*://[^\s/:@]*:[^\s/@]+@|\b(?:password|passwd|secret|token|api[_-]?key)\b["']?\s*[:=]\s*["']?[^\s"']{8,}`)
+	secretText = secrettext.MatchString
 	// localPath is a path of a computer, not one of a website or repository.
 	localPath = regexp.MustCompile(`(?i)(^|[\s"'` + "`" + `(<\[=@:,;|])(?:file:///?|(?:/(?:home|users|root|tmp|var|etc|opt|mnt|media|private|srv|run|usr|volumes|workspaces?|proc|dev)(?:/|\b)|~[a-z0-9_-]*/|[a-z]:[\\/]|\\\\)[^\s"'` + "`" + `)>\]|]*)[^\s"'` + "`" + `)>\],;|]*`)
 )
@@ -376,9 +377,16 @@ const hiddenPath = "[local path]"
 // public hides this computer's paths in s and refuses what looks like a
 // credential: the person approved a text, so it is not changed silently in a way
 // that matters.
-func (f *factoryRun) public(s string) (string, error) {
-	if secretText.MatchString(s) {
-		return "", refuse("text_unsafe", "the job's name or change summary seems to hold a credential; remove it, publish the approval again and have it approved")
+func checkPublicText(part, s string) error {
+	if secretText(s) {
+		return refuse("text_unsafe", "the pull request "+part+" seems to hold a credential; remove it from the source before publishing")
+	}
+	return nil
+}
+
+func (f *factoryRun) public(part, s string) (string, error) {
+	if err := checkPublicText(part, s); err != nil {
+		return "", err
 	}
 	home, _ := accountHome()
 	for _, dir := range []string{f.repo.Checkout, f.repo.Main, f.repo.Common, f.stateDir, home} {
@@ -414,13 +422,16 @@ func plainLine(s string) string {
 // was approved, the names of its test results and the reviewed commit.
 func (f *factoryRun) requestText(j state.Job, summary, sha string) (title, body string, err error) {
 	name := text(j.Factory, "feature")
-	if title, err = f.public(name); err != nil {
+	if err = checkPublicText("title", name); err != nil {
 		return "", "", err
 	}
-	if title = plainLine(title); title == "" {
+	if title = plainLine(name); title == "" {
 		title = "Factory job " + j.ID
 	}
-	if summary, err = f.public(summary); err != nil {
+	if title, err = f.public("title", title); err != nil {
+		return "", "", err
+	}
+	if err = checkPublicText("body", summary); err != nil {
 		return "", "", err
 	}
 	summary = strings.Map(func(r rune) rune {
@@ -430,9 +441,20 @@ func (f *factoryRun) requestText(j state.Job, summary, sha string) (title, body 
 		return -1
 	}, strings.ReplaceAll(summary, "\r\n", "\n"))
 	var b strings.Builder
+	var rawErr error
+	checkBody := func(s string) {
+		if rawErr == nil {
+			rawErr = checkPublicText("body", s)
+		}
+	}
+	bodyLine := func(s string) string {
+		checkBody(s)
+		return plainLine(s)
+	}
 	b.WriteString(strings.TrimSpace(summary) + "\n\nTest evidence:\n")
 	for _, e := range currentEvidence(j.Evidence, sha) {
 		if isResult(e) {
+			checkBody(e.Ref)
 			b.WriteString("- " + plainLine(path.Base(e.Ref)) + "\n")
 		}
 	}
@@ -441,17 +463,23 @@ func (f *factoryRun) requestText(j state.Job, summary, sha string) (title, body 
 	for _, d := range readDecisions(j) {
 		if d.Status == statusRecorded && d.input().Source == "oracle" && !d.Stale {
 			oracle = true
-			b.WriteString("\nDecided by Oracle: " + plainLine(d.Kind) + " (" + plainLine(strings.Join(selectedLabels(d), ", ")) + ").")
+			labels := selectedLabels(d)
+			for _, label := range labels {
+				checkBody(label)
+			}
+			b.WriteString("\nDecided by Oracle: " + bodyLine(d.Kind) + " (" + plainLine(strings.Join(labels, ", ")) + ").")
 		}
 	}
 	if oracle {
 		for _, row := range f.humanQARows(j) {
-			shown, err := f.public(row)
-			if err != nil {
-				return "", "", err
-			}
-			b.WriteString("\nHuman check not run: " + plainLine(shown))
+			b.WriteString("\nHuman check not run: " + bodyLine(row))
 		}
 	}
-	return title, b.String(), nil
+	if rawErr != nil {
+		return "", "", rawErr
+	}
+	if body, err = f.public("body", b.String()); err != nil {
+		return "", "", err
+	}
+	return title, body, nil
 }

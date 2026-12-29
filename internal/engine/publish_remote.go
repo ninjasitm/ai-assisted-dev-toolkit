@@ -58,6 +58,11 @@ func (f *factoryRun) publishTo(base string) (_ destination, resultErr error) {
 		}
 	}()
 	push, from := f.pushRemote(base)
+	for _, name := range []string{push, from} {
+		if strings.ContainsAny(name, ":@") || secretText(name) {
+			return destination{}, refuse("remote_credentials", "a Git remote setting contains an address or credential instead of a remote name; use `git config` to set branch.<base>.remote, branch.<base>.pushRemote or remote.pushDefault to a named remote, then try again")
+		}
+	}
 	d := destination{remote: push}
 	urls, pushes := f.values("remote."+push+".url"), f.values("remote."+push+".pushurl")
 	if len(urls) == 0 && len(pushes) == 0 {
@@ -130,7 +135,7 @@ func (d *destination) parse() error {
 	if a == "" || a[0] == '-' || strings.Contains(a, "::") {
 		return unsupported
 	}
-	if secretText.MatchString(a) {
+	if secretText(a) {
 		return errAddressSecret
 	}
 	switch m := shortAddress.FindStringSubmatch(a); {

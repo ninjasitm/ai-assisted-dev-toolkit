@@ -411,6 +411,35 @@ test('watch: falls back to a one-shot status when stdout is not a TTY', () => {
   assert.equal(stdout.output(), NO_JOBS_LINE);
 });
 
+test('watch: malformed job diagnostics do not echo file contents', () => {
+  const root = path.join(tmp(), 'factory', 'jobs');
+  const id = '001-damaged';
+  const marker = 'ghp_FAKEMARKERabcdefghijklmnopqrstuv';
+  const dir = writeJob(root, id, { id, feature: 'Ordinary job', stage: 'build', decision: { prompt: marker } });
+  const child = spawnSync(process.execPath, ['-e', `
+    const { EventEmitter } = require('node:events');
+    const fs = require('node:fs');
+    const [watch, cwd, file, id, marker] = process.argv.slice(1);
+    const stdout = Object.assign(new EventEmitter(), { isTTY: true, columns: 120, rows: 24, write: s => process.stdout.write(s) });
+    const stdin = Object.assign(new EventEmitter(), { isTTY: true, setRawMode() {}, pause() {}, resume() {} });
+    let tick;
+    globalThis.setInterval = fn => { tick = fn; };
+    require(watch).cmdFactoryWatch(cwd, {}, { stdout, stdin });
+    fs.writeFileSync(file, '{"id":"' + id + '","feature":"' + marker + '"');
+    tick();
+    fs.writeFileSync(file, JSON.stringify({ id, feature: { wrongType: marker }, stage: [marker], round: marker }));
+    tick();
+    // Date.parse cannot coerce this damaged value; exercise the real crash handler.
+    fs.writeFileSync(file, JSON.stringify({ id, updatedAt: { toString: marker, valueOf: marker } }));
+    tick();
+    stdin.emit('keypress', 'q', { name: 'q' });
+  `, require.resolve('../bin/factory-watch.js'), cwdOf(root), path.join(dir, 'job.json'), id, marker], { encoding: 'utf8' });
+  assert.ok(child.status === 0 || child.status === 1);
+  assert.match(child.stdout, /Ordinary job/);
+  if (child.status === 1) assert.match(child.stderr, /TypeError/);
+  assert.ok(!(child.stdout + child.stderr).includes(marker));
+});
+
 // Starts the live view on fake streams. `press` feeds raw terminal input to stdin.
 // The caller must quit the view (press 'q') so its timer and listeners are cleaned up.
 function startWatch() {

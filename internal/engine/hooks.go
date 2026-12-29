@@ -292,25 +292,70 @@ func (f *factoryRun) decide(in gateRequest, b receipt) (gateReply, contract.Exit
 
 // gateJob is what job j says about the action.
 func (f *factoryRun) gateJob(in gateRequest, j state.Job) (gateReply, contract.ExitCode) {
-	if !isPractice(f.repo) && (in.Action == "deploy" || in.Action == "pr" || in.Action == "merge" && strings.HasPrefix(in.Target, "pr:")) {
+	if !isPractice(f.repo) && (in.Action == "deploy" || in.Action == "merge" && strings.HasPrefix(in.Target, "pr:")) {
 		p, preview := f.preview()
-		if c, err := f.readConsent(); err == nil && !(in.Action == "deploy" && preview && p.deployTarget(in.Target)) {
-			found := false
+		if c, err := f.readConsent(); err == nil && c.openDeploy("") != nil && in.Target != "" && len(in.Target) <= 1024 &&
+			!(in.Action == "deploy" && preview && p.deployTarget(in.Target)) {
+			revision := in.Revision
+			var envs []string
+			var guide deployGuide
+			if in.Action == "deploy" {
+				data, _ := readArtifact(f.repo.Main, "DEPLOY.md")
+				guide = parseDeployGuide(string(data))
+				envs = deployTargetEnvironments(in.Target, guide)
+				// The adapter reads tag refs directly, so an annotated tag
+				// arrives as its object ID rather than the commit it names.
+				if objectName.MatchString(revision) && !slices.ContainsFunc(c.Deploys, func(d deployEntry) bool {
+					return d.Commit == revision || d.MergeCommit == revision
+				}) {
+					if sha, err := f.repo.rev(revision); err == nil {
+						revision = sha
+					}
+				}
+			}
+			var blocked error
+			var wrongCheckout *deployEntry
 			for _, d := range c.Deploys {
 				if d.Result != "" {
 					continue
 				}
-				found = true
-				if err := f.mayDeploy(context.Background(), c, deployInput{Environment: d.Environment, Commit: d.Commit}, deployCheck{use: true, actor: &in.SessionID}); err != nil {
+				if revision != "" && revision != d.Commit && revision != d.MergeCommit {
+					if in.Action == "deploy" && d.Session == in.SessionID && matchesDeployEnvironments(envs, d.Environment, guide) {
+						wrongCheckout = &d
+					}
+					continue
+				}
+				if in.Action == "merge" {
+					if revision == "" || !f.deployRequestMatches(d.Job, in.Target) {
+						continue
+					}
+				} else if revision == "" && len(envs) == 0 || !matchesDeployEnvironments(envs, d.Environment, guide) {
+					continue
+				}
+				commit := revision
+				if commit == "" {
+					commit = d.Commit
+				}
+				if err := f.mayDeploy(context.Background(), c, deployInput{Environment: d.Environment, Commit: commit}, deployCheck{use: true, actor: &in.SessionID}); err != nil {
 					if errors.Is(err, ErrGitUnavailable) {
 						return gateSays(gateError, err.Error())
 					}
-					return gateSays(gateRefuse, err.Error())
+					blocked = err
+					continue
 				}
-			}
-			if found {
 				return gateSays(gateAllow, "")
 			}
+			if blocked != nil {
+				return gateSays(gateRefuse, blocked.Error())
+			}
+			if in.Action == "merge" {
+				return gateSays(gateRefuse, "Name the request and pin the open deploy's commit with `gh pr merge --match-head-commit` or `glab mr merge --sha`, or use `nitm factory merge` for the approved job.")
+			}
+			if wrongCheckout != nil {
+				return gateSays(gateRefuse, "The open deploy to "+wrongCheckout.Environment+" is for "+wrongCheckout.Commit+
+					". Run from a checkout of "+wrongCheckout.Commit+" or record the intended deploy with `nitm factory deploy-log`; to roll back, record the last verified commit as a restore.")
+			}
+			return gateSays(gateRefuse, "Use the commit and environment of the open deploy, or record the intended deploy with `nitm factory deploy-log` first.")
 		}
 	}
 	if cleaned(j) {
@@ -349,6 +394,9 @@ func (f *factoryRun) gateJob(in gateRequest, j state.Job) (gateReply, contract.E
 	if in.Target == "" || len(in.Target) > 1024 || (in.Revision != "" && !objectName.MatchString(in.Revision)) {
 		return gateSays(gateError, gateMismatch)
 	}
+	if in.Action == "merge" && strings.HasPrefix(in.Target, "pr:") {
+		return verdictOf(f.gateMerge(j, list, in.Action, in.Target, in.Revision))
+	}
 	if in.Revision == "" {
 		return gateSays(gateRefuse, "Name the branch or full commit for this "+in.Action+" so the job can check it.")
 	}
@@ -356,6 +404,98 @@ func (f *factoryRun) gateJob(in gateRequest, j state.Job) (gateReply, contract.E
 		return verdictOf(f.gateDeploy(j, in.Target, in.Revision))
 	}
 	return verdictOf(f.gateMerge(j, list, in.Action, in.Target, in.Revision))
+}
+
+func canonicalDeployEnv(env string, guide deployGuide) string {
+	if env == "prod" && (guide["prod"] == nil || guide["production"] == nil) {
+		return "production"
+	}
+	return env
+}
+
+func matchesDeployEnvironments(named []string, reserved string, guide deployGuide) bool {
+	return !slices.ContainsFunc(named, func(env string) bool {
+		return canonicalDeployEnv(env, guide) != canonicalDeployEnv(reserved, guide)
+	})
+}
+
+func (f *factoryRun) deployRequestMatches(job, target string) bool {
+	if job == "" {
+		return true // No request was recorded for this deployment.
+	}
+	j, err := f.jobOf(job)
+	if err != nil {
+		return false
+	}
+	address := readPublication(j).URL
+	return address == "" || target == "pr:"+path.Base(address) || target == "pr:"+address
+}
+
+// The adapter supplies a command, not a provider-verified environment. Match
+// explicit environment selectors; do not guess from implicit tool defaults.
+func deployTargetEnvironments(target string, guide deployGuide) (envs []string) {
+	words := strings.Fields(target)
+	if len(words) == 0 {
+		return nil
+	}
+	tool := path.Base(words[0])
+	scriptTool := slices.Contains([]string{"npm", "pnpm", "yarn", "bun"}, tool)
+	known := func(env string) {
+		env = canonicalDeployEnv(strings.ToLower(env), guide)
+		if env == "prod" || env == "production" {
+			envs = append(envs, env)
+			return
+		}
+		for name, section := range guide {
+			if section != nil && name != "rules" && name != "merging" && canonicalDeployEnv(name, guide) == env {
+				envs = append(envs, env)
+				break
+			}
+		}
+	}
+	if len(words) > 1 && scriptTool {
+		script := words[1]
+		if script == "run" && len(words) > 2 {
+			script = words[2]
+		}
+		if env, ok := strings.CutPrefix(script, "deploy:"); ok {
+			known(env)
+		}
+	}
+	if len(words) > 1 && strings.HasPrefix(tool, "deploy.") {
+		known(words[1])
+	}
+	for i, word := range words[1:] {
+		flag, env, assigned := strings.Cut(word, "=")
+		switch {
+		case word == "--":
+			if !scriptTool {
+				return envs
+			}
+		case (tool == "make" || tool == "just") && strings.HasPrefix(word, "deploy-") &&
+			!slices.Contains([]string{"-C", "--directory", "-f", "--file", "--makefile", "-I", "--include-dir"}, words[i]):
+			known(strings.TrimPrefix(word, "deploy-"))
+		case tool == "kubectl" && flag == "--context":
+			if !assigned && i+2 < len(words) {
+				env = words[i+2]
+			}
+			known(env)
+		case (words[0] == "vercel" || words[0] == "netlify") && (word == "--prod" || words[0] == "vercel" && word == "--production"):
+			envs = append(envs, "production")
+		case tool != "vercel" && flag == "--env" || flag == "--environment" || flag == "--stage" || flag == "--config-env" ||
+			words[0] == "vercel" && flag == "--target" || (words[0] == "wrangler" || words[0] == "railway") && flag == "-e" ||
+			(words[0] == "serverless" || words[0] == "sls") && flag == "-s":
+			if !assigned && i+2 < len(words) {
+				env = words[i+2]
+			}
+			if env != "" && !strings.HasPrefix(env, "-") && !(flag == "--env" && strings.Contains(env, "=")) {
+				envs = append(envs, strings.ToLower(env))
+			}
+		case len(words) == 2 && words[0] == "deploy" && !strings.HasPrefix(word, "-"):
+			envs = append(envs, strings.ToLower(word))
+		}
+	}
+	return envs
 }
 
 // gatePublish is what publication needs beyond the user's private consent.

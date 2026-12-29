@@ -30,7 +30,7 @@ const host = path.basename(process.argv[1]), args = process.argv.slice(2), line 
 const dir = process.env.STUB;
 fs.appendFileSync(path.join(dir, 'calls.log'), JSON.stringify([host, ...args, process.cwd()]) + '\\n');
 if (process.env.STUB_FAIL && (host + ' ' + line).startsWith(process.env.STUB_FAIL)) {
-  console.error('boom https://user:secret@example.test/x not published'); process.exit(1);
+  console.error('boom https://user:secret@example.test/x Authorization: Bearer FAKE_INSTALL_MARKER _authToken=ghp_FAKE_INSTALL_MARKER not published'); process.exit(1);
 }
 const file = path.join(dir, host + '.json');
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : { markets: [], plugins: [] };
@@ -512,7 +512,8 @@ test('one host failing is reported, redacted, and undoes neither setup nor the o
   const fail = { STUB_FAIL: `opencode plugin add` };
   const r = f.reviewed(install('global'), fail);
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /OpenCode: FAILED: opencode(?:\.cmd)? plugin add .* failed \(exit 1\).*not published/);
+  assert.match(r.out, /OpenCode: FAILED: opencode(?:\.cmd)? plugin add failed \(exit 1\).*--dry-run/);
+  assert.doesNotMatch(r.out, /FAKE_INSTALL_MARKER|not published|Authorization/);
   assert.ok(!r.out.includes('user:secret'), r.out);
   assert.match(r.out, /Project setup is complete; setup plugin registration is not/);
   assert.ok(fs.existsSync(path.join(f.project, '.toolkit-version')));

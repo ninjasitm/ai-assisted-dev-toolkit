@@ -167,6 +167,71 @@ func (x *xrig) look() {
 
 // ---- approvals ----
 
+func TestPracticeWaitDeliversWithoutAnAccountHome(t *testing.T) {
+	was := accountHome
+	accountHome = func() (string, error) { return "", errors.New("no account in the exercise") }
+	t.Cleanup(func() { accountHome = was })
+	for _, timing := range []string{"before", "during"} {
+		t.Run(timing, func(t *testing.T) {
+			x := newExercise(t)
+			d := x.plan()
+			j := x.practiceJob()
+			root, store := x.e.Project(), practiceStore(x.e.dir)
+			id := d["decisionID"].(string)
+			if timing == "before" {
+				x.approvePlan(d)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			type result struct {
+				out  factoryResult
+				code contract.ExitCode
+				err  error
+			}
+			done := make(chan result, 1)
+			go func() {
+				out, code, err := waitFor(ctx, root, "", j.ID, id, 5*time.Second, 5*time.Millisecond)
+				if out.replied != nil {
+					out.replied()
+				}
+				done <- result{out, code, err}
+			}()
+			if timing == "during" {
+				f := &factoryRun{stateDir: store}
+				deadline := time.Now().Add(3 * time.Second)
+				for !waiterHeld(f.cellDir(j, id)) && time.Now().Before(deadline) {
+					time.Sleep(5 * time.Millisecond)
+				}
+				if !waiterHeld(f.cellDir(j, id)) {
+					t.Fatal("no waiter for the plan decision")
+				}
+				x.approvePlan(d)
+			}
+			got := <-done
+			if got.code != contract.ExitOK || got.err != nil || got.out.Job == nil || len(got.out.UserInput) != 1 ||
+				got.out.Job.Revision == j.Revision || got.out.Job.Revision != x.practiceJob().Revision {
+				t.Fatalf("approval was not delivered with its job revision: %+v", got)
+			}
+			const ref, content = "docs/f/test.txt", "pass"
+			x.file(ref, content)
+			ev := contract.NewEvidenceRef(contract.EvidenceTest, ref, contract.Digest([]byte(content)), git(t, root, "rev-parse", "HEAD"))
+			req := map[string]any{"schemaVersion": 1, "op": "evidence", "job": j.ID, "incarnation": j.Incarnation,
+				"expectedRevision": got.out.Job.Revision, "evidence": []contract.EvidenceRef{ev}}
+			if out, code := practiceCLI(t, req, "factory", "transition", "--root", root); code != contract.ExitOK {
+				t.Fatalf("write evidence using the returned revision: %d %v", code, out)
+			}
+		})
+	}
+	r := newFactory(t)
+	r.create("awaiting-spec")
+	d := r.publish("spec_confirmation")
+	r.answerFromBrowser("r-user", d, "approve", "")
+	out, _, _ := waitFor(context.Background(), r.main, r.storeDir, fjob, d.DecisionID, 0, time.Millisecond)
+	if out.Code != "claim_failed" {
+		t.Fatalf("a normal repository did not fail closed: %+v", out)
+	}
+}
+
 func TestPracticeOnlyTheUserApproves(t *testing.T) {
 	x := newExercise(t)
 	d := x.plan()

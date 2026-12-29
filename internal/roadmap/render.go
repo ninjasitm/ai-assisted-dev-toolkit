@@ -66,6 +66,7 @@ func esc(s string) string {
 }
 
 func code(s string) string {
+	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 	longest, run := 0, 0
 	for _, c := range s {
 		if c == '`' {

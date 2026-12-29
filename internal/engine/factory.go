@@ -167,11 +167,10 @@ func quoted(s string) json.RawMessage {
 	return b
 }
 
-// checkFields validates the values the engine itself relies on.
-// checkRequested checks a value as a request sets it. An adopted record keeps
-// what it held; the view shows only what passes.
-func checkRequested(key string, value json.RawMessage) error {
-	if key != "issue_url" || string(value) == "null" {
+// checkIssueURL checks a requested value. An adopted record keeps what it held;
+// the view shows only what passes.
+func checkIssueURL(value json.RawMessage) error {
+	if value == nil || string(value) == "null" {
 		return nil
 	}
 	var s string
@@ -181,6 +180,7 @@ func checkRequested(key string, value json.RawMessage) error {
 	return nil
 }
 
+// checkFields validates the values the engine itself relies on.
 func checkFields(doc map[string]json.RawMessage) error {
 	if _, ok := factoryStages[text(doc, "stage")]; !ok {
 		return invalid("invalid_record", "stage is missing or unknown")
@@ -268,6 +268,19 @@ func runFactory(root, stateDir string, data []byte, source answerSource, exercis
 		return out, invalid("invalid_request", decodeFault(err))
 	}
 	req := f.req
+	switch req.Op {
+	case "create":
+		if err := checkIssueURL(req.Record["issue_url"]); err != nil {
+			return out, err
+		}
+	case "update":
+		if err := checkIssueURL(req.Set["issue_url"]); err != nil {
+			return out, err
+		}
+	}
+	if err := checkCredentialInput(req, secretText); err != nil {
+		return out, err
+	}
 	if !state.ValidJobID(req.Job) {
 		return out, invalid("invalid_request", "job is not a valid job id")
 	}
@@ -473,9 +486,6 @@ func (f *factoryRun) start() (state.Job, error) {
 		for k, v := range f.req.Record {
 			if !factoryFields[k] {
 				return state.Job{}, invalid("field_not_settable", fmt.Sprintf("record.%q cannot be set", clip(k)))
-			}
-			if err := checkRequested(k, v); err != nil {
-				return state.Job{}, err
 			}
 			j.Factory[k] = v
 		}
@@ -750,9 +760,6 @@ func (f *factoryRun) update(j *state.Job) error {
 	for k, v := range f.req.Set {
 		if !factoryFields[k] {
 			return invalid("field_not_settable", fmt.Sprintf("set.%q cannot be set", clip(k)))
-		}
-		if err := checkRequested(k, v); err != nil {
-			return err
 		}
 		j.Factory[k] = v
 	}
@@ -1095,7 +1102,7 @@ func (f *factoryRun) replaceMirror(j state.Job, path string) error {
 		return err
 	}
 	_, werr := tmp.Write(data)
-	err = errors.Join(werr, tmp.Chmod(0o644), tmp.Sync(), tmp.Close())
+	err = errors.Join(werr, tmp.Chmod(0o600), tmp.Sync(), tmp.Close())
 	if err == nil {
 		err = os.Rename(tmp.Name(), path)
 	}

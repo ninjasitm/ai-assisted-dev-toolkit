@@ -288,11 +288,18 @@ test('push, PR, merge, publish and deploy reach the gate with their exact subjec
     ['nitm factory merge 001-demo', { action: 'publish' }],
     ['npx -y nitm-ai-assisted-dev-toolkit@7 factory publish', { action: 'publish' }],
     ['git merge --no-ff factory/001 -m "merge it"', { action: 'merge', target: 'main', revision: job }],
-    ['gh pr merge 12 --squash', { action: 'merge', target: 'pr:12', revision: main }],
+    ['gh pr merge 12 --squash', { action: 'merge', target: 'pr:12' }],
+    [`gh pr merge 12 --match-head-commit ${job}`, { action: 'merge', target: 'pr:12', revision: job }],
+    [`gh pr merge --match-head-commit=${job} 12`, { action: 'merge', target: 'pr:12', revision: job }],
+    [`gh pr merge 12 --match-head-commit ${job} --match-head-commit ${main}`, { action: 'merge', target: 'pr:12' }],
+    [`glab mr merge 12 --sha=${job}`, { action: 'merge', target: 'pr:12', revision: job }],
     ['timeout 60 vercel --prod', { action: 'deploy', target: 'vercel --prod', revision: main }],
     ['pnpm run deploy:staging', { action: 'deploy', target: 'pnpm run deploy:staging', revision: main }],
     ['make -C sub deploy', { action: 'deploy', target: 'make -C sub deploy', revision: main }],
-    ['gh api -X PUT repos/o/r/pulls/3/merge', { action: 'merge', target: 'pr:3', revision: main }],
+    ['gh api -X PUT repos/o/r/pulls/3/merge', { action: 'merge', target: 'pr:3' }],
+    [`gh api -X PUT repos/o/r/pulls/3/merge -f sha=${job}`, { action: 'merge', target: 'pr:3', revision: job }],
+    [`gh api -X POST repos/o/r/merges -f sha=${job}`, { action: 'merge', target: 'pr:current' }],
+    [`gh api -X PUT repos/o/r/pulls/current/merge -f sha=${job}`, { action: 'merge', target: 'pr:current' }],
   ];
   for (const [command, expected] of table) {
     const before = f.requests().length;
@@ -839,10 +846,10 @@ test('launching the deploy agent from a worktree is asked there, where the engin
 
 // The exchanges the engine's own tests read, driven through the plugin.
 test('the shared gate wire cases', posix, async (t) => {
-  const calls = { write: (r) => write(r.paths[0]), push: () => shell('git push'), merge: () => shell('gh pr merge --squash') };
+  const calls = { write: (r) => write(r.paths[0]), push: () => shell('git push'),
+    merge: (r) => shell(`gh pr merge --squash${r.revision ? ` --match-head-commit ${r.revision}` : ''}`) };
   for (const c of require('./fixtures/v7/gate-wire.json').cases) {
     const f = await start(t, { bound: true });
-    if (c.request.revision) fs.writeFileSync(path.join(f.repo, '.git/refs/heads/main'), `${c.request.revision}\n`);
     f.reply(c.response, c.exit);
     const run = f.before(...calls[c.request.action](c.request));
     if (c.response.next) await assert.rejects(run, (error) => error.message === `nitm: ${c.response.next}`, c.name);

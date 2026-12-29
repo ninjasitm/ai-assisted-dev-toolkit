@@ -955,7 +955,7 @@ func (f *factoryRun) publish(j state.Job) (state.Job, error) {
 				expiredDeploy[p.DecisionID] = true
 			}
 		}
-		if len(expiredDeploy) != 0 {
+		if len(expiredDeploy) != 0 && !isPractice(f.repo) {
 			c, err := f.readConsent()
 			if err != nil {
 				return j, err

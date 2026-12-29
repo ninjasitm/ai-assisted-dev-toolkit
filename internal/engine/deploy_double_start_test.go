@@ -150,7 +150,7 @@ func TestDeployingMergeUsesOwnersReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateFor := func(session string) gateReply {
-		gate, _ := f.gateJob(gateRequest{Action: "deploy", Target: "vercel deploy", SessionID: session}, r.job())
+		gate, _ := f.gateJob(gateRequest{Action: "deploy", Target: "vercel deploy", Revision: r.head, SessionID: session}, r.job())
 		return gate
 	}
 	if gate := gateFor("ses_child"); gate.Decision != gateAllow {

@@ -43,11 +43,29 @@ const maxURLBytes = 2048
 // webURL is s when it is an https address without credentials, of bounded
 // length.
 func webURL(s string) string {
-	if u, err := url.Parse(s); err == nil && len(s) <= maxURLBytes && u.Scheme == "https" && u.Hostname() != "" && u.User == nil {
-		return u.String()
+	if len(s) > maxURLBytes || secretText(s) {
+		return ""
 	}
-	return ""
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		secretText(u.Path) || secretText(u.Fragment) {
+		return ""
+	}
+	for _, query := range []string{u.RawQuery, u.Fragment} {
+		values, err := url.ParseQuery(query)
+		if err != nil {
+			return ""
+		}
+		for key, vals := range values {
+			if secretLinkKey.MatchString(key) || secretText(key) || slices.ContainsFunc(vals, secretText) {
+				return ""
+			}
+		}
+	}
+	return u.String()
 }
+
+var secretLinkKey = regexp.MustCompile(`(?i)^(?:.*[_-])?(?:(?:access|refresh|id)?token|(?:api[_-]?)?key|(?:client)?secret|passw(?:or)?d|auth|authorization|signature|sig)$`)
 
 // shownNext shows the approach review as the next step of a build that only
 // waits for it.

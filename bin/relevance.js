@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const inventory = require('./global-inventory.json');
+const { parseJson } = require('./strict-json.js');
 
 const RETIRED_FILE = '.nitm/retired.json';
 const TRACKERS = ['github', 'gitlab', 'bitbucket', 'jira', 'linear'];
@@ -140,7 +141,7 @@ function parseRetired(text) {
   if (text === null) return { trackers: undefined, entries: [] };
   let data;
   try {
-    data = JSON.parse(text);
+    data = parseJson(text);
   } catch (ex) {
     throw new Error(`${RETIRED_FILE} exists but is not valid JSON (${ex.message}). Fix or remove it; nothing was written.`);
   }

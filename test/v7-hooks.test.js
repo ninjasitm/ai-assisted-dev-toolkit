@@ -54,7 +54,7 @@ test('invalid records identify the first field, value, and duplicate key safely'
     ['{"denyRules":"bad"}', /denyRules.*"bad"/],
     ['{"setupPluginHosts":"bad"}', /setupPluginHosts.*"bad"/],
     ['{"setupPluginHosts":["bad"]}', /setupPluginHosts.*"bad"/],
-    ['{"hooks":false,"hooks":true}', /Duplicate JSON key.*"hooks"/],
+    ['{"hooks":false,"hooks":true}', /Duplicate JSON key at position 15/],
   ];
   for (const [text, expected] of cases) {
     fs.writeFileSync(f.record, text);
@@ -71,6 +71,22 @@ test('invalid records identify the first field, value, and duplicate key safely'
   const output = f.run('hooks', 'status').out.replace(/\x1b\[[0-9;]*m/g, '');
   assert.ok(!output.includes('\x1b') && output.length < 800);
   assert.match(output, /Valid groups:/);
+});
+
+test('project JSON syntax errors report only the file and position', (t) => {
+  const f = fixture(t);
+  const marker = 'ghp_' + 'x'.repeat(30);
+  fs.writeFileSync(f.record, `{"hooks":${marker}}`);
+  const toolkit = f.run('hooks', 'status');
+  assert.notEqual(toolkit.status, 0);
+  assert.match(toolkit.out, /toolkit\.json.*position 9/);
+  assert.doesNotMatch(toolkit.out, new RegExp(marker));
+  fs.writeFileSync(f.record, '{}');
+  fs.writeFileSync(path.join(path.dirname(f.record), 'manifest.json'), `{"files":${marker}}`);
+  const manifest = f.run('install', '--dry-run', '--repo');
+  assert.notEqual(manifest.status, 0);
+  assert.match(manifest.out, /manifest\.json.*position 9/);
+  assert.doesNotMatch(manifest.out, new RegExp(marker));
 });
 
 test('status reports inherited hooks from a real linked worktree', (t) => {

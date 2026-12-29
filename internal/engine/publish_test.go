@@ -917,11 +917,6 @@ func TestPublishRefusals(t *testing.T) {
 			}
 			t.Setenv("PATH", only)
 		}},
-		"credential in the summary": {"text_unsafe", "credential", func(t *testing.T, r *pubrig) {
-			d := r.run(map[string]any{"op": "publish", "incarnation": r.job().Incarnation,
-				"decision": map[string]any{"kind": "approval", "prompt": "uses ghp_" + strings.Repeat("a", 36)}}).Decision
-			expect(t, r.reply("r-secret", d, "approve", ""), "recorded", "")
-		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPublish(t, github)
@@ -942,6 +937,91 @@ func TestPublishRefusals(t *testing.T) {
 				t.Fatalf("%+v", q)
 			}
 		})
+	}
+}
+
+func TestPublishRemoteNameCredentials(t *testing.T) {
+	r := newPublish(t, github)
+	repo, err := findRepo(r.main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &factoryRun{repo: repo}
+	const marker = "FAKE_REMOTE_MARKER"
+	for _, setting := range []string{"branch.main.remote", "branch.main.pushRemote", "remote.pushDefault"} {
+		for _, address := range []string{"https://" + marker + "@github.com/acme/app.git", "https://me:" + marker + "@github.com/acme/app.git"} {
+			git(t, r.main, "config", setting, address)
+			_, err := f.publishTo("main")
+			if err == nil || strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "git config") {
+				t.Errorf("%s: %v", setting, err)
+			}
+		}
+		git(t, r.main, "config", "--unset", setting)
+	}
+}
+
+func TestPublishReadsForgeRemoteWithOrdinaryUsername(t *testing.T) {
+	r := newPublish(t, github)
+	repo, err := findRepo(r.main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &factoryRun{repo: repo}
+	for _, tc := range []struct{ address, host string }{
+		{"https://name@bitbucket.org/acme/app.git", "bitbucket.org"},
+		{"https://git@github.com/acme/app.git", "github.com"},
+	} {
+		git(t, r.main, "remote", "set-url", "origin", tc.address)
+		d, err := f.publishTo("main")
+		if err != nil || d.host != tc.host || d.forge == nil || d.shown != tc.host+"/acme/app" {
+			t.Fatalf("ordinary username rejected or exposed: host=%q shown=%q err=%v", d.host, d.shown, err)
+		}
+	}
+}
+
+func TestRequestTextChecksFinalTitleAndBody(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	sha := strings.Repeat("a", 40)
+	f := &factoryRun{}
+	j := state.Job{Factory: map[string]json.RawMessage{"feature": quoted("Ordinary feature")},
+		Evidence: []contract.EvidenceRef{contract.NewEvidenceRef(contract.EvidenceTest, "test/report.txt", "", sha)}}
+	title, body, err := f.requestText(j, "Summary", sha)
+	if err != nil || title != "Ordinary feature" || !strings.Contains(body, sha) || !strings.Contains(body, "report.txt") {
+		t.Fatalf("ordinary text: %q %q %v", title, body, err)
+	}
+	j.Evidence[0].Ref = "test/" + marker + ".txt"
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "body") || strings.Contains(err.Error(), marker) {
+		t.Fatalf("credential in result name: %v", err)
+	}
+	j.Evidence[0].Ref = "test/report.txt"
+	if _, _, err := f.requestText(j, "Uses "+marker, sha); err == nil || !strings.Contains(err.Error(), "body") {
+		t.Fatalf("credential in summary: %v", err)
+	}
+	j.Factory["feature"] = quoted(strings.Replace(marker, "_", "\x00_", 1))
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "title") || strings.Contains(err.Error(), marker) {
+		t.Fatalf("credential formed by title normalization: %v", err)
+	}
+	j.Factory["feature"] = quoted("Ordinary feature")
+	writeDecisions(&j, []decision{{Kind: kindQuestion, Status: statusRecorded, Receipt: &reply{Actor: oracleSource.Actor},
+		Answer: &answerBody{Selected: []string{"picked"}}, Choices: []choice{{ID: "picked", Label: marker}}}})
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "body") || strings.Contains(err.Error(), marker) {
+		t.Fatalf("credential in Oracle label: %v", err)
+	}
+	long := strings.Repeat("x", maxTitle-12) + " " + marker
+	j.Factory["feature"] = quoted(long)
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "title") {
+		t.Fatalf("credential truncated out of the title check: %v", err)
+	}
+	j.Factory["feature"] = quoted("Ordinary feature")
+	writeDecisions(&j, []decision{{Kind: kindQuestion, Status: statusRecorded, Receipt: &reply{Actor: oracleSource.Actor},
+		Answer: &answerBody{Selected: []string{"picked"}}, Choices: []choice{{ID: "picked", Label: long}}}})
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "body") {
+		t.Fatalf("credential truncated out of the label check: %v", err)
+	}
+	writeDecisions(&j, nil)
+	j.Evidence[0].Ref = "test/" + long
+	if _, _, err := f.requestText(j, "Summary", sha); err == nil || !strings.Contains(err.Error(), "body") {
+		t.Fatalf("credential truncated out of the result-name check: %v", err)
 	}
 }
 

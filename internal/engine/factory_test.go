@@ -259,6 +259,71 @@ func TestFactoryConcurrentWriters(t *testing.T) {
 	}
 }
 
+func TestFactoryRefusesNewCredentialsButKeepsLegacyRecords(t *testing.T) {
+	const marker = "ghp_FAKEMARKERabcdefghijklmnopqrstuv"
+	r := newFactory(t)
+	refuse := func(req map[string]any, field string) {
+		t.Helper()
+		out, code := r.as(r.main, req)
+		got, _ := json.Marshal(out)
+		if code != contract.ExitRefused || out.Code != "secret_text" || !strings.Contains(out.Error, field) || bytes.Contains(got, []byte(marker)) {
+			t.Fatalf("wanted a safe refusal for %s; code=%d response=%s", field, code, got)
+		}
+	}
+	refuse(map[string]any{"op": "create", "record": map[string]any{"feature": marker, "stage": "spec", "route": "full_feature", "feature_dir": "docs/f"}}, "record")
+	mirror := filepath.Join(r.main, "factory", "jobs", fjob, "job.json")
+	if _, err := os.Stat(mirror); !os.IsNotExist(err) {
+		t.Fatalf("refused job wrote a mirror: %v", err)
+	}
+	r.create("spec")
+	refuse(map[string]any{"op": "publish", "incarnation": r.job().Incarnation,
+		"decision": map[string]any{"kind": "oracle", "prompt": marker}}, "decision.prompt")
+	refuse(r.cas("update", map[string]any{"set": map[string]any{"feature": json.RawMessage(`"ghp\u005fFAKEMARKERabcdefghijklmnopqrstuv"`)}}), "set")
+	r.run(r.cas("update", map[string]any{"set": map[string]any{"feature": "Explain token: authentication without storing the SHA " + strings.Repeat("a", 40)}}))
+	s, err := state.Open(r.storeDir, state.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.UpdateJob(fjob, r.job().Revision, func(j *state.Job) error {
+		j.Factory["feature"] = quoted(marker)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.run(map[string]any{"op": "resume"})
+	r.run(r.cas("update", map[string]any{"set": map[string]any{"round": 1}}))
+	if got := text(r.job().Factory, "feature"); got != marker {
+		t.Fatal("legacy text did not survive resume and update")
+	}
+	if runtime.GOOS != "windows" {
+		if info, err := os.Stat(mirror); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("mirror should be owner-only: %v %v", info, err)
+		}
+	}
+}
+
+func TestIssueURLDoesNotShowCredentialParameters(t *testing.T) {
+	base := "https://tracker.example.test/issues/1"
+	for _, suffix := range []string{"?private_token=fake-marker", "?%61ccess_token=fake-marker", "?accessToken=fake-marker", "?refreshToken=fake-marker", "?clientSecret=fake-marker", "?idToken=fake-marker", "?key=fake-marker", "?X-Amz-Signature=fake-marker", "#api_key=fake-marker", "?other=ghp_FAKEMARKERabcdefghijklmnopqrstuv"} {
+		if webURL(base+suffix) != "" {
+			t.Errorf("unsafe issue link accepted for %q", suffix)
+		}
+	}
+	if got := webURL(base + "?view=full#history"); got != base+"?view=full#history" {
+		t.Fatalf("ordinary issue link changed: %q", got)
+	}
+}
+
+func TestUnknownTransitionFieldDoesNotEchoItsName(t *testing.T) {
+	r := newFactory(t)
+	marker := "ghp_" + strings.Repeat("x", 33)
+	out, exit := r.as(r.main, map[string]any{"op": "resume", marker: true})
+	if exit == contract.ExitOK || !strings.Contains(out.Error, "unknown field") || strings.Contains(out.Error, marker) {
+		t.Fatalf("invalid request did not hide its field name: %d %s", exit, out.Code)
+	}
+}
+
 func TestFactoryMirrorNeverAdvancesWork(t *testing.T) {
 	r := newFactory(t)
 	r.create("awaiting-spec")

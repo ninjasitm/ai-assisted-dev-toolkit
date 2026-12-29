@@ -9,6 +9,7 @@ import { createAnswers, createEffects } from "./sink.mjs"
 
 const EVENTS = [
   "model.updated",
+  "session.deleted",
   "session.moved",
   "session.forked",
   "session.step.started",

@@ -60,6 +60,17 @@ test('readRetired: an invalid JSON file throws, so patch never falls back to re-
   assert.throws(() => relevance.readRetired(d), /not valid JSON/);
 });
 
+test('readRetired: syntax diagnostics name the position, not the file contents', () => {
+  const marker = 'ghp_' + 'x'.repeat(30);
+  for (const invalid of [`{"retired":${marker}}`, `{"retired":/*${marker}*/[]}`]) {
+    assert.throws(() => relevance.parseRetired(invalid), (error) => {
+      assert.match(error.message, /retired\.json.*position 11/);
+      assert.doesNotMatch(error.message, new RegExp(marker));
+      return true;
+    });
+  }
+});
+
 test('readRetired: each entry needs a relative path, a reason and a YYYY-MM-DD date', (t) => {
   const cases = [
     [{ path: '/etc/passwd', reason: 'x', date: '2026-10-27' }, /relative path/],

@@ -1,17 +1,33 @@
 'use strict';
 
+// V8 can quote input (and, on newer Node versions, omit the position).
+// Report only an offset, using the JSONC parser to locate a rejected token
+// when V8 does not say where it is. JSON.parse still decides what is valid.
+function parseJson(text) {
+  try { return JSON.parse(text); } catch (error) {
+    let offset = / at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(error.message)?.[1];
+    if (offset === undefined && /^Unexpected end of JSON input/.test(error.message)) offset = text.length;
+    if (offset === undefined) {
+      try { require('./v7-setup.js').parseJsonc(text, { strict: true }); } catch (fallback) {
+        offset = / at offset (\d+)$/.exec(fallback.message)?.[1];
+      }
+    }
+    throw new SyntaxError(`invalid JSON at position ${offset ?? text.search(/\S|$/)}`);
+  }
+}
+
 // JSON.parse alone keeps the last duplicate key; reject them at every object depth.
 function strictJson(text) {
-  const value = JSON.parse(text);
+  const value = parseJson(text);
   const stack = [];
-  const tokens = text.match(/"(?:\\.|[^"\\])*"|[{}[\]:]/g) || [];
+  const tokens = [...text.matchAll(/"(?:\\.|[^"\\])*"|[{}[\]:]/g)];
   for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i];
+    const [token] = tokens[i];
     if (token === '{' || token === '[') stack.push(new Set());
     else if (token === '}' || token === ']') stack.pop();
-    else if (token[0] === '"' && tokens[i + 1] === ':') {
+    else if (token[0] === '"' && tokens[i + 1]?.[0] === ':') {
       const key = JSON.parse(token);
-      if (stack[stack.length - 1].has(key)) throw new Error(`Duplicate JSON key ${shown(key)}`);
+      if (stack[stack.length - 1].has(key)) throw new Error(`Duplicate JSON key at position ${tokens[i].index}`);
       stack[stack.length - 1].add(key);
     }
   }
@@ -50,4 +66,4 @@ function toolkitRecord(text) {
   return config;
 }
 
-module.exports = { strictJson, toolkitRecord, TOOLKIT_GROUPS };
+module.exports = { parseJson, strictJson, toolkitRecord, TOOLKIT_GROUPS };

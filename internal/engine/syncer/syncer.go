@@ -10,6 +10,7 @@ import (
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/execution"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/roadmap"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/secrettext"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/tracker"
 )
@@ -208,18 +209,22 @@ func (s *Service) Sync(ctx context.Context, sources []contract.PendingReconcilia
 		for _, change := range s.ParentChanges {
 			if err := s.changeParent(ctx, discovered, change); err != nil {
 				if errors.Is(err, tracker.ErrConflict) || errors.Is(err, tracker.ErrUnsupported) {
-					out.Preview.Conflicts = append(out.Preview.Conflicts, "parent change conflict: "+change.Child)
+					out.Preview.Conflicts = append(out.Preview.Conflicts, "parent change conflict: "+secrettext.Diagnostic(change.Child))
 				} else {
-					out.Problems = append(out.Problems, fmt.Sprintf("parent change %s: %v", change.Child, err))
+					out.Problems = append(out.Problems, secrettext.Diagnostic(fmt.Sprintf("parent change %s: %v", change.Child, err)))
 				}
 			}
 		}
 	}
 	for _, p := range sources {
+		if p.Validate() != nil {
+			out.Problems = append(out.Problems, "invalid pending feature source; correct the protected intake record")
+			continue
+		}
 		if !readOnly {
 			if err := guard.RecoverPending(ctx, p); err != nil {
 				out.Unrecorded = append(out.Unrecorded, p)
-				out.Problems = append(out.Problems, fmt.Sprintf("record %s: %v", p.Feature, err))
+				out.Problems = append(out.Problems, secrettext.Diagnostic(fmt.Sprintf("record %s: %v", p.Feature, err)))
 			}
 			continue
 		}
@@ -293,7 +298,7 @@ func (s *Service) Sync(ctx context.Context, sources []contract.PendingReconcilia
 				continue
 			}
 			if err := guard.ResolveFeature(ctx, c.Feature, c.ExpectedDigest); err != nil {
-				out.Problems = append(out.Problems, fmt.Sprintf("resolve %s: %v", p.Feature, err))
+				out.Problems = append(out.Problems, secrettext.Diagnostic(fmt.Sprintf("resolve %s: %v", p.Feature, err)))
 			} else {
 				for _, ref := range c.Feature.TrackerRefs {
 					owners[ref.Identity()] = p.Feature

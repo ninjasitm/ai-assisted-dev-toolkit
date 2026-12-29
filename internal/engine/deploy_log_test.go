@@ -42,7 +42,7 @@ func TestDeployLogQuestionsAndOpenDeploy(t *testing.T) {
 		t.Fatalf("start: %d %v", code, got)
 	}
 	allow(t, r.gate("deploy", "vercel deploy", r.head))
-	allow(t, r.gate("pr"))
+	refused(t, r.gate("pr"), nextPublish)
 	allow(t, r.gate("merge", "pr:5", r.head))
 	refused(t, r.gate("push"), nextPublish)
 	t.Setenv("OPENCODE_SESSION_ID", "ses_other")
@@ -62,6 +62,127 @@ func TestDeployLogQuestionsAndOpenDeploy(t *testing.T) {
 	if got, code := r.command(in, "deploy-log"); code != contract.ExitOK {
 		t.Fatalf("retry: %d %v", code, got)
 	}
+}
+
+func TestGateOpenDeployMatchesRequestedEffect(t *testing.T) {
+	const guide = stagingGuide + "\n## Production\n- **Deploys:** app\n"
+	r := mergeFixture(t, github, guide)
+	f, err := openReader(r.main, r.storeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := git(t, r.main, "rev-parse", "HEAD")
+	staging := deployEntry{ID: "stage", Environment: "staging", Commit: r.head, Job: fjob, Session: "ses_1", Started: time.Now()}
+	production := deployEntry{ID: "prod", Environment: "production", Commit: other, Session: "another_chat", Started: time.Now()}
+	git(t, r.main, "tag", "-a", "stage-deploy", r.head, "-m", "Deploy the approved commit")
+	tag := git(t, r.main, "rev-parse", "refs/tags/stage-deploy")
+	twoChats := []deployEntry{staging, production}
+	production.Session = "ses_1"
+	two := []deployEntry{staging, production}
+	one := []deployEntry{staging}
+	jobless := staging
+	jobless.Job = ""
+	retry, healing, rollback := staging, staging, staging
+	prodAlias := production
+	prodAlias.Environment = "prod"
+	retry.After, retry.Retry = "failed", true
+	healing.After, healing.Commit = "failed", other
+	rollback.After, rollback.Restore = "failed", true
+	for _, tc := range []struct {
+		name, action, target, sha string
+		open                      []deployEntry
+		allow                     bool
+		hint                      string
+	}{
+		{"nitm merge", "publish", "", "", one, true, ""},
+		{"pinned merge, different from main HEAD", "merge", "pr:1", r.head, one, true, ""},
+		{"wrong commit", "merge", "pr:9", other, one, false, "nitm factory merge"},
+		{"unpinned merge while jobless deploy is open", "merge", "pr:9", "", []deployEntry{jobless}, false, "--match-head-commit"},
+		{"no open deploy and no pin", "merge", "pr:9", "", nil, false, "nitm factory merge"},
+		{"wrong request", "merge", "pr:9", r.head, one, false, "nitm factory merge"},
+		{"unnamed environment at HEAD", "deploy", "vercel deploy", r.head, one, true, ""},
+		{"named environment", "deploy", "vercel deploy --target staging", r.head, one, true, ""},
+		{"Vercel variable is not an environment", "deploy", "vercel deploy --env KEY=val", r.head, one, true, ""},
+		{"Vercel inline variable is not an environment", "deploy", "vercel deploy --env=MODE=production", r.head, one, true, ""},
+		{"fly variable is not an environment", "deploy", "fly deploy --env KEY=val", r.head, one, true, ""},
+		{"environment only", "deploy", "deploy staging", "", one, true, ""},
+		{"neither known", "deploy", "deploy", "", one, false, "deploy-log"},
+		{"different revision and environment", "deploy", "deploy production", other, one, false, "deploy-log"},
+		{"different env only", "deploy", "deploy production", "", one, false, "deploy-log"},
+		{"Vercel production", "deploy", "vercel deploy --prod", r.head, one, false, "deploy-log"},
+		{"Vercel production reservation", "deploy", "vercel deploy --prod", other, two, true, ""},
+		{"Vercel prod reservation", "deploy", "vercel deploy --prod", other, []deployEntry{prodAlias}, true, ""},
+		{"Wrangler environment", "deploy", "wrangler deploy -e production", r.head, one, false, "deploy-log"},
+		{"Serverless stage", "deploy", "serverless deploy --stage=production", r.head, one, false, "deploy-log"},
+		{"npm script namespace", "deploy", "npm run deploy:production", r.head, one, false, "deploy-log"},
+		{"npm script alias", "deploy", "npm run deploy:prod", r.head, one, false, "deploy-log"},
+		{"staging only: npm production", "deploy", "npm run deploy:production", r.head, one, false, "deploy-log"},
+		{"staging only: npm prod", "deploy", "npm run deploy:prod", r.head, one, false, "deploy-log"},
+		{"staging only: npm staging", "deploy", "npm run deploy:staging", r.head, one, true, ""},
+		{"staging only: plain npm deployment", "deploy", "npm run deploy", r.head, one, true, ""},
+		{"npm forwarded environment", "deploy", "npm run deploy -- --env production", r.head, one, false, "deploy-log"},
+		{"make deploy target", "deploy", "make deploy-production", r.head, one, false, "deploy-log"},
+		{"Wrangler accepts prod alias", "deploy", "wrangler deploy --env prod", other, two, true, ""},
+		{"Serverless accepts prod alias", "deploy", "serverless deploy --stage prod", other, two, true, ""},
+		{"both environments are distinct", "deploy", "wrangler deploy --env prod", other, two, false, "deploy-log"},
+		{"both environments have a prod reservation", "deploy", "wrangler deploy --env prod", other, []deployEntry{prodAlias}, true, ""},
+		{"deploy script argument", "deploy", "deploy.sh production", r.head, one, false, "deploy-log"},
+		{"Kubernetes context", "deploy", "kubectl --context production apply -f app.yml", r.head, one, false, "deploy-log"},
+		{"file and service are not an environment", "deploy", "kubectl apply -f production-config.yml service/production", r.head, one, true, ""},
+		{"namespace is not an environment", "deploy", "kubectl -n prod apply -f preview.yaml", r.head, one, true, ""},
+		{"ordinary hosting target substring", "deploy", "vercel deploy ./preview-production-dev-test", r.head, one, true, ""},
+		{"ordinary make argument substring", "deploy", "make deploy-testdata", r.head, one, true, ""},
+		{"annotated tag", "deploy", "git push origin refs/tags/stage-deploy", tag, one, true, ""},
+		{"two deployments: staging first", "deploy", "deploy staging", r.head, two, true, ""},
+		{"two deployments: production second", "deploy", "deploy production", other, two, true, ""},
+		{"no borrowing commit across environments", "deploy", "deploy production", r.head, two, false, "deploy-log"},
+		{"another chat cannot deploy", "deploy", "deploy production", other, twoChats, false, "chat that recorded"},
+		{"retry the recorded commit", "deploy", "vercel deploy", r.head, []deployEntry{retry}, true, ""},
+		{"deploy a healing commit", "deploy", "vercel deploy", other, []deployEntry{healing}, true, ""},
+		{"rollback from the recorded checkout", "deploy", "vercel rollback", r.head, []deployEntry{rollback}, true, ""},
+		{"rollback from a newer checkout", "deploy", "vercel rollback", other, []deployEntry{rollback}, false, "checkout of " + r.head},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if both, only := strings.HasPrefix(tc.name, "both "), strings.HasPrefix(tc.name, "staging only:"); both || only {
+				alternate := stagingGuide
+				if both {
+					alternate = guide + "\n## Prod\n- **Deploys:** other app\n"
+				}
+				write(t, filepath.Join(r.main, "DEPLOY.md"), alternate)
+				t.Cleanup(func() {
+					write(t, filepath.Join(r.main, "DEPLOY.md"), "## Merging\n- **Merging into the default branch deploys to:** staging\n"+guide)
+				})
+			}
+			if err := f.writeConsent(consents{Deploys: tc.open}); err != nil {
+				t.Fatal(err)
+			}
+			got := r.gate(tc.action, tc.target, tc.sha)
+			if tc.allow {
+				allow(t, got)
+			} else {
+				refused(t, got, tc.hint)
+			}
+		})
+	}
+}
+
+func TestGateAutonomousMergeThenDeploy(t *testing.T) {
+	t.Setenv("OPENCODE_SESSION_ID", "ses_1")
+	r := mergeFixture(t, github, "- **Pull requests in autonomous runs:** yes\n"+strings.Replace(stagingGuide, "runs:** ask", "runs:** yes", 1))
+	if got, code := r.command(map[string]any{"schemaVersion": 1, "request": "Merge and deploy", "until": time.Now().Add(time.Hour)}, "autonomous", "on"); code != contract.ExitOK {
+		t.Fatalf("start run: %d %v", code, got)
+	}
+	req := map[string]any{"schemaVersion": 1, "op": "started", "environment": "staging", "commit": r.head, "job": fjob, "live": "none"}
+	if got, code := r.command(req, "deploy-log"); code != contract.ExitOK {
+		t.Fatalf("reserve deploy: %d %v", code, got)
+	}
+	allow(t, r.gate("merge", "pr:1", r.head))
+	got, code := r.command(nil, "merge", fjob)
+	landed, _ := got["merged"].(string)
+	if code != contract.ExitOK || landed == "" {
+		t.Fatalf("merge: %d %v", code, got)
+	}
+	allow(t, r.gate("deploy", "deploy staging", landed))
 }
 
 func TestDeployLogAppAnswerBoundToContent(t *testing.T) {

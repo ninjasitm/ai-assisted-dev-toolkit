@@ -74,15 +74,15 @@ const REGISTRY_SPEC = /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*)(?:@
 
 // Reads JSONC: comments, trailing commas and a leading BOM. Objects and arrays become tagged nodes
 // so keys stay in document order; every other value is opaque. Throws SyntaxError on anything else.
-function parseJsonc(text) {
-  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+function parseJsonc(text, { strict = false } = {}) {
+  let i = !strict && text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const fail = (what) => { throw new SyntaxError(`invalid JSONC: ${what} at offset ${i}`); };
   const ws = () => {
     for (;;) {
       const c = text[i];
       if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { i++; continue; }
-      if (c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
-      if (c === '/' && text[i + 1] === '*') {
+      if (!strict && c === '/' && text[i + 1] === '/') { while (i < text.length && text[i] !== '\n') i++; continue; }
+      if (!strict && c === '/' && text[i + 1] === '*') {
         const end = text.indexOf('*/', i + 2);
         if (end < 0) fail('unterminated comment');
         i = end + 2;
@@ -132,7 +132,7 @@ function parseJsonc(text) {
         child.keyStart = keyStart;
         pairs.push([key, child]);
         ws();
-        if (text[i] === ',') { i++; continue; }
+        if (text[i] === ',') { i++; ws(); if (strict && text[i] === '}') fail('trailing comma'); continue; }
         if (text[i] === '}') { i++; return { kind: 'object', pairs }; }
         fail('expected , or }');
       }
@@ -145,7 +145,7 @@ function parseJsonc(text) {
         if (text[i] === ']') { i++; return { kind: 'array', items }; }
         items.push(value(depth + 1));
         ws();
-        if (text[i] === ',') { i++; continue; }
+        if (text[i] === ',') { i++; ws(); if (strict && text[i] === ']') fail('trailing comma'); continue; }
         if (text[i] === ']') { i++; return { kind: 'array', items }; }
         fail('expected , or ]');
       }

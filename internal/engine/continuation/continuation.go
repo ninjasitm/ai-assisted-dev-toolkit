@@ -140,7 +140,7 @@ func (in Input) Validate() error {
 	}
 	for i, e := range in.Verification {
 		if err := e.Validate(); err != nil {
-			bad = append(bad, fmt.Sprintf("verification[%d]: %v", i, err))
+			bad = append(bad, fmt.Sprintf("verification[%d] invalid", i))
 		}
 	}
 	if len(in.Actions) > MaxActions {
@@ -300,7 +300,7 @@ var (
 func Run(ctx context.Context, root, stateDir string, input []byte, host Host) (contract.Decision, error) {
 	var in Input
 	if err := contract.Decode(bytes.NewReader(input), &in); err != nil {
-		return contract.Decision{}, fmt.Errorf("continuation: malformed input: %w", err)
+		return contract.Decision{}, errors.New("continuation: input does not match the schema")
 	}
 	if root == "" || stateDir == "" {
 		return contract.Decision{}, errors.New("continuation: root and state directory required")
@@ -404,7 +404,7 @@ func (r *run) do() {
 	r.wf = r.workflowInput(job, attested)
 	wd, err := workflow.Evaluate(r.wf)
 	if err != nil {
-		r.block(contract.BlockerValidation, "workflow_invalid", "job cannot be evaluated: "+err.Error())
+		r.block(contract.BlockerValidation, "workflow_invalid", "job cannot be evaluated; check the workflow input fields")
 		return
 	}
 	r.stateName, r.route = wd.State, wd.Route
