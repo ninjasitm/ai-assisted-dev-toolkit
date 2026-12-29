@@ -4,6 +4,7 @@ package state
 //
 //	lock          held together by those who add files, alone by whoever
 //	              switches, erases or removes
+//	missed-lock   shared for noting a miss, exclusive when replacing its data
 //	settings      on or off, the data folder and the session, with a digest
 //	known         presence means there were settings once. It is never removed
 //	gone/         one empty file per deleted job incarnation, by digest
@@ -66,6 +67,7 @@ const (
 
 	fileLock     = "lock"
 	fileBudget   = "budget"
+	fileMissed   = "missed-lock"
 	fileSettings = "settings"
 	fileKnown    = "known"
 	dirGone      = "gone"
@@ -301,10 +303,10 @@ func (s *Store) durableMark(parent, folder, mark string) error {
 // holdAnalytics takes the lock, alone or together with others who add files,
 // waiting at most wait.
 func (s *Store) holdAnalytics(ctx context.Context, wait time.Duration, alone bool) (release func(), err error) {
-	return s.analyticsLock(ctx, wait, alone, fileLock)
+	return s.analyticsLock(ctx, wait, alone, fileLock, false)
 }
 
-func (s *Store) analyticsLock(ctx context.Context, wait time.Duration, alone bool, lock string) (func(), error) {
+func (s *Store) analyticsLock(ctx context.Context, wait time.Duration, alone bool, lock string, requireEmpty bool) (func(), error) {
 	var f *os.File
 	err := s.inAnalytics(true, s.atPath(lock), func(dir *os.Root, name string) error {
 		var err error
@@ -314,6 +316,23 @@ func (s *Store) analyticsLock(ctx context.Context, wait time.Duration, alone boo
 		}
 		return err
 	})
+	if lock == fileMissed {
+		if err == nil && requireEmpty {
+			var info fs.FileInfo
+			info, err = f.Stat()
+			if err == nil && info.Size() != 0 {
+				err = ErrNotSmallFile
+			}
+			if err != nil {
+				_ = f.Close()
+			}
+		}
+		if errors.Is(err, ErrNotSmallFile) {
+			r := &remover{s: s}
+			r.unexpected(dirAnalytics, fileMissed)
+			return nil, r.err()
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -341,20 +360,34 @@ func (s *Store) readSettings() (c settings, err error) {
 		return c, ErrAnalyticsOff
 	}
 	if err != nil {
-		return c, ErrAnalyticsLost
+		return c, fmt.Errorf("%w: %w", ErrAnalyticsLost, err)
 	}
 	data, err := readPlain(filepath.Join(dir, fileSettings), 4<<10)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(filepath.Join(dir, fileKnown)); !errors.Is(err, fs.ErrNotExist) {
-			return c, ErrAnalyticsLost // there were some
+		if known, knownErr := os.Lstat(filepath.Join(dir, fileKnown)); knownErr == nil {
+			if !known.Mode().IsRegular() || Redirects(known) {
+				return c, fmt.Errorf("%w: %w", ErrAnalyticsLost, ErrUnsafePath)
+			}
+			return c, fmt.Errorf("%w: %w: %w", ErrAnalyticsLost, ErrCorrupt, err) // there were settings
+		} else if !errors.Is(knownErr, fs.ErrNotExist) {
+			return c, fmt.Errorf("%w: %w", ErrAnalyticsLost, knownErr)
 		}
 		return c, ErrAnalyticsOff
 	}
-	if err != nil || unseal(data, &c) != nil || !validIncarnation(c.Folder) || !validIncarnation(c.Session) {
-		return settings{}, ErrAnalyticsLost
+	if errors.Is(err, ErrNotSmallFile) {
+		return c, fmt.Errorf("%w: %w: %w", ErrAnalyticsLost, ErrCorrupt, err)
 	}
-	if c.EraseTo != "" && (c.On || !validIncarnation(c.EraseTo)) {
-		return settings{}, ErrAnalyticsLost
+	if err != nil {
+		return c, fmt.Errorf("%w: %w", ErrAnalyticsLost, err)
+	}
+	if err = unseal(data, &c); err != nil {
+		if !errors.Is(err, ErrCorrupt) {
+			err = fmt.Errorf("%w: %w", ErrCorrupt, err)
+		}
+		return settings{}, fmt.Errorf("%w: %w", ErrAnalyticsLost, err)
+	}
+	if !validIncarnation(c.Folder) || !validIncarnation(c.Session) || c.EraseTo != "" && (c.On || !validIncarnation(c.EraseTo)) {
+		return settings{}, fmt.Errorf("%w: %w", ErrAnalyticsLost, ErrCorrupt)
 	}
 	return c, nil
 }
@@ -375,13 +408,26 @@ func (s *Store) settle(recoverErase bool, change func(c *settings, err error) (w
 		}
 	}
 	if recoverErase && c.EraseTo != "" {
-		if err := s.finishErase(&c); err != nil {
+		if err := s.finishErase(&c, false); err != nil {
 			return err
 		}
 	}
 	c.Session = newToken()
 	if !change(&c, err) {
 		return nil
+	}
+	if errors.Is(err, ErrAnalyticsLost) {
+		// This reset replaces the data folder, unlike a normal pause or resume.
+		releaseMissed, err := s.analyticsLock(context.Background(), settleWait, true, fileMissed, false)
+		if err != nil {
+			return err
+		}
+		defer releaseMissed()
+		r := &remover{s: s}
+		r.clearMisses()
+		if err := r.err(); err != nil {
+			return err
+		}
 	}
 	if err := s.writeSettings(c); err != nil {
 		return err
@@ -434,18 +480,30 @@ func (s *Store) EraseAnalytics() error {
 			return err
 		}
 	}
-	return s.finishErase(&c)
+	return s.finishErase(&c, true)
 }
 
+// When both locks are needed, take the Analytics lock before missed-lock.
+// NoteMissed takes only missed-lock; maintenance, compaction and purge need not
+// hold it, and pausing or resuming collection does not replace the data folder.
 // finishErase runs with the exclusive Analytics lock, including on retry.
-func (s *Store) finishErase(c *settings) error {
+func (s *Store) finishErase(c *settings, strictMissed bool) error {
+	release, err := s.analyticsLock(context.Background(), settleWait, true, fileMissed, strictMissed)
+	if err != nil {
+		return err
+	}
+	defer release()
 	c.Folder = c.EraseTo
 	if err := s.writeSettings(*c); err != nil {
 		return err
 	}
 	r := &remover{s: s}
 	r.leftovers("")
-	r.all(isMissed, dirAnalytics, dirMissed)
+	if strictMissed {
+		r.all(isMissed, dirAnalytics, dirMissed)
+	} else {
+		r.clearMisses() // enabling may leave foreign files, but not old marks
+	}
 	r.all(isGone, dirAnalytics, dirGone)
 	if err := r.err(); err != nil {
 		return err
@@ -510,6 +568,46 @@ func rootNames(dir *os.Root) ([]string, error) {
 	names, err := f.Readdirnames(-1)
 	slices.Sort(names)
 	return names, err
+}
+
+// Reporting counts any regular file with a valid marker name: an occupied name
+// can hide a real miss. Cleanup removes only empty markers.
+func missedNames(dir *os.Root, emptyOnly bool) ([]string, error) {
+	names, err := rootNames(dir)
+	if err != nil {
+		return nil, err
+	}
+	missed := names[:0]
+	for _, name := range names {
+		if !isMissed(name, true) {
+			continue
+		}
+		info, err := dir.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().IsRegular() && !Redirects(info) && (!emptyOnly || info.Size() == 0) {
+			missed = append(missed, name)
+		}
+	}
+	return missed, nil
+}
+
+// clearMisses keeps foreign files and syncs the retained directory before
+// settings for a new generation can be published.
+func (r *remover) clearMisses() {
+	parts := []string{dirAnalytics, dirMissed}
+	r.in(parts, func(dir *os.Root) error {
+		names, err := missedNames(dir, true)
+		if err != nil {
+			return err
+		}
+		r.removeFiles(dir, names, anyName, isMissed, parts)
+		return syncAnalyticsRoot(dir)
+	})
 }
 
 func (r *remover) in(parts []string, do func(*os.Root) error) {
@@ -607,7 +705,7 @@ func (r *remover) leftovers(folder string) {
 	names := r.list(dirAnalytics)
 	for _, name := range names {
 		switch {
-		case slices.Contains([]string{fileLock, fileBudget, fileSettings, fileKnown, dirGone, dirMissed, folder}, name):
+		case slices.Contains([]string{fileLock, fileBudget, fileMissed, fileSettings, fileKnown, dirGone, dirMissed, folder}, name):
 		case isWriteTemp(name):
 			r.files(func(n string) bool { return n == name }, isTemporary, dirAnalytics)
 		case name == dirTmp:
@@ -718,6 +816,22 @@ type Collection struct {
 	settings
 }
 
+// A missed attempt belongs to the data being measured, even across a pause.
+// Keep its folder with the error so the miss cannot cross an erase.
+type collectionFailure struct {
+	error
+	folder string
+}
+
+func (e *collectionFailure) Unwrap() error { return e.error }
+
+func (c *Collection) failed(err error) error {
+	if _, tagged := err.(*collectionFailure); tagged || err == nil || c == nil {
+		return err
+	}
+	return &collectionFailure{err, c.Folder}
+}
+
 // Collection returns the settings while collection is on, and otherwise
 // ErrAnalyticsOff or ErrAnalyticsLost. It takes no lock.
 func (s *Store) Collection() (*Collection, error) {
@@ -762,10 +876,11 @@ func (c *Collection) Check() error {
 }
 
 // write runs do with the lock, if the session is still the current one.
-func (c *Collection) write(ctx context.Context, wait time.Duration, alone bool, do func() error) error {
+func (c *Collection) write(ctx context.Context, wait time.Duration, alone bool, do func() error) (err error) {
 	if c == nil {
 		return ErrAnalyticsOff
 	}
+	defer func() { err = c.failed(err) }()
 	release, err := c.s.holdAnalytics(ctx, wait, alone)
 	if err != nil {
 		return err
@@ -788,22 +903,22 @@ func (c *Collection) add(ctx context.Context, wait time.Duration, owner string, 
 		return false, ErrAnalyticsOff
 	}
 	if _, ok := parseDataFile(f.name()); !ok || (owner != noJob && !validIncarnation(owner)) || f.sealed() != (body != nil) {
-		return false, ErrInvalid
+		return false, c.failed(ErrInvalid)
 	}
 	var data []byte
 	if body != nil {
 		data, err = seal(body)
 		if err != nil {
-			return false, err
+			return false, c.failed(err)
 		}
 	}
 	capped := f.Kind == kindBatch || f.Kind == kindEvent
 	if capped {
 		// A gate never takes this lock. Intake and trimming cannot both
 		// depend on the same snapshot of available space.
-		release, err := c.s.analyticsLock(ctx, wait, true, fileBudget)
+		release, err := c.s.analyticsLock(ctx, wait, true, fileBudget, false)
 		if err != nil {
-			return false, err
+			return false, c.failed(err)
 		}
 		defer release()
 	}
@@ -850,7 +965,7 @@ func (c *Collection) add(ctx context.Context, wait time.Duration, owner string, 
 func (c *Collection) Refuse(at time.Time, incarnation, reason, call string) error {
 	f := DataFile{at.UTC().Format(dayLayout), reason, call}
 	if f.sealed() || f.Kind == kindSummed {
-		return ErrInvalid
+		return c.failed(ErrInvalid)
 	}
 	_, err := c.add(context.Background(), 0, incarnation, f, nil)
 	return err
@@ -976,7 +1091,13 @@ func (c *Collection) Days() (seen, missed []string, complete string, err error) 
 			seen = append(seen, name)
 		}
 	}
-	_, missed, err2 := c.folder(dirMissed)
+	err2 := c.s.inAnalytics(false, c.s.atPath(dirMissed, "."+fileLock), func(dir *os.Root, _ string) (err error) {
+		missed, err = missedNames(dir, false)
+		return err
+	})
+	if errors.Is(err2, fs.ErrNotExist) {
+		err2 = nil
+	}
 	return seen, missed, complete, errors.Join(err, err2)
 }
 
@@ -1025,7 +1146,7 @@ func (c *Collection) room(bytes int64) error {
 
 // NoteMissed notes that something was not counted on the day of at because of
 // err, so that a report can say so. What must not count did not fail, and the
-// error is then nil. It needs no lock and holds only the date.
+// error is then nil. Recording a date is best effort and never waits for a lock.
 func (s *Store) NoteMissed(at time.Time, err error) error {
 	for _, meant := range []error{nil, ErrAnalyticsOff, ErrAnalyticsLost, ErrAnalyticsChanged, ErrNotFound} {
 		if errors.Is(err, meant) {
@@ -1036,7 +1157,26 @@ func (s *Store) NoteMissed(at time.Time, err error) error {
 	if errors.Is(err, ErrFull) {
 		reason = "limit"
 	}
-	_ = s.inAnalytics(true, s.atPath(dirMissed, at.UTC().Format(dayLayout)+"."+reason), createEmpty)
+	before, readErr := s.readSettings()
+	var failure *collectionFailure
+	if readErr != nil || before.EraseTo != "" {
+		return err
+	}
+	if errors.As(err, &failure) {
+		if failure.folder != before.Folder {
+			return err
+		}
+	} else if !before.On {
+		return err
+	}
+	release, lockErr := s.analyticsLock(context.Background(), 0, false, fileMissed, false)
+	if lockErr != nil {
+		return err
+	}
+	defer release()
+	if now, readErr := s.readSettings(); readErr == nil && now.Folder == before.Folder && now.EraseTo == "" {
+		_ = s.inAnalytics(true, s.atPath(dirMissed, at.UTC().Format(dayLayout)+"."+reason), createEmpty)
+	}
 	return err
 }
 
@@ -1095,7 +1235,7 @@ func (s *Store) MaintainAnalytics(ctx context.Context, wait time.Duration, now t
 	if err != nil || c.EraseTo == "" {
 		return err
 	}
-	return s.finishErase(&c)
+	return s.finishErase(&c, true)
 }
 
 // Maintain drops what is past retention, whole days from the oldest on when
@@ -1111,7 +1251,7 @@ func (c *Collection) Maintain(ctx context.Context, wait time.Duration, now time.
 	if _, err := os.Lstat(path); err == nil {
 		return nil
 	}
-	release, err := c.s.analyticsLock(ctx, wait, true, fileBudget)
+	release, err := c.s.analyticsLock(ctx, wait, true, fileBudget, false)
 	if err != nil {
 		return err
 	}
@@ -1309,11 +1449,14 @@ func (c *Collection) addUp(ctx context.Context, wait time.Duration, owner string
 	if !opened && errors.Is(err, fs.ErrNotExist) {
 		return nil // maintenance or purge removed the owner
 	}
-	return err
+	return c.failed(err)
 }
 
 func (c *Collection) sumUp(ctx context.Context, wait time.Duration, owner string, group []DataFile, read ReadThing, dir *os.Root) error {
 	names, err := rootNames(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // removal can win after the directory was opened but before it was read
+	}
 	if err != nil {
 		return err
 	}

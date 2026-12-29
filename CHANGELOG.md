@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Turn Analytics on directly from the Factory app or panel.
 - Factory jobs record their due date, type, priority, parent, follow-up, estimate and time in each stage; job details show these alongside their ticket and dates.
 - New Factory jobs record the exact starting toolkit version when the engine knows it; the record format stays at 7.
 - Evals exercises can now start on Linux or WSL 2. Use your own API key; paid models cost money.

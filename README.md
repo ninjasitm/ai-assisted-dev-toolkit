@@ -697,8 +697,8 @@ Analytics counts steps reached, merges, stops, answers, review rounds, findings,
 
 - **When it's on:** the first install in a project turns it on and says so. Later installs, `patch` and `upgrade` never change your choice. The choice is per project, so a new project starts with it on even if you turned it off elsewhere.
 - **How much it keeps:** two years, with a 64 MiB storage budget per repository. A batch that doesn't fit is dropped and its days are marked partial. Maintenance makes room by dropping the oldest days first; the report gives the first day with complete data. Two days after a day ends, token, cost and skill records are added up per job, and the exact time of each step is no longer kept.
-- **Turn it off:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics off`. Nothing is counted until you run the same command with `on`.
-- **Erase it:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics erase`. This turns counting off and starts a fresh record, so earlier history no longer appears. Use `on` to resume. If something in the folder isn't an Analytics file, it stays: the command fails and lists it under `left`. Look at it, then erase again.
+- **Turn it off:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics off`. Nothing is counted until you select **Turn on** in Analytics or run the same command with `on`.
+- **Erase it:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics erase`. This turns counting off and starts a fresh record, so earlier history no longer appears. Use **Turn on** in Analytics or the `on` command to resume. If something in the folder isn't an Analytics file, it stays: the command fails and lists it under `left`. Look at it, then erase again.
 
 ### Evals
 

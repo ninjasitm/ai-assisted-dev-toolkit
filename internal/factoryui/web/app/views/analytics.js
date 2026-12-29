@@ -1,6 +1,6 @@
 // Analytics: what the project's own records say happened, over a chosen period and the one before it.
 // Everything on screen comes from the report's rows; nothing is filled in when a record is missing.
-import { esc, button, copyBlock, card, cards, chip, lensName, ago, counted, pendingDecisions, toResume, kindOf, plural, CLOSED, WAITING, actions } from '../ui.js';
+import { esc, button, card, cards, chip, lensName, ago, counted, pendingDecisions, toResume, kindOf, plural, CLOSED, WAITING, actions } from '../ui.js';
 import { statusChip } from './jobs.js';
 import { ROUTES, BLOCKS, REWORK, YOURS, STEPS, words, reader, total, values, byKey, jobCount, count, money, modelOf, tokenWords, costWords, against } from './report.js';
 import { jobTime, splitBar, splitWords, SPLIT } from './job-time.js';
@@ -470,9 +470,11 @@ function removed(from, periodStart) {
 export function analytics(ctx) {
   const head = '<header class="view-head"><h1 tabindex="-1" id="view-title">Analytics</h1><p class="lead">It stays on this computer.</p></header>';
   const { report, error, loading } = ctx.load;
-  if (error) return `${head}<div class="notice">${icon('unavailable')}<div><strong>Couldn’t read the history</strong><p>${esc(error)}</p>${actions(button('Retry', 'data-period="refresh" data-focus="reload"'))}</div></div>`;
-  if (!report) return `${head}<p class="quiet" role="status">Reading your history…</p>`;
-  if (!report.enabled) return `${head}<div class="empty"><h2>Analytics is turned off</h2><p>${(report.warnings ?? []).includes('corrupt') ? 'Its settings couldn’t be read, so nothing is counted. Turning it on again starts over.' : 'Nothing is counted while it’s off.'}</p>${copyBlock('analytics-on', 'npx nitm-ai-assisted-dev-toolkit engine run -- analytics on', 'To turn it on, run this in your project’s folder.')}</div>`;
+  if (error && ctx.load.errorCode === 'analytics_settings') return `${head}<div class="empty"><h2>Analytics settings couldn’t be read</h2><p>Turning on starts counting afresh; previous Analytics history will no longer appear.</p>${ctx.enable?.error ? `<p role="alert">${esc(ctx.enable.error.message || 'Couldn’t turn Analytics on.')}</p>` : ''}${ctx.enable?.blocked ? `<p role="alert">${esc(ctx.enable.message)}</p>` : actions(button(ctx.enable?.busy ? 'Turning on…' : ctx.enable?.error ? 'Try again' : 'Turn on', `data-action="analytics-on" ${ctx.enable?.busy ? 'disabled' : ''}`, 'primary'))}</div>`;
+  if (error) return `${head}<div class="notice">${icon('unavailable')}<div><strong>${ctx.enable?.on ? 'Analytics is on, but the history couldn’t be read' : 'Couldn’t read the history'}</strong><p>${esc(error)}</p>${actions(button('Retry', 'data-period="refresh" data-focus="reload"'))}</div></div>`;
+  if (!report) return `${head}<p class="quiet"${ctx.load.waiting ? '' : ' role="status"'}>${ctx.load.waiting ? 'Analytics is getting ready…' : 'Reading your history…'}</p>`;
+  if (ctx.load.waiting) return `${head}<p class="quiet">Analytics is getting ready…</p>${analytics({ ...ctx, load: { ...ctx.load, waiting: false } }).replace(head, '')}`;
+  if (!report.enabled) return `${head}<div class="empty"><h2>Analytics is turned off</h2><p>${(report.warnings ?? []).includes('corrupt') ? 'Its settings couldn’t be read, so nothing is counted. Turning it on again starts over.' : 'Nothing is counted while it’s off.'}</p>${ctx.enable?.blocked ? `<p role="alert">${esc(ctx.enable.message || 'An earlier erase could not finish. Analytics stays off until the remaining data is removed.')}</p>` : `${ctx.enable?.error ? `<p role="alert">${esc(ctx.enable.error.message || 'Couldn’t turn Analytics on.')}</p>` : ctx.enable?.waiting ? '<p>Analytics is getting ready…</p>' : ''}${actions(button(ctx.enable?.busy ? 'Turning on…' : ctx.enable?.error ? 'Try again' : 'Turn on', `data-action="analytics-on" ${ctx.enable?.busy ? 'disabled' : ''}`, 'primary'))}`}</div>`;
   if (!report.jobs.length && !report.rows.length) return `${head}<div class="empty"><h2>Nothing to show yet</h2><p>Numbers appear once a Factory job has started and moved on a step.</p></div>`;
   const range = RANGES[ctx.range] ? ctx.range : 'week';
   const full = { ...ctx, report, range, data: reader(report, range) };

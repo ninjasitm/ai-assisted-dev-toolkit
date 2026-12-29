@@ -114,15 +114,16 @@ jobs:
       - if: ${{ !cancelled() }}
         run: go vet ./...
       - if: ${{ !cancelled() && runner.os == 'Windows' }}
-        run: go test -count=1 -timeout 60m ./...
+        run: node scripts/go-test.js --timeout 60m
       # macOS exercise coverage is deferred to issue #53.
       - if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: go test -count=1 -timeout 60m -skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)' ./...
+        run: node scripts/go-test.js --timeout 60m --skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)'
       - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 18 }}
-        run: go test -count=1 -timeout 60m ./...
+        run: node scripts/go-test.js --timeout 60m
       # The skipped test measures memory, which the race detector multiplies; the plain run covers it.
+      # Four workers are an estimate from the two-worker memory measurement, not a measured peak.
       - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 20 }}
-        run: go test -race -count=1 -timeout 120m -skip '^TestSetupRepeatedLinksCostOnce$' ./...
+        run: node scripts/go-test.js --race --workers 4 --timeout 120m --skip '^TestSetupRepeatedLinksCostOnce$'
       - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 20 }}
         shell: bash
         run: |

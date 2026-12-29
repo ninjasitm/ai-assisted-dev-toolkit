@@ -156,6 +156,10 @@ describe('factory extension service', { skip: windows && 'the stand-in engine is
     const file = await call(service, '/api/jobs/001-demo/artifacts/att_1', { directory: one, query: { incarnation: 'abc' } });
     assert.equal(file.value.headers['x-factory-incarnation'], 'abc');
     assert.equal(file.value.url, '/api/jobs/001-demo/artifacts/att_1');
+    const on = await call(service, '/api/analytics/on', { directory: one, method: 'POST', body: '{}' });
+    assert.deepEqual([on.status, on.value.url, on.value.body], [200, '/api/analytics/on', '{}']);
+    assert.equal((await call(service, '/api/analytics/on', { directory: one })).status, 405);
+    assert.equal((await call(service, '/api/analytics/on', { directory: one, method: 'POST', body: 'x'.repeat(1025) })).status, 413);
     const put = await call(service, '/api/preferences', { directory: one, method: 'PUT', body: '{"a":1}' });
     assert.equal(put.value.body, '{"a":1}');
     assert.equal(put.value.headers['content-type'], 'application/json');

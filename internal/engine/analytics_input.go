@@ -285,6 +285,18 @@ func analyticsStore(root string) (string, error) {
 	return factoryStateDir(repo, "")
 }
 
+// EnableAnalytics applies the same project-scoped switch as analytics on.
+func EnableAnalytics(root string) (any, contract.ExitCode, error) {
+	dir, err := analyticsStore(root)
+	if err != nil {
+		return nil, contract.ExitFailure, err
+	}
+	if dir == "" {
+		return nil, contract.ExitFailure, errors.New("not a repository")
+	}
+	return switchAnalytics(dir, "on")
+}
+
 // switchAnalytics is `analytics off|on|erase`.
 func switchAnalytics(dir, what string) (any, contract.ExitCode, error) {
 	s, err := state.Open(dir, state.Options{})

@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
+	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/engine"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/secrettext"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -178,6 +182,47 @@ func (s *server) jobs(w http.ResponseWriter) {
 	s.sendView(w, out)
 }
 
+// analyticsError preserves actionable causes without exposing private paths or credentials.
+func analyticsError(err error) apiError {
+	switch {
+	case errors.Is(err, state.ErrBusy), errors.Is(err, context.DeadlineExceeded):
+		return apiError{503, "analytics_not_ready", "Analytics is getting ready."}
+	case errors.Is(err, fs.ErrPermission):
+		return apiError{403, "analytics_permission", "Analytics cannot access its files. Check their permissions, then try again."}
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, state.ErrFull):
+		return apiError{507, "analytics_disk_full", "Analytics has no space. Free space, then try again."}
+	case errors.Is(err, state.ErrUnsafePath):
+		return apiError{409, "analytics_unsafe", "The Analytics folder is missing or unsafe. Check the folder, then try again."}
+	case errors.Is(err, state.ErrCorrupt), errors.Is(err, state.ErrAnalyticsLost):
+		return apiError{409, "analytics_settings", "Analytics settings could not be read. Check the settings, then try again."}
+	case errors.Is(err, fs.ErrNotExist):
+		return apiError{409, "analytics_unsafe", "The Analytics folder is missing or unsafe. Check the folder, then try again."}
+	default:
+		message := err.Error()
+		if secrettext.MatchString(message) || strings.ContainsAny(message, "/\\") {
+			message = "Details withheld to protect private information."
+		} else if len(message) > 200 {
+			message = message[:200]
+		}
+		return apiError{500, "analytics_unknown", "Analytics failed: " + message}
+	}
+}
+
+func unfinishedErase(value map[string]any) apiError {
+	message := "An earlier erase could not finish, so Analytics stays off until the remaining data is removed."
+	if paths, ok := value["left"].([]string); ok {
+		for _, name := range paths {
+			if strings.HasPrefix(name, "analytics/") && !strings.Contains(name, "..") && !strings.ContainsAny(name, "\\\r\n") && !secrettext.MatchString(name) {
+				message += " Remaining: " + name + "."
+				if len(message) > 1500 {
+					break
+				}
+			}
+		}
+	}
+	return apiError{409, "analytics_erase_unfinished", message}
+}
+
 // reportTime is what a report may read before it answers with what it has.
 const reportTime = 5 * time.Second
 
@@ -185,12 +230,15 @@ const reportTime = 5 * time.Second
 func (s *server) analytics(ctx context.Context, w http.ResponseWriter, span, end string) {
 	ctx, cancel := context.WithTimeout(ctx, reportTime)
 	defer cancel()
-	report, err := engine.ReadAnalytics(ctx, s.root, "", span, end)
+	report, err := engine.ReadAnalyticsUI(ctx, s.root, "", span, end)
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	switch {
 	case errors.Is(err, engine.ErrReportRange):
 		fail(w, errInvalid)
 	case err != nil:
-		fail(w, errUnavailable)
+		fail(w, analyticsError(err))
 	default:
 		s.sendView(w, report)
 	}
