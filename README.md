@@ -669,7 +669,7 @@ The app has four tabs. Analytics and Evals appear only when the server offers th
 
 Each card is one decision: a question, a Spec or Plan to confirm, work to approve, or a stopped job. Picking an option doesn't send it. Press **Send**.
 
-The app saves your answer, and the agent picks it up on its next run. If a card says "Saved. Not picked up yet", copy `/nitm:factory start <job-id>` into your agent.
+The app saves your answer, and the agent picks it up on its next run. If a card says "Saved. Not picked up yet", copy `/nitm:factory start <job-id>` into your agent. In the OpenChamber panel, you can instead review that text and send it to the named chat; Copy remains available if no chat is open or sending fails.
 
 **Approve** under `local` allows one thing: the agent merges that exact work into the base branch on this computer. Nothing is pushed, published or deployed. Under `push-mr`, Approve can also lead to a push and a request, but only where consent already stands (`auto-pr` on, or `/nitm:factory approve` in chat); the card says which. Neither covers a forge merge or a deploy. If the work changes while you read it, your choice is cleared.
 
@@ -708,7 +708,7 @@ Analytics counts steps reached, merges, stops, answers, review rounds, findings,
 | Exercises | Practice tasks by level on Linux or WSL 2. Use your own API key. The chosen paid model costs money. |
 | Results | Earlier setup checks and exercise runs. |
 
-A setup check shows whether your files look set up correctly. It doesn't test whether your agent follows the rules. Copying a fix prompt changes nothing; your agent proposes the change for you to review.
+A setup check shows whether your files look set up correctly. It doesn't test whether your agent follows the rules. You can copy a fix prompt, or review and send it to a chat from the panel; your agent proposes the change for you to review.
 
 **Problems?** Report them at https://github.com/ninjasitm/ai-assisted-dev-toolkit/issues
 

@@ -41,7 +41,7 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 
 // Buttons that act on the thing above them sit at its right edge, the main one last.
 export const actions = (buttons) => `<div class="acts">${buttons}</div>`;
-export const copyBlock = (id, text, help, label = 'Copy') => `<div class="command"><p>${esc(help)}</p><pre class="terminal" id="copy-${esc(id)}" tabindex="0">${esc(text)}</pre>${actions(button(label, `data-copy="copy-${esc(id)}" data-focus="copy-${esc(id)}"`))}</div>`;
+export const copyBlock = (id, text, help, label = 'Copy', extra = '') => `<div class="command"><p>${esc(help)}</p><pre class="terminal" id="copy-${esc(id)}" tabindex="0">${esc(text)}</pre>${actions(button(label, `data-copy="copy-${esc(id)}" data-focus="copy-${esc(id)}"`, extra ? '' : 'primary') + extra)}</div>`;
 
 // ---------- "Can't answer yet": the text the agent needs, and how it gets there ----------
 
@@ -67,7 +67,7 @@ export function repairBlock(job, d, text, notice, slot = '') {
   const copy = status !== 'picked_up' && !notice.deliverable;
   const focus = `data-focus="send-${esc(id)}"`;
   const pressed = send ? button(mine.busy ? 'Sending…' : 'Send response', `data-repair="${esc(d.decisionID)}" data-slot="${esc(slot)}" data-job="${esc(job.id)}" data-incarnation="${esc(job.incarnation)}" data-digest="${esc(notice.digest)}" ${focus} aria-describedby="copy-${esc(id)}"${mine.busy ? ' aria-disabled="true"' : ''}`, 'primary')
-    : copy ? button('Copy', `data-copy="copy-${esc(id)}" data-focus="copy-${esc(id)}" aria-describedby="copy-${esc(id)}"`) : '';
+    : copy ? button('Copy', `data-copy="copy-${esc(id)}" data-focus="copy-${esc(id)}" aria-describedby="copy-${esc(id)}"`, 'primary') : '';
   return `<div class="command" data-notice="${esc(`${d.decisionID}|${slot}`)}">${where ? `<p tabindex="-1" ${focus}>${chip(where.label, where.tone)}</p>` : ''}${copy ? '<p>Your agent isn’t connected, so copy this to it.</p>' : ''}<pre class="terminal" id="copy-${esc(id)}" tabindex="0">${esc(text)}</pre>${mine.error ? `<p class="why" role="alert">${esc(mine.error)}</p>` : ''}${pressed ? actions(pressed) : ''}</div>`;
 }
 

@@ -142,7 +142,7 @@ export function createPanelTransport(host) {
     if (typeof host.prompt !== 'function' || typeof host.listSessions !== 'function') return 'unsupported';
     // A fix opened before a project switch is done with, also after switching back.
     if (fix.epoch !== epoch) return 'elsewhere';
-    if (report?.epoch !== epoch || !report.gaps.some((gap) => gap.id === fix.id && gap.prompt === fix.prompt)) return 'changed';
+    if (!fix.text && (report?.epoch !== epoch || !report.gaps.some((gap) => gap.id === fix.id && gap.prompt === fix.prompt))) return 'changed';
     if (fix.prompt.length > CHAT_MAX) return 'long';
     return session ? null : 'none';
   }
@@ -171,6 +171,14 @@ export function createPanelTransport(host) {
       const fix = Object.freeze({ id, prompt: String(gap.prompt), epoch });
       fixes.add(fix);
       confirm(); // ask again for each fix opened
+      return fix;
+    },
+    canSendText: () => Boolean(session && home?.id === session.id && home.epoch === epoch && home.folder === directory &&
+      typeof host.prompt === 'function' && typeof host.listSessions === 'function'),
+    textFix(prompt) {
+      const fix = Object.freeze({ prompt, epoch, text: true });
+      fixes.add(fix);
+      confirm();
       return fix;
     },
     chat,

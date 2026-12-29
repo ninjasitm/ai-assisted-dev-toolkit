@@ -85,7 +85,7 @@ export function bar(job, d, draft, gate, feedbackOpen) {
     return `<label class="card compact choice"><input type="${type}" name="choice" value="${esc(c.id)}" data-focus="choice-${esc(c.id)}" ${draft.selected.includes(c.id) ? 'checked' : ''}><span class="card-text"><span class="card-title">${esc(text.label)}</span>${text.effect ? `<span class="card-meta">${esc(text.effect)}</span>` : ''}</span></label>`;
   }).join('');
   return `<div class="bar"><form data-decision="${id}" novalidate aria-labelledby="question">
-    ${gate.changed ? `<div class="bar-note" role="alert"><p><strong>This changed while you were reading.</strong> Your choice was cleared and your text is kept.</p>${actions(button('I’ve read the new version', 'data-action="reviewed" data-focus="reviewed"'))}</div>` : ''}
+    ${gate.changed ? `<div class="bar-note" role="alert"><p><strong>This changed while you were reading.</strong> Your choice was cleared and your text is kept.</p>${actions(button('I’ve read the new version', 'data-action="reviewed" data-focus="reviewed"', 'primary'))}</div>` : ''}
     ${optional || !choices ? '' : `<fieldset class="choices"><legend class="sr">${type === 'checkbox' ? 'Choose any that apply' : 'Choose one'}</legend>${choices}</fieldset>`}
     <div class="more" data-role="more" ${open ? '' : 'hidden'}>
       <label class="field" for="fb-${id}" data-role="fb-label">${fieldLabel(d, view.wantsChanges)}</label>
@@ -184,8 +184,9 @@ export function outcomeCard(job, entry, nextJob) {
   const kind = kindOf(entry);
   const where = delivery(job, entry);
   const followUp = code(entry) === 'changes' && kind === 'acceptance' && job.merged;
+  const next = nextJob ? button('Next decision', `data-open="${esc(nextJob)}" data-focus="next"`, 'primary') : '';
   const sent = where.resume
-    ? `${chip(where.label, where.tone)}${copyBlock('resume', resumeLine(job), 'If your agent doesn’t continue, run this.')}`
+    ? `${chip(where.label, where.tone)}${copyBlock('resume', resumeLine(job), 'If your agent doesn’t continue, run this.', 'Copy', followUp ? '' : next)}`
     : `<p>${chip(where.label, where.tone)}</p>`;
   return `<section class="outcome" tabindex="-1" data-focus="outcome" aria-labelledby="outcome-h">
     <h3 id="outcome-h">${esc(decided(entry))}</h3>
@@ -193,6 +194,6 @@ export function outcomeCard(job, entry, nextJob) {
     ${entry.feedback ? `<p class="quiet">${WHO[byWhom(entry)]} wrote:</p><blockquote>${esc(entry.feedback)}</blockquote>` : ''}
     <p>${esc(effectOf(job, entry))}</p>
     ${sent}
-    ${followUp ? copyBlock('followup', `/nitm:factory start\nParent job: ${job.id}\n\n${entry.feedback ?? ''}`, 'To start the follow-up, copy all of this into your agent in this project.') : ''}
-    ${nextJob ? actions(button('Next decision', `data-open="${esc(nextJob)}" data-focus="next"`)) : ''}</section>`;
+    ${followUp ? copyBlock('followup', `/nitm:factory start\nParent job: ${job.id}\n\n${entry.feedback ?? ''}`, 'To start the follow-up, copy all of this into your agent in this project.', 'Copy', next) : ''}
+    ${!followUp && !where.resume && next ? actions(next) : ''}</section>`;
 }

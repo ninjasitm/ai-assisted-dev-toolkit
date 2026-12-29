@@ -13,7 +13,7 @@ const opens = (id) => `data-sheet="${esc(id)}" data-focus="sheet-${esc(id)}" ari
 // In the panel a fix can go to the chat; in a browser it can only be read and copied.
 const fixButton = (gap, send, at = 'fix') => {
   const label = send ? 'Apply fix' : 'Show fix';
-  return actions(button(label, `data-fix="${esc(gap.id)}" data-focus="${at}-${esc(gap.id)}" aria-haspopup="dialog" aria-label="${esc(`${label}: ${gap.title}`)}"`));
+  return actions(button(label, `data-fix="${esc(gap.id)}" data-focus="${at}-${esc(gap.id)}" aria-haspopup="dialog" aria-label="${esc(`${label}: ${gap.title}`)}"`, 'primary'));
 };
 const sentChip = (gap, sent) => (sent?.has(gap.id) ? chip('Sent to chat', 'info') : '');
 
@@ -41,7 +41,7 @@ export function fixDialog({ gap, send }) {
   return `<h2 id="cleanup-title" tabindex="-1">${esc(gap.title)}</h2>
     <div class="dialog-body"><p>${esc(gap.effect)}${asks}</p><pre class="terminal" tabindex="0" aria-label="Prompt">${esc(gap.prompt)}</pre></div>
     <p class="dialog-status" role="status"></p>
-    <div class="dialog-actions">${button(send ? 'Cancel' : 'Close', 'data-action="ask-close" data-focus="cancel"')}${button('Copy', 'data-action="fix-copy" data-focus="copy"', send ? '' : 'primary')}${send ? button('Send to chat', 'data-action="ask-confirm" data-focus="run"', 'primary') : ''}</div>`;
+    <div class="dialog-actions">${button(send ? 'Cancel' : 'Close', 'data-action="ask-close" data-focus="cancel"')}${button('Copy', `data-action="fix-copy" data-focus="copy"${send ? ' hidden' : ''}`, send ? '' : 'primary')}${send ? button('Send to chat', 'data-action="ask-confirm" data-focus="run"', 'primary') : ''}</div>`;
 }
 
 // ---------- Setup checks ----------
@@ -479,7 +479,7 @@ export function evals(ctx) {
     <div class="stick"><nav class="segmented tabs" aria-label="Evals sections">${Object.entries(TABS).map(([id, t]) => button(t.name, `data-tab="${id}" data-focus="tab-${id}"${id === tab ? ' aria-current="page"' : ''}`)).join('')}</nav></div>
     <p class="lead">${TABS[tab].intro}</p></header>`;
   const { report, error } = ctx.load;
-  if (error) return `${head}<div class="notice">${icon('unavailable')}<div><strong>Couldn’t read the setup checks</strong><p>${esc(error)}</p>${actions(button(ctx.busy ? 'Checking…' : 'Retry', `data-recheck data-focus="setup-action" ${ctx.busy ? 'aria-disabled="true"' : ''}`))}</div></div>`;
+  if (error) return `${head}<div class="notice">${icon('unavailable')}<div><strong>Couldn’t read the setup checks</strong><p>${esc(error)}</p>${actions(button(ctx.busy ? 'Checking…' : 'Retry', `data-recheck data-focus="setup-action" ${ctx.busy ? 'aria-disabled="true"' : ''}`, 'primary'))}</div></div>`;
   if (!report) return `${head}<p class="quiet" role="status">Reading your setup…</p>`;
   const full = { ...ctx, report, level: ctx.level ?? report.picker?.tier ?? 0 };
   const shown = tab === 'exercises' ? exercisesTab(full) : tab === 'results' ? `${exerciseRuns(full)}${historySection(full)}` : setupSection(full);

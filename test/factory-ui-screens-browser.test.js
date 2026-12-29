@@ -71,7 +71,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       else answer();
     };
     const other = url.searchParams.get('directory') === '/b';
-    const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job], unadopted: [], problems: [] };
+    const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job, ...(world.extraJobs ?? [])], unadopted: world.unadopted ?? [], problems: [] };
     if (url.pathname === '/api/pair') return json({ token: 'test' });
     if (url.pathname === '/api/preferences') {
       if (request.method === 'PUT') {
@@ -162,7 +162,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
           onDirectory(fn) { move = fn; },
           onSession(fn) { chat.talk = (next) => { chat.open = next; fn(next); }; fn(chat.open); },
           async listProjects() { return { state: 'ready', projects: [{ id: 'pa', directory: '/a' }] }; },
-          async listSessions() { const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: '/a' }, { id: 's9', directory: '/a' }] }; },
+          async listSessions() { const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: chat.folder ?? '/a' }, { id: 's9', directory: chat.folder ?? '/a' }] }; },
           async prompt(request) {
             chat.sends.push(request);
             await new Promise((resolve) => setTimeout(resolve, chat.wait));
@@ -1355,7 +1355,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   // Every text in the dialog against what is painted behind it, and whether the buttons can be pressed.
   const looks = async (width) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
-    assert.ok(await run(`(() => { const body = document.querySelector('#cleanup .dialog-body'); const buttons = [...document.querySelectorAll('#cleanup .dialog-actions .btn')];
+    assert.ok(await run(`(() => { const body = document.querySelector('#cleanup .dialog-body'); const buttons = [...document.querySelectorAll('#cleanup .dialog-actions .btn:not([hidden])')];
       const seen = () => buttons.every((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.btn') === b; });
       const first = seen(); body.scrollTop = body.scrollHeight; return first && seen() && body.scrollTop > 0 && body.scrollWidth <= body.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`), `wrapped, scrolling, buttons stay at ${width}px`);
     for (const theme of ['light', 'dark']) {
@@ -1407,7 +1407,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await run(`document.querySelector('[data-focus="fix-g"]').focus()`);
       await key('Enter', 13);
       await until(() => has('#cleanup[open]'), 'the fix');
-      assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup .dialog-actions .btn')].map((b) => b.innerText)`), ['Cancel', 'Copy', 'Send to chat']);
+      assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup .dialog-actions .btn:not([hidden])')].map((b) => b.innerText)`), ['Cancel', 'Send to chat']);
       await until(async () => (await status()) === 'Goes to the chat “Tidy the docs”.', 'the chat name');
       assert.equal(await focused(), 'cancel');
       assert.ok(!(await has('#cleanup img')));
@@ -2123,7 +2123,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     world.analytics = true;
     world.evals = true;
     world.job.pending = waiting(100);
-    for (const width of [360, 430, 768, 1024, 1366]) {
+    for (const width of [360, 430, 768, 1024]) {
       await device(width, 800, width < 800, async () => {
         await open();
         const [menu, name, last] = await run(`['.views-open', '.project', '.site-link'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right, Math.round(r.top + r.height / 2)]; })`);
@@ -2136,6 +2136,69 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       });
     }
   });
+
+  it('uses the sidebar, inline views and full-screen menu at their width boundaries', async () => {
+    world.analytics = true;
+    world.evals = true;
+    for (const address of ['/#abcdefghijklmnopqrstuvwxyz', '/panel.html']) {
+      for (const width of [1367, 1366, 1025, 1024, 833, 832]) await device(width, 900, false, async () => {
+        await visit(address);
+        const inline = width > 1024 && width <= 1366;
+        const menu = width <= 1024;
+        assert.equal(await has('.views-open'), menu, `${address} ${width}: menu`);
+        assert.equal(await has('.side nav [data-nav]'), !menu, `${address} ${width}: views`);
+        assert.equal(await has('.side .brand'), false, `${address} ${width}: no app name`);
+        assert.equal(await run(`document.documentElement.hasAttribute('data-narrow')`), width <= 832);
+        if (inline) {
+          const tops = await run(`[...document.querySelectorAll('.side nav [data-nav]')].map(el => Math.round(el.getBoundingClientRect().top))`);
+          assert.equal(new Set(tops).size, 1, `${address} ${width}: inline row`);
+          assert.equal(await run(`getComputedStyle(document.querySelector('.side')).position`), 'sticky');
+          const gaps = await run(`(() => { const r = [...document.querySelectorAll('.side .ext-links > *')].map(el => el.getBoundingClientRect()); return r.slice(1).map((x,i) => x.left-r[i].right); })()`);
+          assert.ok(gaps.every(gap => gap <= 3), `${address} ${width}: icons stay grouped`);
+        }
+      });
+    }
+    await device(1025, 900, false, async () => {
+      await open();
+      await run(`document.documentElement.style.fontSize = '24px'`);
+      await frames();
+      assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), 'large text does not scroll sideways');
+    });
+  });
+
+  it('spreads sidebar icons evenly between the view edges', () => device(1440, 900, false, async () => {
+      await open();
+      const icons = await run(`(() => {
+        const nav = document.querySelector('.side .nav-item').getBoundingClientRect();
+        const items = [...document.querySelectorAll('.side .ext-links > *')].map(el => { const r = el.getBoundingClientRect(); return [r.left, r.right]; });
+        return { nav: [nav.left, nav.right], items };
+      })()`);
+      assert.equal(icons.items.length, 4);
+      assert.ok(Math.abs(icons.items[0][0] - icons.nav[0]) < 1 && Math.abs(icons.items[3][1] - icons.nav[1]) < 1, 'icons align with menu edges');
+      const gaps = icons.items.slice(1).map((item, i) => item[0] - icons.items[i][1]);
+      assert.ok(gaps.every(gap => Math.abs(gap - gaps[0]) < 1), `equal icon gaps: ${gaps}`);
+      const tooltipBounds = await run(`(() => {
+        const row = document.querySelector('.side .ext-links').getBoundingClientRect();
+        return [...document.querySelectorAll('.side .ext[data-tip]')].map(el => { const s = getComputedStyle(el, '::after'); const width = parseFloat(s.width) + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight); return [row.right-width, row.right]; });
+      })()`);
+      assert.ok(tooltipBounds.every(([left, right]) => left >= 0 && right <= 1440), 'sidebar tooltips stay on screen');
+      await click('[data-focus="theme"]');
+      const menu = await run(`(() => { const r = document.querySelector('.menu[aria-label="Theme"]').getBoundingClientRect(); return [r.left, r.right]; })()`);
+      assert.ok(menu[0] >= 0 && menu[1] <= 1440, 'theme menu remains on screen');
+  }));
+
+  it('moves focus to inline navigation when an open phone menu widens, then opens again on narrowing', () => device(1024, 844, false, async () => {
+    await open();
+    await go('jobs');
+    await openMenu();
+    assert.equal(await focusKey(), 'nav-jobs');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1025, height: 844, deviceScaleFactor: 1, mobile: false });
+    await until(async () => !(await menuOpen()) && (await focusKey()) === 'nav-jobs' && has('.side nav'), 'inline current view');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 844, deviceScaleFactor: 1, mobile: false });
+    await until(() => has('.views-open'), 'menu opener');
+    await openMenu();
+    assert.equal(await focusKey(), 'nav-jobs');
+  }));
 
   it('keeps the sidebar, without a menu, in a wide window', () => device(1440, 900, false, async () => {
     await open();
@@ -2175,6 +2238,38 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       }
     }));
   }
+
+  it('keeps the four phone menu choices centred together and scrolls when too tall', async () => {
+    world.analytics = true;
+    world.evals = true;
+    for (const [width, height] of [[443, 955], [390, 844], [360, 640], [740, 360]]) {
+      await device(width, height, true, async () => {
+        await open();
+        await openMenu();
+        await frames();
+        const geometry = await run(`(() => {
+          const menu = document.querySelector('#views'), nav = menu.querySelector('nav').getBoundingClientRect();
+          const close = menu.querySelector('[data-focus="views-close"]').getBoundingClientRect();
+          const items = [...menu.querySelectorAll('[data-nav]')].map(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
+          return { top: nav.top, bottom: nav.bottom, close: close.bottom, items, scroll: menu.scrollHeight, height: menu.clientHeight };
+        })()`);
+        const { items } = geometry;
+        assert.equal(items.length, 4);
+        assert.ok(Math.abs((items[0].top + items[3].bottom - geometry.top - geometry.bottom) / 2) <= 1, `${width}: centred`);
+        const gaps = items.slice(1).map((item, i) => item.top - items[i].bottom);
+        const expected = Math.min(48, Math.max(8, height * .05));
+        assert.ok(gaps.every((gap) => Math.abs(gap - expected) < 1), `${width}: ${gaps}`);
+        assert.ok(items[0].top >= geometry.close && items[3].bottom <= height && geometry.scroll <= geometry.height, `${width}: nothing cut off`);
+      });
+    }
+    await device(390, 300, true, async () => {
+      await open();
+      await openMenu();
+      await run(`document.querySelectorAll('#views [data-nav]').forEach(el => el.style.fontSize = '80px')`);
+      assert.ok(await run(`document.querySelector('#views').scrollHeight > document.querySelector('#views').clientHeight`));
+      assert.ok(await run(`[...document.querySelectorAll('#views [data-nav]')].every(el => { el.scrollIntoView({block:'nearest'}); const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })`), 'every item can scroll into view');
+    });
+  });
 
   it('goes to the chosen view, and Back then returns to the one before', () => device(390, 844, true, async () => {
     await open();
@@ -2426,5 +2521,211 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await wait(100);
     assert.equal(await has('[data-pref-error]'), false);
     assert.doesNotMatch(await text('#said'), /wasn’t saved/);
+  });
+
+  for (const kind of ['unpublished', 'blocked', 'saved', 'followup', 'file']) {
+    it(`confirms the ${kind} text before sending it from the panel`, async () => {
+      Object.assign(world.job, { pending: [], history: [], blocked: [] });
+      let id;
+      if (kind === 'unpublished') {
+        world.job.blocked = [{ decisionID: '', kind: 'spec_confirmation', reason: 'not_published', repair: 'Publish spec_confirmation for job.' }];
+        id = 'copy-tell-job-unpublished';
+      } else if (kind === 'blocked') {
+        world.job.blocked = [{ decisionID: 'd1', kind: 'question', reason: 'changed_subject', repair: 'Restore <img src=x onerror=alert(1)> plan.md.',
+          notice: { digest: 'sha256:b', status: 'not_sent', deliverable: false } }];
+        id = 'copy-tell-d1';
+      } else if (kind === 'saved') {
+        world.job.delivery = { receiver: 'none' };
+        world.job.history = [{ ...answered('d1', ['one']), delivery: 'saved' }];
+        id = 'copy-resume';
+      } else if (kind === 'followup') {
+        world.job.merged = true;
+        world.job.stage = 'merged';
+        world.job.history = [{ ...answered('d1', ['changes']), kind: 'acceptance', feedback: 'Fix the edge case.', delivery: 'saved' }];
+        id = 'copy-followup';
+      } else {
+        world.unadopted = [{ id: 'file-job', toolkit7: true }];
+        id = 'copy-adopt-file-job';
+      }
+      await device(390, 844, true, async () => {
+        await visit('/panel.html');
+        if (kind === 'file') await go('jobs');
+        else {
+          await go('jobs');
+          if (kind === 'followup') await click('[data-focus="toggle-closed"]');
+          await click('main button.card');
+          await until(() => has('#panel:not([hidden])'), 'job details');
+        }
+        const source = `#${id}`;
+        await until(() => has(source), 'the text');
+        const expected = await run(`document.querySelector(${JSON.stringify(source)}).textContent`);
+        const action = `[data-send-text="${id}"]`;
+        await until(() => has(action), 'Send to chat');
+        assert.ok(await run(`document.querySelector(${JSON.stringify(action)}).classList.contains('primary')`));
+        assert.equal(await has(`[data-copy="${id}"]`), false);
+        await run(`document.querySelector(${JSON.stringify(action)}).focus()`);
+        await press1('Enter', 13);
+        await until(() => has('#cleanup[open]'), 'confirmation');
+        await until(async () => (await text('#cleanup .dialog-status')).includes('Tidy the docs'), 'target chat');
+        assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), expected);
+        assert.equal(await has('#cleanup img'), false);
+        assert.equal(await has('#cleanup [data-focus="copy"]:not([hidden])'), false);
+        assert.equal(await run('window.chat.sends.length'), 0);
+        await click('#cleanup [data-focus="cancel"]');
+        assert.equal(await run('window.chat.sends.length'), 0);
+        await click(action);
+        await until(async () => (await run(`document.querySelector('#cleanup [data-focus="run"]')?.getAttribute('aria-disabled')`)) === null, 'ready');
+        await run(`window.chat.result = 'failed'`);
+        await click('#cleanup [data-focus="run"]');
+        await see('#cleanup .dialog-status', /couldn’t send/i);
+        assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), expected);
+        assert.ok(await has('#cleanup [data-focus="copy"]:not([hidden])'));
+        await run(`window.chat.result = 'sent'; window.chat.wait = 100; const b = document.querySelector('#cleanup [data-focus="run"]'); b.click(); b.click();`);
+        await until(async () => !(await has('#cleanup[open]')), 'sent');
+        assert.deepEqual(await run('window.chat.sends'), [{ text: expected, send: true }, { text: expected, send: true }]);
+        await visit('/#abcdefghijklmnopqrstuvwxyz');
+        await go('jobs');
+        if (kind === 'followup') await click('[data-focus="toggle-closed"]');
+        if (kind !== 'file') {
+          await click('main button.card');
+          await until(() => has('#panel:not([hidden])'), 'browser job details');
+        }
+        await until(() => has(`[data-copy="${id}"]`), 'the browser keeps Copy');
+        assert.equal(await has(action), false);
+      });
+    });
+  }
+
+  it('keeps Copy when the panel has no open chat and Send response for a connected agent', async () => {
+    Object.assign(world.job, { pending: [], blocked: [
+      { decisionID: 'd1', kind: 'question', reason: 'changed_subject', repair: 'Restore plan.',
+        notice: { digest: 'sha256:a', status: 'not_sent', deliverable: false } },
+      { decisionID: 'd2', kind: 'question', reason: 'changed_subject', repair: 'Restore spec.',
+        notice: { digest: 'sha256:b', status: 'not_sent', deliverable: true } },
+    ] });
+    await visit('/panel.html');
+    await until(() => has('[data-send-text="copy-tell-d1"]'), 'Send to chat');
+    assert.ok(await has('[data-repair="d2"]'));
+    await run('window.chat.talk(null)');
+    await until(() => has('[data-copy="copy-tell-d1"]'), 'Copy without a chat');
+    assert.ok(await has('[data-repair="d2"]'));
+    await run(`window.chat.folder = '/b'; window.chat.talk({ id: 's9', title: 'Other project', busy: false })`);
+    await wait(100);
+    assert.ok(await has('[data-copy="copy-tell-d1"]'), 'a chat in another project is not offered');
+    assert.equal(await run('window.chat.sends.length'), 0);
+  });
+
+  it('shows job stats as readable rows and stage chips at every width and in both themes', async () => {
+    Object.assign(world.job, {
+      stage: 'build', stageSince: AT, stageSeconds: { build: 3600, 'awaiting-plan': 600, 'needs-human': 900, review: 120 },
+      parent: { kind: 'epic', title: 'LongParentTitle'.repeat(18), ref: 'P-1', url: 'https://tracker.example/1' },
+      followsUp: 'other', abandonReason: 'LongReason'.repeat(30),
+    });
+    world.extraJobs = [{ ...world.job, id: 'other', feature: 'Other', blocked: [], pending: [], history: [] }];
+    for (const width of [320, 360, 443, 1440]) await device(width, 844, width < 800, async () => {
+      await open();
+      await click('main button.card');
+      await until(() => has('#panel .job-stats'), 'job stats');
+      const details = await run(`(() => {
+        const list = document.querySelector('#panel .job-stats');
+        const chips = [...list.querySelectorAll('.stage-times .chip')].map(el => [el.dataset.tone, el.textContent.trim()]);
+        const buttons = ['source-parent', 'follow-up'].map(key => { const r = list.querySelector('[data-focus="' + key + '"]').getBoundingClientRect(); return [r.width, r.height]; });
+        const rows = [...list.children].every(row => Math.abs(row.getBoundingClientRect().width - list.getBoundingClientRect().width) < 1 && getComputedStyle(row.querySelector('dd')).textAlign === 'right');
+        const last = list.lastElementChild;
+        const stacked = last.querySelector('dd').getBoundingClientRect().top >= last.querySelector('dt').getBoundingClientRect().bottom;
+        return { chips, buttons, rows, stacked, wide: list.scrollWidth > list.clientWidth || document.documentElement.scrollWidth > innerWidth };
+      })()`);
+      assert.deepEqual(details.chips.map(([tone]) => tone), ['info', 'need', 'bad', 'info']);
+      assert.match(details.chips[0][1], /^Building 60 min before, again since /);
+      assert.match(details.chips[1][1], /^Plan ready 10 min/);
+      assert.match(details.chips[2][1], /^Stopped 15 min/);
+      assert.match(details.chips[3][1], /^Reviewing 2 min/);
+      assert.ok(details.rows && details.stacked, `${width}: rows and stacked stage times`);
+      assert.equal(details.wide, false, `${width}: horizontal overflow`);
+      if (width < 800) assert.ok(details.buttons.every(([w, h]) => w >= 44 && h >= 44), `${width}: touch targets`);
+      for (const theme of ['light', 'dark']) {
+        await run(`document.documentElement.dataset.theme = '${theme}'`);
+        const ratios = await run(`(() => {
+          const canvas = document.createElement('canvas').getContext('2d');
+          const rgba = c => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = c; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
+          const light = rgb => rgb.slice(0,3).map(v => v/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4).reduce((s,v,i) => s+v*[.2126,.7152,.0722][i],0);
+          return [...document.querySelectorAll('#panel .stage-times .chip')].map(el => { const s=getComputedStyle(el); const [a,b]=[light(rgba(s.color)),light(rgba(s.backgroundColor))].sort((x,y)=>y-x); return (a+.05)/(b+.05); });
+        })()`);
+        assert.ok(ratios.every((ratio) => ratio >= 4.5), `${width} ${theme}: ${ratios}`);
+      }
+    });
+  });
+
+  for (const width of [443, 1440]) {
+    it(`keeps outcome actions in one row at ${width}px`, async () => {
+      world.job.pending = [];
+      world.job.delivery = { receiver: 'none' };
+      world.job.history = [{ ...answered('d1', ['one']), delivery: 'saved' }];
+      world.extraJobs = [{ ...world.job, id: 'other', feature: 'Other', history: [], pending: [question('d2', 'Other question?')] }];
+      await device(width, 900, width < 800, async () => {
+        await visit('/panel.html');
+        await go('jobs');
+        await click('main [data-open="job"]');
+        await until(() => has('#panel [data-focus="next"]'), 'next decision');
+        const geometry = await run(`(() => { const next = document.querySelector('#panel [data-focus="next"]'); const send = document.querySelector('#panel [data-send-text="copy-resume"]'); const a = send.getBoundingClientRect(), b = next.getBoundingClientRect(); return {same: send.parentElement === next.parentElement, a: a.top, b: b.top}; })()`);
+        assert.ok(geometry.same && Math.abs(geometry.a - geometry.b) < 1, JSON.stringify(geometry));
+      });
+    });
+  }
+
+  it('keeps one readable primary action per group across screens and themes', async () => {
+    world.evals = true;
+    world.job.pending = [];
+    world.job.delivery = { receiver: 'none' };
+    world.job.history = [{ ...answered('d1', ['one']), delivery: 'saved' }];
+    world.extraJobs = [{ ...world.job, id: 'other', feature: 'Other', history: [], pending: [question('d2', 'Other question?')] }];
+    const checkGroups = () => run(`(() => [...document.querySelectorAll('.acts, .dialog-actions, .split')]
+      .filter(group => group.getClientRects().length).map(group => {
+        const buttons = [...group.querySelectorAll(':scope > .btn.primary:not([hidden])')];
+        return [group.className, group.classList.contains('split') && buttons.length === 2 ? 1 : buttons.length];
+      }).filter(([, count]) => count > 1))()`);
+    const ratios = () => run(`(() => {
+      const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently:true});
+      const rgba = (color) => { ctx.clearRect(0,0,1,1); ctx.fillStyle=color; ctx.fillRect(0,0,1,1); return [...ctx.getImageData(0,0,1,1).data]; };
+      const light = rgb => rgb.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+      const background = el => { const layers=[]; for(let at=el;at;at=at.parentElement) layers.unshift(getComputedStyle(at).backgroundColor); ctx.clearRect(0,0,1,1); for(const c of layers){ctx.fillStyle=c;ctx.fillRect(0,0,1,1);} return [...ctx.getImageData(0,0,1,1).data]; };
+      return [...document.querySelectorAll('.btn.primary:not([hidden]):not([aria-disabled="true"]):not(:disabled)')].filter(el=>el.getClientRects().length).map(el => {
+        const [a,b]=[light(rgba(getComputedStyle(el).color)),light(background(el))].sort((x,y)=>y-x);
+        return [el.textContent.trim() || el.getAttribute('aria-label'), (a+.05)/(b+.05)];
+      });
+    })()`);
+    try {
+      for (const address of ['/#abcdefghijklmnopqrstuvwxyz', '/panel.html']) {
+        await visit(address);
+        await go('jobs');
+        assert.equal(await run(`document.querySelectorAll('.side .brand').length`), 0);
+        assert.equal(await run(`document.querySelectorAll('.split > .btn.primary').length`), 2);
+        await click('main [data-open="job"]');
+        await until(() => has('#panel [data-focus="next"]'), 'next decision');
+        assert.ok(await run(`document.querySelector('#panel [data-focus="next"]').classList.contains('primary')`));
+        assert.equal(await run(`document.querySelector('#panel [data-focus="copy-resume"]').classList.contains('primary')`), false);
+        for (const theme of ['light', 'dark', 'forced']) {
+          await send('Emulation.setEmulatedMedia', { features: theme === 'forced' ? [{ name: 'forced-colors', value: 'active' }] : [] });
+          await run(`document.documentElement.dataset.theme = '${theme === 'forced' ? 'light' : theme}'`);
+          assert.deepEqual(await checkGroups(), [], `${address} ${theme}`);
+          const seen = await ratios();
+          assert.ok(seen.every(([, ratio]) => ratio >= 4.5), `${address} ${theme}: ${JSON.stringify(seen)}`);
+        }
+        await send('Emulation.setEmulatedMedia', { features: [] });
+        await click('#panel [data-action="close"]');
+        await go('needs');
+        assert.deepEqual(await checkGroups(), []);
+        await go('evals');
+        await until(() => has('[data-fix="g"]'), 'fix');
+        assert.ok(await run(`document.querySelector('[data-fix="g"]').classList.contains('primary')`));
+        await click('[data-fix="g"]');
+        await until(() => has('#cleanup[open]'), 'fix dialog');
+        assert.deepEqual(await checkGroups(), []);
+        await click('#cleanup [data-focus="cancel"]');
+      }
+    } finally {
+      await send('Emulation.setEmulatedMedia', { features: [] });
+      await run(`delete document.documentElement.dataset.theme`);
+    }
   });
 });

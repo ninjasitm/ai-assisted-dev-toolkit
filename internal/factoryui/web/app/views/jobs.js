@@ -134,7 +134,7 @@ const reason = (code) => REASONS[code] ?? 'Left alone for a reason this version 
 export function actionsMenu(open) {
   const attrs = `data-action="menu" aria-haspopup="menu" aria-expanded="${open}"`;
   return `<div class="actions">
-    <div class="split">${button('Actions', `${attrs} data-focus="actions"`)}<button type="button" class="btn split-more" ${attrs} data-focus="actions-more" aria-label="Show actions">${icon('down')}</button></div>
+    <div class="split">${button('Actions', `${attrs} data-focus="actions"`, 'primary')}${button('', `${attrs} data-focus="actions-more" aria-label="Show actions"`, 'primary split-more', 'down')}</div>
     ${open ? `<div class="menu" role="menu" aria-label="Actions">${Object.entries(CLEANUP).map(([id, item]) => `<button type="button" role="menuitem" tabindex="-1" class="menu-item" data-cleanup="${id}" data-focus="menu-${id}"><span>${item.menu}</span></button>`).join('')}</div>` : ''}
   </div>`;
 }
@@ -178,7 +178,7 @@ export function cleanupDialog(c) {
     body = `${options}${note}${error}${found}`;
     if (c.plan && !jobs.length) actions = cancel('Close');
     else if (c.plan) actions += button(c.busy ? words.doing : `${words.verb} ${jobCount(jobs.length)}`, `data-action="cleanup-run" data-focus="run" ${c.busy ? 'aria-disabled="true"' : ''}`, c.action === 'prune' ? 'danger' : 'primary');
-    else if (c.error) actions += button('Check again', 'data-action="cleanup-check" data-focus="run"');
+    else if (c.error) actions += button('Check again', 'data-action="cleanup-check" data-focus="run"', 'primary');
   }
   return `<h2 id="cleanup-title" tabindex="-1">${words.menu}</h2><div class="dialog-body">${body}</div><div class="dialog-actions">${actions}</div>`;
 }

@@ -143,7 +143,6 @@ h1:focus, h1:focus-visible, h2:focus, h2:focus-visible { outline: none; }
 /* Shell */
 .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 100vh; }
 .side { position: sticky; top: 0; z-index: 5; height: 100vh; display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem .75rem .75rem; background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; }
-.brand { font-weight: 600; padding-inline: .5rem; }
 .project { position: relative; display: flex; align-items: center; gap: .5rem; min-width: 0; padding-inline: .5rem; line-height: 1.4; }
 .project > strong { min-width: 0; overflow-wrap: anywhere; }
 nav ul { display: grid; gap: 2px; }
@@ -438,10 +437,12 @@ html[data-bar] .split .btn { min-height: 2rem; padding-block: .2rem; }
 html[data-bar] { scroll-padding-top: calc(var(--nav-h, 0px) + .5rem); }
 html[data-bar] .layout { display: block; }
 html[data-bar] .side { position: sticky; top: 0; z-index: 5; height: auto; display: block; padding: .375rem clamp(.75rem, 3vw, 2.5rem); border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
-html[data-bar] .side-row { display: flex; align-items: center; gap: .375rem .5rem; }
+html[data-bar] .side-row { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; }
 html[data-bar][data-tall-bar] .side { position: static; }
-html[data-bar] .brand { display: none; }
 html[data-bar] .project { padding: 0; margin-right: auto; overflow-wrap: anywhere; min-width: 0; }
+html[data-bar] .side nav ul { display: flex; flex-wrap: wrap; gap: .25rem; }
+html[data-bar] .side .nav-item { width: auto; min-height: 2.25rem; padding-block: .25rem; white-space: nowrap; }
+html[data-bar] .side .nav-count { margin-left: .125rem; }
 /* The navbar's button, and the views it opens over the whole screen. */
 .views-open { min-width: 2.75rem; min-height: 2.75rem; }
 .badge { position: absolute; top: -.25rem; right: -.25rem; min-width: 1.25rem; padding: 0 .3rem; border-radius: var(--r-pill); background: var(--need-bg); color: var(--need); font-size: .75rem; font-weight: 700; line-height: 1.25rem; text-align: center; }
@@ -451,10 +452,10 @@ html[data-bar] .project { padding: 0; margin-right: auto; overflow-wrap: anywher
 html:has(#views[open]) { overflow: hidden; }
 #views > .ext { align-self: flex-start; min-width: 2.75rem; min-height: 2.75rem; }
 #views nav { flex: 1 0 auto; display: flex; flex-direction: column; }
-/* The rows share the height, so the names spread over it; too short a screen scrolls. */
-#views ul { flex: 1; grid-auto-rows: minmax(min-content, 1fr); align-items: center; justify-items: center; gap: .5rem; width: min(100%, 26rem); margin-inline: auto; }
+/* The names stay together in the middle; too short a screen scrolls. */
+#views ul { flex: 1; grid-auto-rows: auto; align-content: safe center; justify-items: center; gap: clamp(.5rem, 5dvh, 3rem); width: min(100% - 2.5rem, 26rem); margin-inline: auto; }
 #views li { width: 100%; }
-#views .nav-item { justify-content: center; gap: .75rem; min-height: 3rem; padding: .5rem 1rem; text-align: center; font: 600 clamp(1.5rem, 5dvh, 2.25rem)/1.25 var(--display, var(--sans)); }
+#views .nav-item { justify-content: center; gap: .75rem; min-height: clamp(3rem, 6.5dvh, 3.75rem); padding: .5rem 1rem; text-align: center; font: 600 clamp(1.5rem, 5dvh, 2.25rem)/1.25 var(--display, var(--sans)); }
 #views .nav-item[aria-current="page"] { font-weight: 700; }
 #views .nav-item .icon { display: none; }
 #views .nav-count { margin: 0; min-width: 2rem; padding: 0 .5rem; border-radius: var(--r-pill); background: var(--need-bg); color: var(--need); font-size: calc(1rem * var(--text)); line-height: 2rem; }
@@ -679,6 +680,13 @@ html[data-narrow] .row-bar { grid-area: 2 / 1 / 3 / 3; }
 .checklist [data-state="blocker"] .icon { color: var(--bad); }
 .checklist [data-state="suggestion"] .icon { color: var(--warn); }
 .facts { display: grid; justify-items: start; gap: .25rem; }
+.job-stats { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; gap: .25rem; }
+.job-stats > div { flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; min-height: 2.75rem; padding: .375rem .75rem; border-radius: var(--r-card); background: var(--card-tint); }
+.job-stats dd { margin-left: auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.job-stats dd:has(.stage-times) { flex-basis: 100%; }
+.job-stats .no-source { min-height: 0; }
+.stage-times { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .375rem; margin: 0; padding: .125rem 0; list-style: none; }
+.stage-times .chip { padding: .125rem .625rem; white-space: normal; }
 .history-chart { max-width: 60rem; }
 .history-chart .col svg { height: 8rem; }
 .steps { display: flex; flex-wrap: wrap; gap: .375rem; }
@@ -842,7 +850,7 @@ html:has(main .tabs) { scrollbar-gutter: stable; }
 .ext .icon { width: 1.25rem; height: 1.25rem; }
 .ext::after { content: attr(data-tip); position: absolute; top: calc(100% + 4px); right: 0; z-index: 10; padding: .25rem .5rem; border-radius: var(--r); background: var(--ink); color: var(--bg); font-size: calc(.75rem * var(--text)); line-height: 1.3; white-space: nowrap; pointer-events: none; visibility: hidden; }
 /* The sidebar is narrow, and a hidden tooltip still takes room: hang them all from the row's right edge. */
-html:not([data-bar]) .ext-links { position: relative; }
+html:not([data-bar]) .ext-links { position: relative; justify-content: space-between; width: 100%; margin-inline: 0; }
 html:not([data-bar]) .ext { position: static; }
 .ext:hover::after, .ext:focus-visible::after { visibility: visible; }
 .ext:not([data-tip])::after { content: none; }
@@ -856,11 +864,6 @@ html[data-bar] .project > strong { min-width: 0; overflow: hidden; text-overflow
 html[data-narrow] .project > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.15; }
 /* The page's own actions sit at the right of its title, or under it when there's no room. */
 .page-title { justify-content: space-between; }
-/* In the sidebar the links have one row of their own, at the top right, above the title. */
-.brand-row { display: flex; flex-direction: column-reverse; gap: .5rem; }
-.brand-row .ext-links { margin-inline: 0 -.25rem; }
-html[data-bar] .brand-row { display: contents; }
-html[data-bar] .brand-row .ext-links { margin: -2px 0; }
 /* A plain chip is a quiet grey, which would vanish on a tinted card. */
 :where(.card, .now-line, .row, .job-list li, .with-action) .chip { background: var(--bg); }
 /* Chart bars and swatches are rounded like the rest. */
