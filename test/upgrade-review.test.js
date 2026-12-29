@@ -55,7 +55,6 @@ function fixture(t, files, { layout = 'repo', extra = {} } = {}) {
   fs.writeFileSync(path.join(pkg, 'bin/earlier-template-text.json.br'), encodeText([['6.0.0', null, texts]]));
   put(project, RECORD, `# Earlier toolkit upgrade review\n\nPaths are data.\n\n\`\`\`json\n${JSON.stringify({ files: record, skills: [] }, null, 2)}\n\`\`\`\n\nBackup directory: x\n`);
   const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_STATE_HOME: path.join(home, 'elsewhere'), // ignored, as by the toolkit's other state
-   
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, 'data') };
   const run = (args = [], { preload, extraEnv } = {}) => {
     const flags = [...(preload ? ['-r', preload] : []), path.join(pkg, 'bin/cli.js'), 'upgrade-review', `--${layout}`, ...args];
@@ -67,11 +66,13 @@ function fixture(t, files, { layout = 'repo', extra = {} } = {}) {
     const base = path.join(home, '.local/state/nitm-ai-assisted-dev-toolkit/upgrade-review');
     return path.join(base, fs.readdirSync(base)[0]);
   };
-  const listed = () => JSON.parse(read(path.join(project, RECORD)).match(/```json\n([\s\S]*?)\n```/)[1]).files.map((f) => f.path);
+  const listed = () => !fs.existsSync(path.join(project, RECORD)) ? [] : JSON.parse(read(path.join(project, RECORD)).match(/```json\n([\s\S]*?)\n```/)[1]).files.map((f) => f.path);
   const section = (title) => (read(path.join(state(), 'summary.md')).split(/^## /m).find((part) => part.startsWith(title)) || '');
   return { dir, project, home, run, state, listed, section, file: (key) => path.join(project, key),
     draft: (key) => path.join(state(), 'drafts', key) };
 }
+// The lines listed beneath a path in one section.
+const under = (text, file) => (text.split(`\n${file}:\n`)[1] || '').split(/\n(?!- )/)[0];
 const merged = (name) => ({ old: rule(name), new: rule(name, { 7: `Release ${name} line.` }), mine: rule(name, { 0: `My ${name} line.` }) });
 
 
@@ -107,7 +108,8 @@ test('prepare drafts the merges outside the project and prints a token', (t) => 
   assert.deepEqual(tree(f.project), before);
   assert.equal(read(f.draft('AGENTS.md')), rule('agents', { 0: 'My agents line.', 7: 'Release agents line.' }));
   assert.match(f.section('Merged'), /AGENTS\.md/);
-  assert.match(f.section('No change'), /CLAUDE\.md/);
+  assert.match(f.section('No change'), /^No change[^\n]*\(1\)\n/);
+  assert.doesNotMatch(f.section('No change'), /CLAUDE\.md/);
   assert.match(f.section('Kept, not reviewed'), /docs\/gone\.md/);
   assert.match(read(path.join(f.state(), 'diffs/AGENTS.md.diff')), /\+Release agents line\./);
   assert.ok(r.out.includes(read(path.join(f.state(), 'summary.md')).trim().split('\n')[0]));
@@ -126,7 +128,7 @@ test('conflicts give no token until their drafts are resolved; reruns keep the e
   r = f.run();
   assert.equal(r.status, 0, r.out);
   assert.match(read(f.draft('CLAUDE.md')), /Edited\./);
-  assert.match(f.section('New-release lines not taken'), /Release d\..*AGENTS\.md/);
+  assert.equal(under(f.section('New release wording left out'), 'AGENTS.md').trim(), '- Release d.');
   fs.writeFileSync(f.file('CLAUDE.md'), rule('claude', { 0: 'Changed since.' }));
   r = f.run();
   assert.doesNotMatch(read(f.draft('CLAUDE.md')), /Edited\./);
@@ -141,12 +143,11 @@ test('every loss is listed once, with its files', (t) => {
     fs.writeFileSync(f.draft(key), rule('s'));
   const r = f.run();
   assert.equal(r.status, 0, r.out);
-  const both = /\.claude\/rules\/testing\.md, \.github\/instructions\/testing\.instructions\.md/;
-  for (const [title, line] of [['Your lines the drafts drop', 'Keep my secret safeguard.'],
-    ['Deleted toolkit lines that return', 'Toolkit s rule c.'], ['New-release lines not taken', 'Never push without approval.']]) {
-    const found = f.section(title).split('\n').filter((l) => l.includes(line));
-    assert.equal(found.length, 1, `${title}: ${f.section(title)}`);
-    assert.match(found[0], both);
+  for (const [title, line] of [['Lines you wrote that the drafts drop', 'Keep my secret safeguard.'],
+    ['Deleted toolkit lines that return', 'Toolkit s rule c.'], ['New release wording left out', 'Never push without approval.']]) {
+    for (const key of ['.claude/rules/testing.md', '.github/instructions/testing.instructions.md'])
+      assert.ok(under(f.section(title), key).includes(`- ${line}`), `${title}: ${f.section(title)}`);
+    assert.equal(f.section(title).split('testing.instructions.md:').length, 2, 'the path once');
   }
 });
 
@@ -286,7 +287,7 @@ test('anything changed since the review writes nothing', (t) => {
 
 test('a crash after any write resumes, and backups are never overwritten', (t) => {
   const files = { 'AGENTS.md': merged('a'), 'CLAUDE.md': merged('c') };
-  for (let crash = 1; crash <= 4; crash++) {
+  for (let crash = 1; crash <= 5; crash++) {
     const f = fixture(t, files);
     const preload = path.join(f.dir, 'crash.js');
     // One clock for both runs, so the second wants the first one's backup folder.
@@ -295,7 +296,7 @@ Date.prototype.toISOString = () => '2030-01-02T03:04:05.000Z';
 fs.renameSync = (...args) => { rename(...args); if (++n === Number(process.env.CRASH)) process.exit(9); };`);
     const { token } = f.run();
     assert.equal(f.run(['--expect', token], { preload, extraEnv: { CRASH: String(crash) } }).status, 9);
-    const first = tree(f.file('.nitm/backups'));
+    const first = fs.existsSync(f.file('.nitm/backups')) ? tree(f.file('.nitm/backups')) : {};
     const r = f.run(['--expect', token], { preload });
     assert.equal(r.status, 0, `${crash}: ${r.out}`);
     for (const [key, file] of Object.entries(files))
@@ -336,7 +337,7 @@ test('nothing to decide is said, and a missing record is nothing to do', (t) => 
   assert.match(r.out, /No decision is needed/);
   assert.equal(f.run(['--expect', r.token]).status, 0);
   assert.deepEqual(f.listed(), []);
-  fs.unlinkSync(f.file(RECORD));
+  fs.rmSync(f.file(RECORD), { force: true });
   const none = f.run();
   assert.equal(none.status, 0, none.out);
   assert.match(none.out, /nothing to review/i);
@@ -347,15 +348,15 @@ test('the summary opens with the decision, losses first, files grouped by folder
     'CLAUDE.md': { old: rule('c'), new: rule('c'), mine: rule('c', { 2: 'My own.' }) } });
   f.run();
   let summary = read(path.join(f.state(), 'summary.md'));
-  assert.match(summary.split('## ')[0], /3 files change and 1 stays as it is\. None of your lines are dropped\./);
+  assert.match(summary.split('## ')[0], /3 files change and 1 stays as it is\. None of the lines you wrote are dropped\./);
   assert.match(f.section('Merged'), /^- \.claude\/rules\/: one\.md, two\.md$/m);
   assert.match(summary, /Old toolkit lines removed: \d+ \(/);
   fs.writeFileSync(f.draft('AGENTS.md'), rule('a'));
   f.run();
   summary = read(path.join(f.state(), 'summary.md'));
-  assert.match(summary.split('## ')[0], /1 of your lines is dropped, listed directly below\./);
-  assert.deepEqual(summary.match(/^## [^(\n]+/gm).map((h) => h.slice(3).trim()).slice(0, 3), ['Your lines the drafts drop', 'Deleted toolkit lines that return', 'New-release lines not taken']);
-  assert.ok(summary.indexOf('## New-release') < summary.indexOf('## Merged'));
+  assert.match(summary.split('## ')[0], /1 of the lines you wrote is dropped, listed directly below\./);
+  assert.deepEqual(summary.match(/^## [^(\n]+/gm).map((h) => h.slice(3).trim()).slice(0, 3), ['Lines you wrote that the drafts drop', 'Deleted toolkit lines that return', 'New release wording left out: your version of that passage stays']);
+  assert.ok(summary.indexOf('## New release wording') < summary.indexOf('## Merged'));
 });
 
 test('a value that would break the markdown around it is never inserted', (t) => {
@@ -377,7 +378,7 @@ test('the private folder goes after a complete apply and stays after an incomple
   assert.ok(state.startsWith(path.join(f.home, '.local', 'state')), state);
   assert.equal(f.run(['--expect', token, '--skip-path', 'CLAUDE.md']).status, 0);
   assert.ok(fs.existsSync(path.join(state, 'drafts/CLAUDE.md')));
-  assert.equal(f.run(['--expect', token]).status, 0);
+  assert.equal(f.run(['--expect', f.run().token]).status, 0);
   assert.equal(fs.existsSync(state), false);
   assert.equal(fs.readdirSync(f.file('.nitm/backups')).length, 2);
   const again = f.run(['--expect', token]);
@@ -392,4 +393,200 @@ test('a long inserted value is shortened in the summary, not in the draft', (t) 
   f.run();
   assert.ok(read(f.draft('AGENTS.md')).includes(`Again: ${long}`));
   assert.match(f.section('Values inserted'), /ABOUT = A service that .{20,50}… \(from AGENTS\.md:1\)/);
+});
+
+test('--dry-run with --expect writes nothing', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  const { token } = f.run();
+  const before = tree(f.project);
+  const r = f.run(['--dry-run', '--expect', token]);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /--dry-run/);
+  assert.deepEqual(tree(f.project), before);
+});
+
+test('a changed record entry writes nothing', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a'), 'CLAUDE.md': merged('c') });
+  const { token } = f.run();
+  fs.writeFileSync(f.file(RECORD), read(f.file(RECORD)).replace('"version": "6.0.0"', '"version": "1.0.0"'));
+  const before = tree(f.project);
+  const r = f.run(['--expect', token]);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /AGENTS\.md/);
+  assert.deepEqual(tree(f.project), before);
+});
+
+test('the choices of the first apply hold for its token, also after an interruption', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a'), 'CLAUDE.md': merged('c'), 'docs/d.md': merged('d') });
+  const preload = path.join(f.dir, 'crash.js');
+  fs.writeFileSync(preload, `const fs = require('fs'); const rename = fs.renameSync; let n = 0;
+fs.renameSync = (...args) => { rename(...args); if (++n === 2) process.exit(9); };`);
+  const { token } = f.run();
+  const choices = ['--expect', token, '--skip-path', 'CLAUDE.md', '--keep', 'docs/d.md'];
+  assert.equal(f.run(choices, { preload }).status, 9);
+  const before = tree(f.project);
+  for (const other of [['--expect', token], ['--expect', token, '--skip-path', 'CLAUDE.md'], ['--expect', token, '--keep', 'docs/d.md']]) {
+    const r = f.run(other);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /--skip-path CLAUDE\.md --keep docs\/d\.md/);
+    assert.deepEqual(tree(f.project), before);
+  }
+  const r = f.run(choices);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(f.listed(), ['CLAUDE.md']);
+  assert.equal(f.run(['--expect', token]).status, 1);
+  assert.equal(read(f.file('CLAUDE.md')), merged('c').mine);
+  const again = f.run();
+  assert.equal(f.run(['--expect', again.token]).status, 0);
+});
+
+test('a line the user filled in, and any nonblank line, is listed when it disappears', (t) => {
+  const f = fixture(t, {
+    'AGENTS.md': { old: lines('Title', 'Port: {{PORT}}', 'a', 'b', 'c', 'end'), mine: lines('Title', 'Port: 1234', 'a', 'b', 'c', 'end'),
+      new: lines('Title', 'a', 'b', 'c', 'end') },
+    'CLAUDE.md': { old: rule('p'), new: rule('p', { 7: 'Release p line.' }), mine: rule('p', { 0: '```' }) },
+  });
+  f.run();
+  fs.writeFileSync(f.draft('CLAUDE.md'), rule('p'));
+  const r = f.run();
+  assert.equal(r.status, 0, r.out);
+  assert.equal(under(f.section('Toolkit lines you had filled in'), 'AGENTS.md'), '- Port: 1234');
+  assert.equal(under(f.section('Lines you wrote that the drafts drop'), 'CLAUDE.md'), '- ```');
+  assert.doesNotMatch(r.out, /None of the lines you wrote are dropped/);
+});
+
+test('a failed write leaves a draft as it was, and unchanged drafts are not rewritten', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  assert.equal(f.run().status, 0);
+  const whole = read(f.draft('AGENTS.md'));
+  const preload = path.join(f.dir, 'full.js');
+  fs.writeFileSync(preload, `const fs = require('fs'); const path = require('path'); const write = fs.writeFileSync;
+fs.writeFileSync = (file, data, options) => {
+  if (!String(file).includes(path.sep + 'drafts' + path.sep)) return write(file, data, options);
+  write(file, data.slice(0, data.length >> 1), options);
+  throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+};`);
+  assert.equal(f.run([], { preload }).status, 0);
+  assert.equal(read(f.draft('AGENTS.md')), whole);
+  fs.writeFileSync(f.file('AGENTS.md'), rule('a', { 1: 'Another line of mine.' }));
+  const r = f.run([], { preload });
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.token, undefined);
+  assert.equal(read(f.draft('AGENTS.md')), whole);
+  assert.deepEqual(fs.readdirSync(path.dirname(f.draft('AGENTS.md'))), ['AGENTS.md']);
+  assert.equal(f.run().status, 0);
+  assert.equal(read(f.draft('AGENTS.md')), rule('a', { 1: 'Another line of mine.', 7: 'Release a line.' }));
+});
+
+test('an ambiguous match inserts nothing anywhere', (t) => {
+  const f = fixture(t, {
+    'AGENTS.md': { old: lines('Name: {{NAME}}', 'end'), mine: lines('Name: {{NAME}}', 'Name: example', 'end'),
+      new: lines('Name: {{NAME}}', 'end', 'Use {{NAME}}') },
+    // Elsewhere the name is clear, but the project also shows another one.
+    'CLAUDE.md': { old: 'Name: {{NAME}}\n', mine: 'Name: other\n', new: 'Name: {{NAME}}\n' },
+  });
+  const r = f.run();
+  assert.equal(r.status, 0, r.out);
+  assert.match(read(f.draft('AGENTS.md')), /^Use \{\{NAME\}\}$/m);
+});
+
+test('a damaged archive is named, with what to do', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  const archive = path.join(f.dir, 'pkg/bin/earlier-template-text.json.br');
+  fs.writeFileSync(archive, fs.readFileSync(archive).subarray(0, 20));
+  const before = tree(f.project);
+  const r = f.run();
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /earlier-template-text\.json\.br[^]*reinstall/i);
+  assert.deepEqual(tree(f.project), before);
+});
+
+test('lines the agent wrote into a draft are listed', (t) => {
+  const f = fixture(t, { 'AGENTS.md': { old: rule('a'), new: rule('a', { 7: 'Use {{FRAMEWORK}} here.' }), mine: rule('a', { 0: 'My a line.' }) } });
+  f.run();
+  fs.writeFileSync(f.draft('AGENTS.md'), rule('a', { 0: 'My a line.', 7: 'Use Nuxt here.' }));
+  const r = f.run();
+  assert.equal(under(f.section('Lines your agent wrote'), 'AGENTS.md'), '- Use Nuxt here.');
+  assert.doesNotMatch(f.section('Lines your agent wrote'), /My a line|Toolkit/);
+  assert.equal(f.run(['--expect', r.token]).status, 0);
+});
+
+test('a held file keeps its resolved draft when values elsewhere have changed', (t) => {
+  const f = fixture(t, {
+    'AGENTS.md': { old: 'Manager: {{PM}}\n', mine: 'Manager: pnpm\n', new: 'Manager: {{PM}}\n' },
+    'docs/held.md': { old: rule('h'), new: rule('h', { 3: 'Release d with {{PM}}.' }), mine: rule('h', { 3: 'My d.' }) },
+  });
+  f.run();
+  const resolved = rule('h', { 3: 'My d, kept with pnpm.' });
+  fs.writeFileSync(f.draft('docs/held.md'), resolved);
+  assert.equal(f.run(['--expect', f.run().token, '--skip-path', 'docs/held.md']).status, 0);
+  fs.writeFileSync(f.file('AGENTS.md'), 'Manager: yarn\n');
+  const r = f.run();
+  assert.equal(r.status, 0, r.out);
+  assert.equal(read(f.draft('docs/held.md')), resolved);
+});
+
+test('a conflict resolved to the user\'s side is not "no change"', (t) => {
+  const f = fixture(t, { 'AGENTS.md': { old: rule('x'), new: rule('x', { 3: 'Release d.' }), mine: rule('x', { 3: 'My d.' }) } });
+  f.run();
+  fs.writeFileSync(f.draft('AGENTS.md'), rule('x', { 3: 'My d.' }));
+  const r = f.run();
+  assert.doesNotMatch(r.out, /No decision is needed/);
+  assert.equal(f.section('No change'), '');
+  assert.match(f.section('Your version stays'), /AGENTS\.md/);
+  assert.match(f.section('New release wording left out'), /Release d\./);
+  assert.equal(f.run(['--expect', r.token]).status, 0);
+  assert.equal(read(f.file('AGENTS.md')), rule('x', { 3: 'My d.' }));
+});
+
+test('left-out wording: titles that carry no rule are skipped, list dashes dropped', (t) => {
+  const f = fixture(t, { 'AGENTS.md': { old: rule('t'), mine: rule('t', { 7: 'My end.' }),
+    new: rule('t', { 7: '## Harness Notes\n## Never push without approval\n- Run the tests first.' }) } });
+  f.run();
+  fs.writeFileSync(f.draft('AGENTS.md'), rule('t', { 7: 'My end.' }));
+  f.run();
+  const left = f.section('New release wording left out: your version of that passage stays');
+  assert.ok(under(left, 'AGENTS.md').includes('- ## Never push without approval\n'), left);
+  assert.match(under(left, 'AGENTS.md'), /^- Run the tests first\.$/m);
+  assert.doesNotMatch(left, /Harness Notes/);
+});
+
+test('the list goes once nothing is left on it, with a copy in the backups; kept files are explained', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a'), 'docs/gone.md': { old: 'x\n', new: null, mine: 'mine\n' } });
+  const { token } = f.run();
+  assert.match(f.section('Kept, not reviewed'), /Approving keeps these[^\n]*old command file[^\n]*new one/);
+  const record = read(f.file(RECORD));
+  assert.equal(f.run(['--expect', token, '--keep', 'docs/gone.md']).status, 0);
+  assert.equal(fs.existsSync(f.file(RECORD)), false);
+  const [backup] = fs.readdirSync(f.file('.nitm/backups'));
+  assert.equal(read(f.file(`.nitm/backups/${backup}/.nitm/UPGRADE-REVIEW.md`)), record);
+});
+
+test('listed skills keep the list after the last file', (t) => {
+  const f = fixture(t, { 'AGENTS.md': merged('a') });
+  fs.writeFileSync(f.file(RECORD), read(f.file(RECORD)).replace('"skills": []', '"skills": [{ "path": ".agents/skills/a/SKILL.md" }]'));
+  const { token } = f.run();
+  assert.equal(f.run(['--expect', token]).status, 0);
+  assert.deepEqual(f.listed(), []);
+  assert.match(read(f.file(RECORD)), /SKILL\.md/);
+});
+
+test('filled-in toolkit lines and lines you wrote are counted and listed apart', (t) => {
+  const old = lines('Port: {{PORT}}', 'Manager: {{PM}}', 'a', 'b', 'c', 'Host: {{HOST}}', 'd', 'e', 'f', 'Team: {{TEAM}}', 'end');
+  const next = lines('a', 'b', 'c', 'd', 'e', 'f', 'Manager is {{PM}}.', 'end');
+  const f = fixture(t, { 'AGENTS.md': { old, new: next,
+    mine: lines('Port: 1234', 'Manager: pnpm', 'a', 'b', 'c', 'Dev host: box', 'd', 'e', 'f', 'Team: blue and never deploy on a Friday', 'end') } });
+  f.run();
+  fs.writeFileSync(f.draft('AGENTS.md'), next.replace('{{PM}}', 'pnpm'));
+  const r = f.run();
+  assert.equal(r.status, 0, r.out);
+  const summary = read(path.join(f.state(), 'summary.md'));
+  assert.match(summary.split('## ')[0], /2 of the lines you wrote are dropped, listed directly below\. 2 toolkit lines you had filled in are removed or reworded by the release\./);
+  // Edited wording, or more than a value added: the user's own.
+  assert.equal(under(f.section('Lines you wrote that the drafts drop'), 'AGENTS.md'), '- Dev host: box\n- Team: blue and never deploy on a Friday');
+  const filled = f.section('Toolkit lines you had filled in, removed or reworded by the release (2)');
+  const [gone, still] = filled.split('Their value still appears in the file:');
+  assert.match(gone, /value no longer appears[^\n]*\nAGENTS\.md:\n- Port: 1234$/m);
+  assert.equal(under(still, 'AGENTS.md').trim(), '- Manager: pnpm');
+  assert.ok(summary.indexOf('## Lines you wrote') < summary.indexOf('## Toolkit lines you had filled'));
 });

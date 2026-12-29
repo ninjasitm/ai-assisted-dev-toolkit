@@ -67,8 +67,18 @@ test('review guide: the command drafts the merges; one summary, one answer, writ
   assert.match(text, /fill them in the draft from the project's files/);
   assert.match(text, /can't be found are asked with the one approval question/);
   assert.match(text, /a fresh read-only agent reads every diff/i);
+  assert.match(text, /Approval also keeps the "Kept, not reviewed" files: pass `--keep` for each/);
+  assert.match(text, /with `--repo` or `--monorepo`\. Exit 1 with a list of drafts is normal/);
   assert.match(text, /show the printed summary unchanged/i);
   assert.match(text, /`--expect <token>`, `--skip-path` for held files and `--keep` for declined ones/);
   assert.match(text, /`stillShipped: false`/);
   assert.doesNotMatch(text, /group summaries/);
+});
+
+test('bootstrap.md routes the upgrade review from its table', () => {
+  for (const layout of ['repo', 'monorepo']) {
+    const text = read(layout, 'bootstrap.md');
+    assert.match(text, /^\| `\.nitm\/UPGRADE-REVIEW\.md` exists \| `bootstrap-upgrade-review\.md`, after Step 6 and before the Step 7 report \| required; don't hand-merge its files earlier \|$/m);
+    assert.doesNotMatch(text, /After upgrading from before 7\.0\.0:/);
+  }
 });
