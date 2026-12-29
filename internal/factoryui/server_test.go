@@ -65,7 +65,7 @@ func repository(t *testing.T) (base, main string) {
 	write(t, filepath.Join(main, "docs/f/plan.md"), "plan v1\n")
 	write(t, filepath.Join(main, "docs/f/prd.md"), "prd\n")
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."},
-		{"-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-qm", "init"}} {
+		{"-c", "maintenance.auto=false", "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-qm", "init"}} {
 		if out, err := exec.Command("git", append([]string{"-C", main}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}

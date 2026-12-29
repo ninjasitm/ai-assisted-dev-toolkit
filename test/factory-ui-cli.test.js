@@ -274,12 +274,12 @@ test('a command killed during startup closes its port and leaves no running engi
   await until(() => !alive(run.enginePid()) && run.closed, 'the engine outlived its parent', 2000);
   assert.equal(await closed(port), true);
   assert.equal(run.out, '');
-  // On macOS the child can listen before spawn returns and the launcher unlinks its copy.
-  if (process.platform === 'darwin') {
+  // The child can listen before spawn returns and the launcher unlinks its copy; the next launch removes it.
+  if (!WINDOWS) {
     const next = start(t, { mode: 'error', tmp: run.tmp });
     assert.equal(await next.ended(), 1);
     nothingLeft(next);
-  } else if (!WINDOWS) nothingLeft(run);
+  }
 });
 
 test('the command stops when the process that started it is killed', { skip }, async (t) => {
