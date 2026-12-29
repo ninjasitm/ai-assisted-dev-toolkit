@@ -1,5 +1,5 @@
 ---
-description: "Gather and analyze information from the codebase without making any changes."
+description: "Read-only research that needs analysis or comparison: patterns, dependencies, technical background, with sources."
 globs:
 alwaysApply: agent
 ---

@@ -1,6 +1,6 @@
 ---
 name: Refactor
-description: "Improve code quality and structure while keeping all tests passing. Part of the TDD red-green-refactor cycle."
+description: "Improve the structure of working code without changing behavior, with tests staying green. Not for bug fixes or new behavior."
 tools: ["read", "search", "edit", "runInTerminal", "terminalLastCommand"]
 user-invocable: false
 ---

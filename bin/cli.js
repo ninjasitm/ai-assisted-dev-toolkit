@@ -1,24 +1,35 @@
 #!/usr/bin/env node
 'use strict';
 
-// nitm-ai-dev-toolkit CLI
+// nitm-ai-assisted-dev-toolkit CLI
 // Scaffolds AI agent config into a target repo, then hands off to an AI agent
 // to run the bootstrap flow (replace {{PLACEHOLDER}}s, calibrate agent tools).
 // Use --env to tailor the scaffold + handoff to the user's harness.
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync, spawnSync } = require('child_process');
+const { isatty } = require('tty');
+const { strictJson, toolkitRecord, TOOLKIT_GROUPS } = require('./strict-json.js');
+const { hooksState } = require('./runtime-v7/hooks-config.cjs');
 const factory = require('./factory-watch.js');
 const factoryArchive = require('./factory-archive.js');
 const factoryPrune = require('./factory-prune.js');
 const relevance = require('./relevance.js');
 const skillIntegrity = require('./skill-integrity.js');
+const engineMod = require('./engine.js');
+const setup = require('./v7-setup.js');
+const setupPlugin = require('./setup-plugin.js');
+const openCodeCommands = require('./opencode-commands.js');
+const { isShippedTemplate, earlier, earlierAvailable, crlfDigest, preserveCRLF } = require('./template-origin.js');
+const earlierUpgrade = require('./earlier-upgrade.js');
+const { hostCommand } = require('./host-command.js');
 
 const PKG_ROOT = path.join(__dirname, '..');
 const SRC_DIR = path.join(PKG_ROOT, 'src');
-const PKG_NAME = 'nitm-ai-dev-toolkit';
+const PKG_NAME = 'nitm-ai-assisted-dev-toolkit';
 
 // Platform config dirs per harness. Claude and Codex share `.agents` (universal skills).
 const ENV_DIRS = {
@@ -32,14 +43,14 @@ const ENV_DIRS = {
     path.join('.github', 'instructions')],
 };
 const ENV_INFO = {
-  claude: { name: 'Claude Code', command: '/bootstrap (Claude Code command in .claude/commands/)' },
-  codex: { name: 'OpenAI Codex', command: 'read and follow .nitm/BOOTSTRAP.md' },
-  copilot: { name: 'GitHub Copilot', command: '/bootstrap (Copilot prompt in .github/prompts/bootstrap.prompt.md)' },
-  cursor: { name: 'Cursor', command: '/bootstrap (Cursor command in .cursor/commands/)' },
-  opencode: { name: 'OpenCode', command: 'the bootstrap command in .opencode/commands/' },
+  claude: { name: 'Claude Code', command: '/nitm:bootstrap' },
+  codex: { name: 'OpenAI Codex', command: '$nitm-bootstrap' },
+  copilot: { name: 'GitHub Copilot', command: '/nitm:bootstrap' },
+  cursor: { name: 'Cursor', command: '/nitm-bootstrap' },
+  opencode: { name: 'OpenCode', command: '/nitm:bootstrap' },
 };
 // Files/dirs copied for every environment (shared across harnesses).
-const SHARED_ROOT = ['AGENTS.md', 'README.md', 'CLAUDE.md', '.mcp.json'];
+const SHARED_ROOT = ['AGENTS.md', 'README.md', 'CLAUDE.md', 'DEPLOY.md', '.mcp.json'];
 // `factory` is the job queue every harness reads and writes, so it is shared.
 // Agent/skill bodies and prompt snippets are referenced by wrappers in every harness
 // (e.g. `.claude/agents-snippets/*` from Cursor and Copilot agents), so they are shared too.
@@ -62,8 +73,9 @@ const BACKUP_DIR = path.join(NITM_DIR, 'backups');
 
 // Groups for --exclude / --only. Explicit closed lists: nothing is detected from the stack.
 const HARNESS_GROUPS = Object.keys(ENV_DIRS);
+const RECORDED_HARNESSES = [...HARNESS_GROUPS, 'antigravity'];
 const FEATURE_GROUPS = ['factory', 'prisma', 'bkt-cli', 'gh-cli', 'glab-cli', 'acli', 'linear-cli'];
-const SELECTABLE_GROUPS = [...HARNESS_GROUPS, ...FEATURE_GROUPS];
+const SELECTABLE_GROUPS = TOOLKIT_GROUPS;
 // Top-level dirs owned by one harness. SHARED_ROOT, SHARED_DIRS, `.agents/*` and
 // `.github/instructions` are shared, so they carry no harness group.
 const HARNESS_OWNED = {
@@ -77,7 +89,27 @@ const HARNESS_OWNED = {
 // through 3.0.23 (git 3.0.23:src/repo/.opencode/plugins/ponytail.mjs), removed in 4.0.0 (f57f44d).
 // test/data/ponytail-3.0.23.mjs.fixture holds that exact content.
 const KNOWN_HISTORICAL = {
+  // Exact copies from the 6.0.0 release tag, not hashes reported by projects.
+  'AGENTS.md': ['b86b407d6e7d45ef92ac2fa634250ceec5ad47edb101695e90ab8cbf372c1815'],
+  '.opencode/agents/planner.md': ['9ced4ae106c997fb979d4b5639e737f61878da1c62abb25663429e21277d70bd'],
+  '.opencode/opencode.jsonc': ['f888fe4722b30ba6fa2764a86606c3ad35be8bb79c34542233feaadc533672b8'],
   '.opencode/plugins/ponytail.mjs': ['3ca6fe6e560da71109af7e40ed04ca47aa22219e4c9edf674bf895acadce8605'],
+  // ponytail-gain, ponytail-help, debugger and requesting-code-review, removed in 7.0.0.
+  '.claude/commands/ponytail-gain.md': ['de51a6aa7ec39af3292024a83472e458316804450b76d21e9c931698086d212a', '2b91a0dffbe3a115b6f721b7c173426e855e7a8dd3a53940804f75b172358611', 'cde1746689d692b118e8781ac60359974f171704dc1976f4483c185540f7a2c8', '2841c63f9358f4a6a3ce4bddf3035e797fbf5c21e3c7ffdfcf54c9ab7f741db3'],
+  '.claude/prompt-snippets/ponytail-gain.md': ['6355c4ac4eb02a59c3659f68ec722d5019fc6c57aa22c82d492e86ecfe279f90', '33514a67319e30072e1daeef336b4f4af8de31ef25595a23353f0719004189b2'],
+  '.cursor/commands/ponytail-gain.md': ['0ffc8fb8575ebd786413875b4ddebe6f4eba0bb25608c8f9edef07a662702aac', '257567f2e2c0ce3d2a6752384f67c23e69101f4ff76ca6ba6f3758556749a9b9', 'c34ba038e0bd8ffab80f4e62a50151fcebb1a57b6da6c7852e403100eadc6def'],
+  '.github/prompts/ponytail-gain.prompt.md': ['b41aba6e6b45dc5e90d2ec0a82456f0c1c1a7d7ae14cc2597f992b189600b006', 'bab33fdf6bf6f43bdd8fcfad0a431672affef70db81cb20c2b69b7e6fbb7c270', '36fa3d8cd9b483b4484e62897a787a513d556127ebeeec68c4a8b6f6a414cf79'],
+  '.opencode/commands/ponytail-gain.md': ['66eff434a92e44d51466c4105e95bf1dfa112450e27df3e5c123acbf4b88c510', '69372c9b8112ae31ce67f375d20b35a7b121e6be4ab9e3f952298b89cd318cd8', '1782dad728ba3bd4776e7e1d6fac3d942238ae7bbf57b3dba97b3ea957d86aa1', 'c633c1ed340b6017bdec48188bab087c0dac4212dfc87e68cd4e3cad179b1f58', '67d01e745acfe25f243ad683d5294e8ed821e175dd7430de40e3c805326835a1'],
+  '.agents/skills/ponytail-gain/SKILL.md': ['9e80b12766dc8d691a92540156cbcc30b341331ca5a81eacf09e4643d744e663', '24e01d1c9715cb136ba1c4f1e52a95940c0193558b876828e537736480d6408b'],
+  '.claude/commands/ponytail-help.md': ['1da4c3afc735015c5113c3dbd34f424af3ee03189b7fafc1b1e2e365bef97c94', '3a9e6aa6fcfe891ba9cc3bfcd8f3dff22b5ec1705a8bd6ae93e77ccd2e9dd61e', '58e84990ec5c5ca23cea259a8d2d96c84199b6f9b24016d931c8f56616ac0778', '02bb36db7dd7bfe7625ae68b9189e145b5c934fdb90efc46d93b63e7b3e8f809'],
+  '.claude/prompt-snippets/ponytail-help.md': ['2cc47d68acb3c69772fbd0348390bb34e3c38c893953927568ba524a354dc4eb', 'e30fba984252c53f03c1e2e6dbcff4445099af9433d324cba4e1668a44e47c59'],
+  '.cursor/commands/ponytail-help.md': ['67b943ede1333ff5a0ecc57b8f748e47cbf8a9a5c6da6e18e62cbbba8c0bd0e3', '4109bf01beb313b9d9aff268b233bb714b65be3e6760995a3c7e04f320187f04', '8af53911f028e5825a169acfb0e8a35092a89d1f1bee8c3c7932c0c250f87f7d'],
+  '.github/prompts/ponytail-help.prompt.md': ['99bd3345209e6ac80114d93c4341576ba621438f345295ab60cdc09c412572d6', '615b6b3139e6b0fa301693fd8a204320dccf8d3a981eeb2f17da4cba9e94754d', '63b79602a3918deeedcfd55de24a4e972625cc1f7f94f9da48bd984fc6b54ad8'],
+  '.opencode/commands/ponytail-help.md': ['561600f5cd174fba831b831e54b00b6ea2deda23db5031e5a34a385d9d0efd47', '9ae95a82b3be38d7594e7af0362be3cc3c348674d9771658829f253260ac463a', '85c30fd342746126a3e7f01884b6ef9b4cf9b0468737b8ff93cb60408ef56b64', '5046b81968193ad46137cfcba3fcda34314d8eb98f758f09b5a28a97d0f7c2a3', 'f0f0f150a02ff689b3667872727bb2e0aa316e4f674dcd080cda2a4aa6fa392a'],
+  '.agents/skills/ponytail-help/SKILL.md': ['984d68e978488b61bb63d52ff8870a17c471fd06d7111f87b567adbb4eb6db39', '23ee3856c727129f87ab850985f9e9ed6368f10449816aa7ff043bf2dd45ab4d'],
+  '.agents/skills/debugger/SKILL.md': ['59df1ea5cdcae0fad0fe8770441d80422d710b3e9206063b1437ea37eb3bc221'],
+  '.agents/skills/requesting-code-review/SKILL.md': ['11b5a278308c5d33b299f198fca7976dd29f08267b193795191b41e20be29e69', '5db036f56389ea1f69b9a5fd8d4b697ece24d0b57bb4e39637b9c5e83bddf646', '57a63af4c759eec393d3aeed15628c00cbb987ccf9b9d6710207de22cafa9b2e', '2da31af22a58938ab78f3ee6d5b4687fcca062b923b646459eb52ba72117ef97', '37c8d15b0df5b582f5c66c7d35b4b6949c3dfa8feafb55c09821206da7db54e5', '0073f2739c8c158e48e12a1a45837696a0c63c6dc973e74c1d9cca7f920fbd8c'],
+  '.agents/skills/requesting-code-review/code-reviewer.md': ['7f5328dca12cb200005ae9d4386f63a9b0acb735ece57f82db206b4a3189ccae'],
   // factory-* agents and their snippets, removed in 5.1.0 (repo and monorepo versions of each file).
   // The .opencode/agents entries also carry the 5.0.0 hash (5.0.1 changed them).
   '.claude/agents/factory-spec-writer.agent.md': ['7d12cd197d71cd52d31d4e17f756abd984c012c786cff8c23465b637e2c1cb30'],
@@ -117,16 +149,7 @@ const KNOWN_HISTORICAL = {
   '.claude/agents-snippets/factory-approver.md': ['cacf515a661d25120824d38a81ef2a5753c3bfc5fce8732728cbdd394dda6857'],
 };
 
-// First release with --dry-run, --exclude and --only. `upgrade` refuses a dry run below it (older
-// releases would write), and refuses a selection below it (older releases would ignore it).
-const DRY_RUN_UPGRADE_MIN = '5.0.1';
-// First release whose patch and install honour .nitm/retired.json and the relevance plan. Upgrade refuses
-// older targets while that file has entries or a tracker override, because those targets would ignore it.
-// First supported release: 5.2.0.
-const RELEVANCE_MIN = '5.2.0';
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
-// First release with patch --skip-path and --expect. Upgrade refuses older targets that would ignore them.
-const SKIP_PATH_MIN = '5.4.4';
 const PATCH_REVIEW_SCHEMA = 'nitm-patch-review/1';
 // Project files by their posix key. Metadata keys are never skippable.
 const VERSION_KEY = '.toolkit-version';
@@ -135,24 +158,6 @@ const CONFIG_KEY = '.nitm/toolkit.json';
 const RETIRED_KEY = '.nitm/retired.json';
 const HANDOFF_KEY = '.nitm/BOOTSTRAP.md';
 const MANDATORY_KEYS = [VERSION_KEY, MANIFEST_KEY, CONFIG_KEY];
-// Raw SHA-256 of the handoff that the 5.3.1 package wrote, keyed `<layout>:<env or all>`. Taken from the
-// published 5.3.1 package (bin/cli.js envHeader plus src/<layout>/.claude/prompt-snippets/bootstrap.md) and
-// checked against that package's own install output. Used only when the manifest has no handoff entry.
-const HANDOFF_STOCK_VERSION = '5.3.1';
-const STOCK_HANDOFF_5_3_1 = {
-  'repo:all': '53bb3c2e54006374d61a57f4ba88492daac0f02b99246309859a43d40d6ae640',
-  'repo:claude': '0f364a54a8cab2d8ca295d4e647202d54941ea68d67ff34a2b0f60752bfcaac4',
-  'repo:codex': 'b702c4ae9e81033bdd43d78a00d293e3b7a07a97d5d5090aa0c9759dafb1985a',
-  'repo:copilot': 'bd04b547e2ff3913e1c06b8a6e3f9ceccb011d55187e03fb0c3d1ac934fb335e',
-  'repo:cursor': '10288a1f250dfc442e43506af37d090eaeacce05d477ae6e04708ad078b729be',
-  'repo:opencode': 'a6b4cfb3badf6de3913aa2e06fa39541d10a8bfb8829f56f485c250cee947a9b',
-  'monorepo:all': '95c305de906fa4ddc7e26487c2c6f36263ce9b5b328fe6e6e4f81ab03653fa44',
-  'monorepo:claude': '32da5cedc1f7bb26e5c07106c2959b26b67232f69db75f8542dd631f8edf2cce',
-  'monorepo:codex': '84369051375a20cdaf81fa974c4d9591c30e58cdd2bf33717a870999367588e9',
-  'monorepo:copilot': '86409ce8cca6b8cbba7c00894f7400e0bf03e8b0ed14df2557bb4a9867f214e0',
-  'monorepo:cursor': '56c78a418906e60ea955df6710045b26735dc85d04dca1154b2e44aff86eae9d',
-  'monorepo:opencode': 'f30a09d9835c4ba21ea1c7f55f0a7ab16d3949c9ded28072b14af88871148962',
-};
 
 const C = {
   reset: '\x1b[0m',
@@ -165,6 +170,7 @@ function info(m) { console.log(`${C.cyan}•${C.reset} ${m}`); }
 function ok(m) { console.log(`${C.green}✓${C.reset} ${m}`); }
 function warn(m) { console.log(`${C.yellow}!${C.reset} ${m}`); }
 function err(m) { console.log(`${C.red}✗${C.reset} ${m}`); }
+function safe(text) { return String(text || '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').slice(0, 500); }
 
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
 function fileHash(p) { return sha256(fs.readFileSync(p)); }
@@ -184,17 +190,14 @@ function writeState(p, text) {
   return fs.existsSync(p) && fs.readFileSync(p, 'utf8') === text ? 'unchanged' : 'write';
 }
 
-function detectType(cwd, flags) {
+// `io` is how the project is read (see relevance.js); doctor passes its bounded one.
+function detectType(cwd, flags, io) {
   if (flags.monorepo) return 'monorepo';
   if (flags.repo) return 'repo';
-  const pkgPath = path.join(cwd, 'package.json');
-  if (fs.existsSync(pkgPath)) {
-    try {
-      const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-      if (pkg.workspaces) return 'monorepo';
-    } catch (_) { /* ignore */ }
-  }
-  if (fs.existsSync(path.join(cwd, 'apps')) && fs.existsSync(path.join(cwd, 'packages'))) {
+  const exists = io ? io.exists : (rel) => fs.existsSync(path.join(cwd, rel));
+  const pkg = io ? io.json('package.json') : readJson(path.join(cwd, 'package.json'));
+  if (pkg && pkg.workspaces) return 'monorepo';
+  if (exists('apps') && exists('packages')) {
     return 'monorepo';
   }
   return 'repo';
@@ -216,9 +219,9 @@ function walk(dir, base, out) {
   }
 }
 
-function templateFiles(type) {
+function templateFiles(type, source = SRC_DIR) {
   const files = [];
-  walk(path.join(SRC_DIR, type), '', files);
+  walk(path.join(source, type), '', files);
   return files;
 }
 
@@ -229,10 +232,12 @@ function installName(rel) {
 }
 
 // Restrict the file set to the chosen environment (shared + that env's dirs).
+// `env` is one harness or a list of them; with none that is known, every file is in scope.
 function scopeFiles(files, env) {
-  if (!env || !ENV_DIRS[env]) return files;
-  const allowed = new Set([...SHARED_ROOT, ...SHARED_DIRS, ...ENV_DIRS[env]]);
-  const dirs = [...SHARED_DIRS, ...ENV_DIRS[env]].map((dir) => path.normalize(dir));
+  const own = [].concat(env || []).filter((e) => ENV_DIRS[e]).flatMap((e) => ENV_DIRS[e]);
+  if (!own.length && ![].concat(env || []).includes('antigravity')) return files;
+  const allowed = new Set([...SHARED_ROOT, ...SHARED_DIRS, ...own]);
+  const dirs = [...SHARED_DIRS, ...own].map((dir) => path.normalize(dir));
   return files.filter((rel) => {
     const normalized = path.normalize(rel);
     const top = normalized.split(path.sep)[0];
@@ -261,7 +266,7 @@ function featuresOf(rel) {
   const n = path.normalize(rel);
   const segments = n.split(path.sep).map((s) => s.replace(/^\./, ''));
   const stem = path.basename(n).split('.')[0];
-  return FEATURE_GROUPS.filter((g) => segments.includes(g) || stem === g || stem.startsWith(g + '-'));
+  return FEATURE_GROUPS.filter((g) => segments.includes(g) || segments.includes(`nitm-${g}`) || stem === g || stem.startsWith(g + '-') || stem === `nitm-${g}` || stem.startsWith(`nitm-${g}-`));
 }
 
 function groupsOf(rel) {
@@ -303,11 +308,14 @@ function splitGroups(value) {
 function configFrom(st) {
   if (st.kind === 'missing') return null;
   if (st.kind === 'unsafe') throw new Error(`${CONFIG_FILE} is not a regular file (${st.reason}). Fix or remove it; nothing was written.`);
+  let config;
   try {
-    return JSON.parse(st.buf.toString('utf8'));
+    config = toolkitRecord(st.buf.toString('utf8'));
   } catch (ex) {
-    throw new Error(`${CONFIG_FILE} exists but is not valid JSON (${ex.message}). Fix or remove it; nothing was written.`);
+    const what = ex instanceof SyntaxError ? 'exists but is not valid JSON' : 'has invalid or ambiguous settings';
+    throw new Error(`${CONFIG_FILE} ${what} (${safe(ex.message)}). Fix or remove it; nothing was written.`);
   }
+  return config;
 }
 
 function readConfigOrThrow(cwd) { return configFrom(pathState(cwd, CONFIG_KEY)); }
@@ -356,7 +364,7 @@ function readFileState(p, upto) {
   }
 }
 
-function pathState(cwd, key) {
+function pathState(cwd, key, reader) {
   const parts = key.split('/');
   const chain = [];
   let p = cwd;
@@ -379,6 +387,11 @@ function pathState(cwd, key) {
     }
     if (st.isDirectory()) return { kind: 'unsafe', reason: `${upto} is a directory`, chain };
     if (!st.isFile()) return { kind: 'unsafe', reason: `${upto} is not a regular file`, chain };
+    if (reader) {
+      const state = reader.read(key);
+      if (state.kind !== 'file') return { kind: 'unsafe', reason: `${upto}: ${state.reason || 'changed during read'}`, chain };
+      return { ...state, sha256: sha256(state.buf), chain };
+    }
     return { ...readFileState(p, upto), chain };
   }
   return { kind: 'missing', chain };
@@ -387,9 +400,14 @@ function pathState(cwd, key) {
 // One read per path per review: every decision about a path uses the same typed state.
 function makeSnapshot(cwd) {
   const cache = new Map();
+  let configReader;
   return {
     get(key) {
-      if (!cache.has(key)) cache.set(key, pathState(cwd, key));
+      if (!cache.has(key)) {
+        const reader = openCodeCommands.PROJECT_CONFIGS.includes(key)
+          ? (configReader ||= require('./doctor-reader.js').createReader(cwd)) : undefined;
+        cache.set(key, pathState(cwd, key, reader));
+      }
       return cache.get(key);
     },
   };
@@ -404,6 +422,95 @@ function sameState(reviewed, now) {
   return reviewed.chain.every((d, i) => Boolean(now.chain[i]) && now.chain[i].upto === d.upto && now.chain[i].id === d.id);
 }
 
+// Where a file waits, inside the project, between being moved away and being deleted.
+const HOLDING = 'removing-';
+
+// Puts a moved file back without replacing anything that has taken its place.
+function putBack(held, target) {
+  const found = fs.lstatSync(held);
+  if (found.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(held), target);
+  else if (!found.isFile()) throw new Error('not a file');
+  else {
+    try { fs.linkSync(held, target); } catch (error) {
+      if (error.code === 'EEXIST') throw error;
+      fs.copyFileSync(held, target, fs.constants.COPYFILE_EXCL); // a filesystem without hard links
+    }
+  }
+  fs.unlinkSync(held);
+}
+
+// Removes one reviewed file, only while it is still exactly what was reviewed. It is moved into a new private
+// folder first and checked there, so what replaced it a moment ago is put back and not deleted. What can't be
+// put back stays there, and the error's `held` says where; a crash leaves it there too (see heldFiles).
+function unlinkReviewed(cwd, key, reviewed, reader, beforeMove) {
+  if (!sameState(reviewed, pathState(cwd, key, reader))) throw new Error(`${key} changed.`);
+  const parts = key.split('/');
+  const target = path.join(cwd, ...parts);
+  const nitm = path.join(cwd, NITM_DIR);
+  try { fs.mkdirSync(nitm); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+  if (!fs.lstatSync(nitm).isDirectory()) throw new Error(`${NITM_DIR} is not a folder of this project.`);
+  const folder = fs.mkdtempSync(path.join(nitm, HOLDING)); // an unpredictable name, owner only (0700)
+  const made = fs.lstatSync(folder, { bigint: true });
+  const held = path.join(folder, ...parts);
+  const holdingKey = path.relative(cwd, held).split(path.sep).join('/');
+  const tidy = () => {
+    for (let dir = path.dirname(held); dir.length >= folder.length; dir = path.dirname(dir)) {
+      try { fs.rmdirSync(dir); } catch (_) { return; }
+    }
+  };
+  try {
+    fs.mkdirSync(path.dirname(held), { recursive: true, mode: 0o700 });
+    if (beforeMove) beforeMove(holdingKey);
+    // Directly before the move: still the folder just made, and nothing in the way.
+    const now = fs.lstatSync(folder, { bigint: true });
+    if (!now.isDirectory() || now.dev !== made.dev || now.ino !== made.ino || fs.existsSync(held)) throw new Error(`${key} changed.`);
+    fs.renameSync(target, held);
+  } catch (error) {
+    tidy();
+    throw error;
+  }
+  const left = (why) => Object.assign(new Error(`${key} ${why}`), { held: holdingKey });
+  let same = false;
+  try {
+    const found = fs.lstatSync(held);
+    same = found.isFile() && found.nlink === reviewed.nlink && reviewed.identity.startsWith(`${found.dev}:${found.ino}:`)
+      && sha256(fs.readFileSync(held)) === reviewed.sha256;
+    // Once more directly before deleting: a write through a handle opened earlier shows here.
+    if (same) {
+      const last = fs.lstatSync(held);
+      same = last.size === found.size && last.mtimeMs === found.mtimeMs;
+    }
+  } catch (_) { same = false; /* put it back */ }
+  if (!same) {
+    try { putBack(held, target); } catch (_) { throw left('changed and could not be put back.'); }
+    tidy();
+    throw new Error(`${key} changed.`);
+  }
+  try { fs.unlinkSync(held); } catch (_) { throw left('could not be deleted.'); }
+  tidy();
+}
+
+// Files an interrupted or refused removal left in a holding folder.
+function heldFiles(cwd) {
+  const found = [];
+  const walk = (key) => {
+    let entries;
+    try { entries = fs.readdirSync(path.join(cwd, ...key.split('/')), { withFileTypes: true }); } catch (_) { return; }
+    for (const entry of entries) {
+      if (found.length >= 200) return;
+      if (entry.isDirectory()) walk(`${key}/${entry.name}`);
+      else found.push(`${key}/${entry.name}`);
+    }
+  };
+  try {
+    if (!fs.lstatSync(path.join(cwd, NITM_DIR)).isDirectory()) return found;
+    for (const entry of fs.readdirSync(path.join(cwd, NITM_DIR), { withFileTypes: true })) {
+      if (entry.isDirectory() && entry.name.startsWith(HOLDING)) walk(`.nitm/${entry.name}`);
+    }
+  } catch (_) { /* nothing held */ }
+  return found.sort();
+}
+
 // The template's bytes, read once. Every hash, action and write for that entry comes from this buffer.
 function readSource(from) {
   const buf = fs.readFileSync(from);
@@ -413,8 +520,12 @@ function readSource(from) {
 function installEntry(e, force) {
   if (e.snap.kind === 'missing') return { ...e, action: 'add', same: false };
   const same = e.snap.sha256 === e.hash;
+  if (e.key === 'DEPLOY.md') return { ...e, same, action: same ? 'skip' : 'review', reason: 'kept; project deployment instructions' };
+  if (same) return { ...e, same, action: 'skip' };
   if (!force) return { ...e, action: 'conflict', reason: 'exists', same };
-  return { ...e, action: 'overwrite', same };
+  // An overwrite keeps the setup plugin entry this installer added.
+  const kept = setupPlugin.keptEntry(e.key, e.snap.buf, e.buf);
+  return { ...e, ...(kept ? { write: kept.withEntry } : {}), action: 'overwrite', same };
 }
 
 // Patch decision for one template file that is not retired and not blocked.
@@ -422,15 +533,20 @@ function patchEntry(e) {
   const relevant = relevance.relevanceOf(e.key, e.facts);
   if (e.snap.kind === 'missing') {
     if (relevant.status === 'add') return { ...e, action: 'add', same: false };
-    return { ...e, action: relevant.status === 'review' ? 'review' : 'irrelevant', reason: relevant.reason };
+    return { ...e, action: relevant.status === 'review' && !e.migrating ? 'review' : 'irrelevant', reason: relevant.reason };
   }
-  const same = e.snap.sha256 === e.hash;
-  if (relevant.status === 'irrelevant') {
+  // Strip only an exact, reversible installer insertion.
+  const overlay = setupPlugin.keptEntry(e.key, e.snap.buf, e.buf);
+  const kept = overlay?.exact ? overlay : null;
+  const current = kept ? kept.stripped : e.snap.sha256;
+  const crlf = crlfDigest(e.snap.buf);
+  const same = current === e.hash || (!kept && crlf === e.hash);
+  if (relevant.status === 'irrelevant' && !e.migrating) {
     return { ...e, action: 'irrelevant', same, present: true, reason: relevant.reason };
   }
   if (same) return { ...e, action: 'skip', same: true, reason: 'identical' };
-  if (relevant.status === 'add' && e.manifest[e.key] === e.snap.sha256) {
-    return { ...e, action: 'update', same: false, reason: 'unchanged since the toolkit wrote it' };
+  if (isShippedTemplate(e.key, current) || (!kept && isShippedTemplate(e.key, crlf))) {
+    return { ...e, ...(kept || crlf ? { write: preserveCRLF(kept?.withEntry || e.buf, crlf) } : {}), action: 'update', same: false, reason: 'matches a shipped template' };
   }
   return { ...e, action: 'review', same: false, reason: 'kept, differs from template' };
 }
@@ -446,7 +562,7 @@ function guardLinks(e) {
 
 // One entry per template file the command touches. `action`:
 //   add:        missing in the target and applies to this project (patch)
-//   update:     patch refreshes a file the toolkit wrote and the user never changed (manifest hash matches)
+//   update:     patch refreshes only bytes matching a current or historical shipped template
 //   overwrite:  install --force on an existing file
 //   skip:       identical to the template, already current
 //   review:     locally changed, or missing while relevance is undecided; kept and reported, never overwritten
@@ -455,14 +571,13 @@ function guardLinks(e) {
 //   conflict:   a path blocked by a file or directory of another type, a symbolic link or a non-regular file,
 //               a hard-linked file that a write would change, or install without --force on an existing file
 // Each entry also carries `snap` (the typed state it was decided from), `buf` (the template bytes) and `mode`.
-// `retired`, `facts` and `manifest` may be passed in; `snap` is a shared snapshot (see makeSnapshot).
-function planFiles(type, cwd, { mode, force, env, selection, retired, facts, manifest, snap, projectFilter }) {
+// `retired` and `facts` may be passed in; `snap` is a shared snapshot (see makeSnapshot).
+function planFiles(type, cwd, { mode, force, env, selection, retired, facts, snap, projectFilter, migrating }) {
   const retiredConfig = retired || relevance.readRetired(cwd);
   const projectFacts = mode === 'patch' ? (facts || relevance.detectProject(cwd, retiredConfig)) : null;
-  const known = mode === 'patch' ? (manifest || readManifest(cwd).files) : {};
   const view = snap || makeSnapshot(cwd);
   const rels = scopeFiles(templateFiles(type), env).filter((rel) => selectionKeeps(rel, selection) && (!projectFilter || projectFilter(rel)));
-  return rels.map((rel) => {
+  const plan = rels.filter((rel) => !openCodeCommands.PROJECT_CONFIGS.includes(toKey(rel))).map((rel) => {
     const dest = installName(rel);
     const from = path.join(SRC_DIR, type, rel);
     const source = readSource(from);
@@ -475,8 +590,37 @@ function planFiles(type, cwd, { mode, force, env, selection, retired, facts, man
     }
     if (st.kind === 'unsafe') return { ...base, action: 'conflict', reason: `blocked by ${st.reason}` };
     if (mode === 'install') return guardLinks(installEntry(base, force));
-    return guardLinks(patchEntry({ ...base, facts: projectFacts, manifest: known }));
+    return guardLinks(patchEntry({ ...base, facts: projectFacts, migrating }));
   });
+  if (scopeFiles([openCodeCommands.TEMPLATE_CONFIG], env).length) {
+    const templateKey = openCodeCommands.TEMPLATE_CONFIG;
+    const template = fs.readFileSync(path.join(SRC_DIR, type, templateKey), 'utf8');
+    const source = openCodeCommands.values(template);
+    const owned = openCodeCommands.entries('project', type, source);
+    const incoming = Object.fromEntries(Object.entries(owned).filter(([name]) => {
+      const key = `.opencode/commands/${name.slice(5)}.md`;
+      return selectionKeeps(key, selection) && (!projectFilter || projectFilter(key, name)) &&
+        !relevance.retiredFor(key, retiredConfig.entries);
+    }));
+    const edit = openCodeCommands.planConfig('project', (key) => view.get(key), incoming,
+      { owned, source, template: selectionKeeps(templateKey, selection) || Object.keys(incoming).length ? template : undefined,
+        root: cwd, own: require('./project-path.js').ownPaths(cwd),
+        relevant: (name) => mode === 'install' ||
+          relevance.relevanceOf(`.opencode/commands/${name.slice(5)}.md`, projectFacts).status === 'add' });
+    const supplemental = edit && !edit.key.startsWith('.opencode/') &&
+      rels.some((rel) => toKey(rel) === templateKey) && edit.states[templateKey].kind === 'missing' &&
+      edit.states[openCodeCommands.PROJECT_CONFIGS[1]].kind === 'missing';
+    for (const commandEdit of [edit, supplemental && { key: templateKey, snap: edit.states[templateKey],
+      states: edit.states, incoming: {}, kept: [], changes: {}, write: Buffer.from(openCodeCommands.withoutCommands(template)) }].filter(Boolean)) {
+      const { key, snap: st, write } = commandEdit;
+      const retirement = relevance.retiredFor(key, retiredConfig.entries);
+      const action = retirement ? 'retired' : write ? st.kind === 'missing' ? 'add' : 'update'
+        : commandEdit.problem || commandEdit.kept.length ? 'review' : 'skip';
+      plan.push({ rel: key, key, action, same: action === 'skip', snap: st, hash: write && sha256(write), mode: st.mode ?? 0o644,
+        write, commandEdit, ...(retirement ? { reason: retirement.reason } : {}) });
+    }
+  }
+  return plan;
 }
 
 const PLAN_ACTIONS = ['add', 'update', 'overwrite', 'skip', 'review', 'irrelevant', 'retired', 'conflict', 'skipped'];
@@ -498,7 +642,8 @@ function applyPlan(cwd, plan) {
       throw new Error(`Failed to create directory for ${e.rel}: ${ex.message}`);
     }
     try {
-      fs.copyFileSync(e.from, to);
+      if (e.write) fs.writeFileSync(to, e.write);
+      else fs.copyFileSync(e.from, to);
     } catch (ex) {
       throw new Error(`Failed to copy ${e.rel}: ${ex.message}`);
     }
@@ -516,7 +661,7 @@ function conflicts(type, cwd, env) {
 
 const PLAN_SECTIONS = [
   ['add', 'Would add'],
-  ['update', 'Would update (unchanged since the toolkit wrote them; template changed)'],
+  ['update', 'Would update (matches a shipped template)'],
   ['overwrite', 'Would overwrite'],
   ['review', 'Needs review (not written)'],
   ['irrelevant', 'Not relevant to this project (not written)'],
@@ -536,8 +681,17 @@ function printPlan(plan, dryRun) {
     const list = plan.filter((e) => e.action === action && !(action === 'irrelevant' && e.present));
     if (!list.length) continue;
     console.log(`  ${label} (${list.length}):`);
-    for (const e of list) console.log(`     - ${e.rel}${e.reason ? ` (${e.reason})` : ''}`);
+    for (const e of list) {
+      console.log(`     - ${e.rel}${e.reason ? ` (${e.reason})` : ''}`);
+      if (e.commandEdit && !['retired', 'skipped'].includes(action)) printCommandEdit(e.commandEdit);
+    }
   }
+}
+
+function printCommandEdit(edit) {
+  for (const [name, change] of Object.entries(edit.changes))
+    info(`${edit.key}: ${change.after === null ? 'remove' : change.before === null ? 'add' : 'update'} ${name}`);
+  for (const note of openCodeCommands.notice(edit)) info(`${edit.key}: ${note}`);
 }
 
 function printFacts(facts) {
@@ -562,17 +716,8 @@ function envHeader(type, env) {
     return [
       '# Bootstrap handoff',
       '',
-      'Your AI agent should run the full bootstrap flow (the complete procedure is below). Key steps:',
-      '1. Replace all `{{PLACEHOLDER}}` values in the AI instruction files.',
-      '2. Calibrate each agent\'s tools for your environment (see the Agent Tool & Permission Calibration section).',
-      '3. Verify with `npx nitm-ai-dev-toolkit doctor`.',
-      '',
-      'The default scaffold includes Claude Code, OpenAI Codex, GitHub Copilot, Cursor, and OpenCode.',
-      'Ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`.',
-      'Claude Code, GitHub Copilot, Cursor, and OpenCode also have harness-specific bootstrap commands.',
-      'For OpenAI Codex, use the handoff file directly; no native `/bootstrap` command is provided.',
-      '',
-      'The full bootstrap procedure follows.',
+      'Ask your agent to read and follow `.nitm/BOOTSTRAP.md`. Claude Code, OpenCode and Copilot: `/nitm:bootstrap`; Cursor: `/nitm-bootstrap`; OpenAI Codex: `$nitm-bootstrap`.',
+      'Calibrate tools per Agent Tool & Permission Calibration; verify with `npx nitm-ai-assisted-dev-toolkit doctor`.',
     ].join('\n');
   }
   const info = ENV_INFO[env];
@@ -581,12 +726,7 @@ function envHeader(type, env) {
     '',
     `Bootstrap entry point: ${info.command}`,
     '',
-      'Then ask your AI agent to run the full bootstrap flow (procedure below). Key steps:',
-      '1. Replace all `{{PLACEHOLDER}}` values in the AI instruction files.',
-      `2. Calibrate each agent's tools for ${info.name} (see the Agent Tool & Permission Calibration section).`,
-      `3. Verify with \`npx nitm-ai-dev-toolkit doctor --env ${env}\`.`,
-    '',
-    'The full bootstrap procedure follows.',
+    `Calibrate tools for ${info.name} per Agent Tool & Permission Calibration; verify with \`npx nitm-ai-assisted-dev-toolkit doctor --env ${env}\`.`,
   ].join('\n');
 }
 
@@ -594,13 +734,6 @@ function handoffContent(type, env) {
   const bootSrc = path.join(SRC_DIR, type, '.claude', 'prompt-snippets', 'bootstrap.md');
   const body = fs.existsSync(bootSrc) ? fs.readFileSync(bootSrc, 'utf8') : '';
   return envHeader(type, env) + '\n\n' + body;
-}
-
-// create | unchanged | replace. A replaced handoff is backed up first, never lost.
-function handoffState(cwd, content) {
-  const p = path.join(cwd, HANDOFF_FILE);
-  if (!fs.existsSync(p)) return 'create';
-  return fs.readFileSync(p, 'utf8') === content ? 'unchanged' : 'replace';
 }
 
 // Copies the current handoff to a new backup name. Existing backups are never overwritten:
@@ -633,7 +766,7 @@ function manifestOf(st) {
   if (st.kind === 'unsafe') throw new Error(`${MANIFEST_FILE} is not a regular file (${st.reason}). Fix or remove it; nothing was written.`);
   let m;
   try {
-    m = JSON.parse(st.buf.toString('utf8'));
+    m = strictJson(st.buf.toString('utf8'));
   } catch (ex) {
     throw new Error(`${MANIFEST_FILE} exists but is not valid JSON (${ex.message}). Fix or remove it; nothing was written.`);
   }
@@ -653,42 +786,82 @@ function safeManifestPath(key) {
   return rel;
 }
 
-function manifestText(files) {
+// `harnesses` is the choice install and patch record, for doctor and the app to read.
+function manifestText(files, harnesses = [], previous = {}) {
   const sorted = Object.fromEntries(Object.keys(files).sort().map((k) => [k, files[k]]));
-  return JSON.stringify({ toolkit: packageVersion(), files: sorted }, null, 2) + '\n';
+  return JSON.stringify({ ...previous, toolkit: packageVersion(), ...(harnesses.length ? { harnesses } : {}), files: sorted }, null, 2) + '\n';
+}
+
+// The recorded choice in a manifest state, or null when there is none.
+function recordedHarnesses(st) {
+  if (st.kind !== 'file') return null;
+  let manifest;
+  try {
+    manifest = strictJson(st.buf.toString('utf8'));
+  } catch (_) { throw new Error('The harness record is damaged.'); }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('The harness record is damaged.');
+  if (!Object.hasOwn(manifest, 'harnesses')) return null;
+  const values = manifest.harnesses;
+  if (!Array.isArray(values) || values.some((h) => typeof h !== 'string' || !RECORDED_HARNESSES.includes(h)) ||
+      new Set(values).size !== values.length) throw new Error('The harness record is damaged.');
+  const found = RECORDED_HARNESSES.filter((h) => values.includes(h));
+  return found.length ? found : null;
+}
+
+// What this run installs for (--env, else every harness, less the excluded ones) added to what was recorded.
+function chosenHarnesses(st, env, selection) {
+  const now = HARNESS_GROUPS.filter((h) => (!ENV_DIRS[env] || h === env)
+    && !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h)));
+  if (!env && selection.only.includes('antigravity') && !selection.exclude.includes('antigravity')) now.push('antigravity');
+  return [...new Set([...(recordedHarnesses(st) || []), ...now])].sort();
 }
 
 // The toolkit version this project was scaffolded or patched with, against the package version.
-function toolkitVersionStatus(cwd) {
+function toolkitVersionStatus(cwd, reader) {
   const pkg = packageVersion();
   const p = path.join(cwd, VERSION_FILE);
-  const installed = fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim() : null;
+  let installed = null;
+  if (reader) {
+    const state = reader.read(VERSION_KEY);
+    if (state.kind === 'unreadable') return { installed, package: pkg, status: 'unchecked' };
+    if (state.kind === 'file') installed = state.buf.toString('utf8').trim();
+  } else if (fs.existsSync(p)) installed = fs.readFileSync(p, 'utf8').trim();
   const status = installed === null ? 'missing' : installed === pkg ? 'match' : 'mismatch';
   return { installed, package: pkg, status };
 }
 
 // Known historical toolkit files still on disk. Matched by path AND content hash, so user files never match.
 // Reported only. Nothing is deleted.
-function findStale(cwd, type) {
+function findStale(cwd, type, view = makeSnapshot(cwd)) {
   const current = new Set(templateFiles(type).map(installName));
   const stale = [];
   for (const [key, hashes] of Object.entries(KNOWN_HISTORICAL)) {
     const rel = path.join(...key.split('/'));
     if (current.has(rel)) continue;
-    const st = pathState(cwd, key);
+    const st = view.get(key);
     if (st.kind === 'file' && hashes.includes(st.sha256)) stale.push(rel);
   }
   return stale;
 }
 
 // Manifest-owned files whose content no longer matches what the toolkit recorded (edited by the user).
-function customizedOwned(cwd) {
+function customizedOwned(cwd, manifest = readManifest(cwd).files, reader) {
   const out = [];
-  for (const [key, hash] of Object.entries(readManifest(cwd).files)) {
+  for (const [key, hash] of Object.entries(manifest)) {
     const rel = safeManifestPath(key);
     if (rel === null) continue;
-    const p = path.join(cwd, ...rel.split('/'));
-    if (fs.existsSync(p) && fs.statSync(p).isFile() && fileHash(p) !== hash) out.push(rel);
+    let bytes;
+    if (reader) {
+      const state = reader.read(rel);
+      if (state.kind !== 'file') continue;
+      bytes = state.buf;
+    } else {
+      const p = path.join(cwd, ...rel.split('/'));
+      if (!fs.existsSync(p) || !fs.statSync(p).isFile()) continue;
+      bytes = fs.readFileSync(p);
+    }
+    const kept = setupPlugin.keptEntry(rel, bytes);
+    if ((kept ? kept.stripped : sha256(bytes)) !== hash) out.push(rel);
   }
   return out;
 }
@@ -696,28 +869,50 @@ function customizedOwned(cwd) {
 // Install's compatibility path: everything install writes besides template files (the handoff, with its
 // backup when it differs, the install-time manifest and the saved selection). Patch never calls this; its checks
 // live in buildPatchReview. Writes only when not dryRun.
-function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun }) {
-  const content = handoffContent(type, env);
-  const handoff = handoffState(cwd, content);
+function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun, force, journal }) {
+  const reviewed = handoffPlan(type, env, { snap: makeSnapshot(cwd), skipped: false });
+  const { content, before } = reviewed;
+  const handoff = reviewed.decision === 'refresh' || (reviewed.decision === 'keep' && force && before.nlink === 1)
+    ? 'replace' : reviewed.decision === 'conflict' ? 'keep' : reviewed.decision;
   const versionText = packageVersion() + '\n';
   const version = writeState(path.join(cwd, VERSION_FILE), versionText);
-  const files = { ...manifestOf(pathState(cwd, MANIFEST_KEY)) };
+  const manifestBefore = pathState(cwd, MANIFEST_KEY);
+  const files = { ...manifestOf(manifestBefore) };
   for (const e of plan) {
+    if (e.commandEdit) continue; // The file still belongs to the user.
     if (['add', 'update', 'overwrite'].includes(e.action) || (e.action === 'skip' && e.same)) {
       files[e.rel.split(path.sep).join('/')] = e.hash;
     }
   }
-  // Install leaves the handoff holding exactly these bytes, so the manifest records its ownership.
-  files[HANDOFF_KEY] = sha256(Buffer.from(content));
-  const manifest = manifestText(files);
+  if (handoff !== 'keep') files[HANDOFF_KEY] = reviewed.release;
+  const previous = manifestBefore.kind === 'file' ? strictJson(manifestBefore.buf.toString('utf8')) : undefined;
+  const manifest = manifestText(files, chosenHarnesses(manifestBefore, env, selection), previous);
   const manifestState = writeState(path.join(cwd, MANIFEST_FILE), manifest);
-  const configContent = explicit ? configText(selection, readConfigOrThrow(cwd)) : null;
-  const config = explicit ? writeState(path.join(cwd, CONFIG_FILE), configContent) : null;
+  const saved = readConfigOrThrow(cwd);
+  const configBefore = pathState(cwd, CONFIG_KEY);
+  if (explicit && (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)))
+    throw new Error('Unsafe project config; nothing was written to it.');
+  const configContent = explicit ? configText(selection, saved) : null;
+  const config = configContent !== null ? writeState(path.join(cwd, CONFIG_FILE), configContent) : null;
   const state = { handoff, version, manifest: manifestState, config, backup: null };
+  if (journal) {
+    state.writes = [
+      ...(config === 'write' ? [[CONFIG_KEY, configContent, configBefore]] : []),
+      ...(['replace', 'create'].includes(handoff) ? [[HANDOFF_KEY, content, before]] : []),
+      ...(manifestState === 'write' ? [[MANIFEST_KEY, manifest, manifestBefore]] : []),
+      ...(version === 'write' ? [[VERSION_KEY, versionText, pathState(cwd, VERSION_KEY)]] : []),
+    ].map(([key, text, reviewed]) => ({ path: key, content: Buffer.from(text), sha256: sha256Text(text), mode: null, reviewed }));
+    return state;
+  }
   if (dryRun) return state;
-  if (config === 'write') writeText(cwd, CONFIG_FILE, configContent);
-  if (handoff === 'replace') state.backup = backupHandoff(cwd);
-  if (handoff !== 'unchanged') writeText(cwd, HANDOFF_FILE, content);
+  if (config === 'write') applyPatchReview(cwd, { writes: [{
+    path: CONFIG_KEY, kind: 'config', content: Buffer.from(configContent), mode: null, reviewed: configBefore,
+  }], guards: [] });
+  if (handoff === 'replace' || handoff === 'create') {
+    if (!sameState(before, pathState(cwd, HANDOFF_KEY))) throw new Error(`${HANDOFF_FILE} changed; it was kept.`);
+    if (handoff === 'replace') state.backup = backupHandoff(cwd);
+    writeText(cwd, HANDOFF_FILE, content);
+  }
   if (manifestState === 'write') writeText(cwd, MANIFEST_FILE, manifest);
   // The version marker is written last: it only says the patch finished.
   if (version === 'write') writeText(cwd, VERSION_FILE, versionText);
@@ -725,7 +920,7 @@ function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun 
 }
 
 function printDryState(s) {
-  const handoffWord = { create: 'create', replace: 'replace (old copy backed up)', unchanged: 'no change' }[s.handoff];
+  const handoffWord = { create: 'create', replace: 'replace (old copy backed up)', unchanged: 'no change', keep: 'keep (customized or unsafe)' }[s.handoff];
   const word = (x) => (x === 'unchanged' ? 'no change' : 'write');
   info('Would also:');
   console.log(`    - ${HANDOFF_FILE}: ${handoffWord}`);
@@ -750,14 +945,15 @@ function printHandoffSteps(env) {
   console.log('    1. Ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`.');
   if (!env || !ENV_INFO[env]) {
     console.log('       Includes Claude Code, OpenAI Codex, GitHub Copilot, Cursor, and OpenCode.');
-    console.log('       Other harnesses also have bootstrap commands; Codex uses the handoff file directly.');
+    console.log('       Claude Code, OpenCode, Copilot: /nitm:bootstrap; Cursor: /nitm-bootstrap; Codex: $nitm-bootstrap.');
   }
-  console.log('    2. Run `npx nitm-ai-dev-toolkit doctor' + (env ? ` --env ${env}` : '') + '` to verify the install.');
+  console.log('    2. Run `npx nitm-ai-assisted-dev-toolkit doctor' + (env ? ` --env ${env}` : '') + '` to verify the install.');
 }
 
 function printHandoff(env, state) {
   printHandoffSteps(env);
   if (state.handoff === 'unchanged') info(`${HANDOFF_FILE} already up to date (not rewritten).`);
+  if (state.handoff === 'keep') warn(`${HANDOFF_FILE} is customized or unsafe: kept as is.`);
   if (state.backup) info(`Previous ${HANDOFF_FILE} differed; backed up to ${state.backup}.`);
 }
 
@@ -771,18 +967,336 @@ function printPatchHandoff(env, h) {
   if (h.decision === 'skipped') info(`${HANDOFF_KEY} was left out by --skip-path (not rewritten).`);
 }
 
+// ---- Setup plugin choice (see setup-plugin.js) ----
+
+const setupPluginSpec = () => `${PKG_NAME}@${packageVersion()}`;
+
+function cmdHooks(cwd, flags) {
+  const action = flags._[1];
+  if (flags._.length !== 2 || !['on', 'off', 'status'].includes(action) ||
+      Object.keys(flags).some((key) => key !== '_')) throw new Error('Use hooks on, hooks off, or hooks status.');
+  const before = pathState(cwd, CONFIG_KEY);
+  const saved = configFrom(before);
+  if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
+  const marker = pathState(cwd, VERSION_KEY);
+  if (marker.kind !== 'file') throw new Error('Hooks need an installed project toolkit.');
+  const selection = normalizeSelection(saved);
+  const manifest = pathState(cwd, MANIFEST_KEY);
+  if (manifest.kind === 'unsafe') throw new Error('The harness record cannot be read safely.');
+  const harnesses = recordedHarnesses(manifest);
+  if (action === 'on' && (selection.exclude.includes('opencode') ||
+      (selection.only.length && !selection.only.includes('opencode')) ||
+      (harnesses && !harnesses.includes('opencode')))) throw new Error('Hooks need OpenCode among the project tools.');
+  if (action !== 'status') {
+    const next = { ...(saved || { exclude: [], only: [] }) };
+    next.hooks = action === 'on'; // a recorded no is not asked again
+    const bytes = Buffer.from(JSON.stringify(next, null, 2) + '\n');
+    if (before.kind !== 'file' || !before.buf.equals(bytes)) {
+      const target = path.join(cwd, CONFIG_KEY);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const tmp = path.join(path.dirname(target), `.nitm-${crypto.randomBytes(12).toString('hex')}`);
+      let created = false;
+      try {
+        const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW, 0o600);
+        created = true;
+        try { writeAllSync(fd, bytes); fs.fchmodSync(fd, before.kind === 'file' ? before.mode : 0o666 & ~process.umask()); } finally { fs.closeSync(fd); }
+        if (!sameState(before, pathState(cwd, CONFIG_KEY)) || !require('./project-path.js').ownPaths(cwd)(CONFIG_KEY))
+          throw new Error(`${CONFIG_FILE} changed or is not owned by this project; nothing was written.`);
+        fs.renameSync(tmp, target);
+      } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+    }
+  }
+  const state = setupPlugin.HOSTS.opencode.inspect({ cwd, spec: setupPluginSpec(), pathState });
+  const scopes = [state.project, state.global];
+  const unknown = scopes.some((scope) => scope.unknown);
+  const registered = scopes.some((scope) => scope.present);
+  const effective = hooksState(cwd);
+  const inherited = action === 'status' && !saved && effective.source === 'main';
+  const enabled = action === 'on' || (action === 'status' && (saved ? saved.hooks === true : effective.enabled));
+  info(`Hooks: ${enabled ? 'on' : 'off'}${inherited ? ' (from the main checkout)' : ''}. Setup plugin: ${unknown ? 'could not check' : registered ? 'registered' : 'not registered'}.`);
+  if (action === 'on') {
+    if (!effective.repository) info('Hooks need a Git repository to run.');
+    info('They check workflow steps, deliver your app answers at once and show notices.');
+    info('Teammates get them if .nitm/toolkit.json is committed. Restart OpenCode afterwards.');
+    if (unknown) warn('Could not check setup plugin registration; check your OpenCode configuration.');
+    else if (!registered) info(`To add the setup plugin, run: npx ${PKG_NAME} patch --setup-plugin project`);
+    for (const [index, scope] of scopes.entries()) {
+      const match = scope.entry && new RegExp(`^${PKG_NAME}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`).exec(scope.entry);
+      if (match && compareVersions(match[1], packageVersion()) < 0) {
+        info(`To update the setup plugin, run: ${index === 0 ? `npx ${PKG_NAME} patch` : `opencode plugin add ${setupPluginSpec()}`}`);
+        break;
+      }
+    }
+  }
+}
+
+// Read-only. Null without --setup-plugin, so nothing is inspected or changed unless it was asked for.
+function planSetupPlugin(cwd, flags, selection) {
+  if (!flags.setupPlugin) return null;
+  const planned = setupPlugin.plan({ cwd, spec: setupPluginSpec(), pathState, saved: readConfigOrThrow(cwd) }, flags.setupPlugin, pluginHosts(flags, selection));
+  // A retired file is never written again. Removing an entry from one that is still there is allowed.
+  const retired = relevance.readRetired(cwd).entries;
+  const listed = setupPlugin.projectWrites(planned, 'add').find((file) => relevance.retiredFor(file, retired));
+  if (listed) {
+    throw new Error(`${listed} is listed in .nitm/retired.json, but --setup-plugin ${flags.setupPlugin} would write it. Remove that entry or choose another option. Nothing was written.`);
+  }
+  return planned;
+}
+
+const pluginHosts = (flags, selection) => Object.keys(setupPlugin.HOSTS).filter((id) => (!flags.env || flags.env === id)
+  && !selection.exclude.includes(id) && (!selection.only.length || selection.only.includes(id)));
+
+// With a terminal on both ends and no token pair, --setup-plugin asks once instead.
+const canAsk = (flags) => !flags.dryRun && flags.expect === undefined && isatty(0) && isatty(1);
+
+// Default no. Anything that cannot be read is a no.
+function confirm(question) {
+  process.stdout.write(`${question} [y/N] `);
+  const buf = Buffer.alloc(1024);
+  let n = 0;
+  try { n = fs.readSync(0, buf, 0, buf.length, null); } catch (_) { /* no answer */ }
+  return /^y(es)?$/i.test(buf.toString('utf8', 0, n).trim());
+}
+
+function confirmShown() {
+  if (!confirm('Apply exactly the changes shown above?')) throw new Error('Not confirmed. Nothing was written.');
+}
+
+// A setup plugin change runs only after the user saw it: by the token of a reviewed preview, or by saying yes
+// to the preview just printed. Returns true when it asked.
+function assertSetupPluginReviewed(planned, flags, token = planned && planned.token) {
+  if (flags.expect !== undefined && flags.expect !== token) {
+    throw new Error('Review token does not match the current files, configuration, flags or release. Nothing was written. Run --dry-run again.');
+  }
+  if (!planned || !planned.needsReview || flags.expect !== undefined) return false;
+  if (!canAsk(flags)) {
+    throw new Error('--setup-plugin changes tool or project configuration: run the same command with --dry-run, review it, then add --expect <token>, or run it in a terminal and confirm. Nothing was written.');
+  }
+  confirmShown();
+  return true;
+}
+
+// Runs after setup has written its files. A failure here is reported per tool and never undoes setup.
+function applySetupPlugin(cwd, planned, wrote, globalWrote) {
+  if (!planned) return null;
+  const write = (key, content, reviewed) => applyPatchReview(cwd, { writes: [{ path: key, kind: 'config', content, mode: null, reviewed }], guards: [] });
+  let results = [];
+  try {
+    results = setupPlugin.apply({ cwd, spec: planned.spec, pathState, write, wrote, globalWrote }, planned);
+    for (const r of results) (r.ok ? info : err)(`Setup plugin, ${r.name}: ${r.message}`);
+    const st = pathState(cwd, CONFIG_KEY);
+    const saved = configFrom(st);
+    const fields = setupPlugin.savedFields(saved, planned, results);
+    if (fields) {
+      if (st.kind === 'file' && st.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked`);
+      const content = Buffer.from(JSON.stringify({ ...(saved || { exclude: [], only: [] }), ...fields }, null, 2) + '\n');
+      if (st.kind !== 'file' || !st.buf.equals(content)) write(CONFIG_KEY, content, st);
+    }
+    if (results.some((r) => !r.ok)) {
+      warn('Project setup is complete; setup plugin registration is not (see above).');
+      process.exitCode = 1;
+    }
+  } catch (ex) {
+    err(`Project setup is complete; the setup plugin step failed: ${ex.message}`);
+    process.exitCode = 1;
+  }
+  return results;
+}
+
+// ---- Engine and roadmap setup (see v7-setup.js) ----
+
+const ROADMAP_KEYS = ['docs/roadmap.json', 'docs/roadmap.md'];
+
+// Runs before any write. Throws on a tampered engine bundle.
+function enginePreflight(cwd, flags) {
+  const engine = engineMod.resolveEngine();
+  if (engine.status === 'verified') ok(`Engine verified: ${engine.target} sha256 ${engine.sha256.slice(0, 12)} (source ${engine.sourceRevision.slice(0, 12)}).`);
+  else info(`Engine ${engine.status}: ${engine.reason}.`);
+  const mode = flags.mode || (readConfigOrThrow(cwd) || {}).mode || 'project';
+  const installation = engineMod.installedPlan(engine, packageVersion(), cwd, mode);
+  if (installation) info(`Engine installation: ${installation.file} (sha256 ${installation.sha256}; ${engineMod.inspectInstalled(installation)}). No PATH changes.`);
+  return { engine, installation };
+}
+
+function engineDigest(c) {
+  return c ? { identity: engineMod.identity(c.engine), installation: c.installation } : null;
+}
+
+function installEngine(engineState, recovering = false) {
+  if (!engineState.installation) return;
+  const current = engineMod.resolveEngine();
+  if (canonicalJson(engineMod.identity(current)) !== canonicalJson(engineMod.identity(engineState.engine)))
+    throw new Error('Engine changed after review. Nothing was written; preview again.');
+  engineMod.installVerified(current, engineState.installation, undefined, { recovering });
+  ok(`Engine available: ${engineState.installation.file} (sha256 ${engineState.installation.sha256}). Verify the digest before use; PATH was not changed.`);
+}
+
+// After templates and metadata: the roadmap pair and, for install, usage statistics.
+function finishSetup(cwd, engineState, dryRun, installing = false) {
+  let roadmap;
+  try {
+    roadmap = setup.roadmapStep(cwd, engineState.engine, { write: !dryRun });
+  } catch (ex) {
+    roadmap = { status: 'failed', reason: ex.message, code: null, actions: [], wrote: [] };
+  }
+  if (roadmap.status === 'deferred') {
+    info(`Roadmap: deferred (engine ${engineState.engine.status}); bootstrap creates ${ROADMAP_KEYS.join(' and ')} with a verified engine.`);
+  } else if (roadmap.status === 'ok') {
+    const did = roadmap.wrote.length ? `${dryRun ? 'would write' : 'wrote'} ${roadmap.wrote.join(', ')}`
+      : roadmap.actions.length ? `${dryRun ? 'would' : 'needs'}: ${roadmap.actions.join('; ')}` : 'no change';
+    info(`Roadmap (${roadmap.roadmap}): ${did}.`);
+  } else {
+    warn(`Roadmap needs resolution (${roadmap.roadmap || roadmap.reason}, exit ${roadmap.code}): nothing was overwritten. ${roadmap.actions.join('; ')}`);
+    process.exitCode = 1;
+  }
+  if (installing) info(setup.statisticsStep(cwd, engineState.engine, { write: !dryRun }));
+  const dcp = printDcp(setup.detectInheritedDcp(cwd));
+  return { roadmap, dcp };
+}
+
+function printDcp(dcp) {
+  for (const f of dcp.found) warn(`Inherited DCP registration in ${f.file} (${f.entries.join(', ')}): ${f.remediation}. Left unchanged.`);
+  for (const u of dcp.unchecked) warn(`Could not check ${u.file} for DCP (${u.reason}); left unchanged.`);
+  return dcp;
+}
+
+// Doctor's read-only view: engine status and roadmap validation (no writes).
+function doctorEngine(cwd, flags = {}) {
+  let engine;
+  try { engine = engineMod.resolveEngine(); } catch (ex) {
+    err(ex.message);
+    info('Setup checks: unchecked (engine integrity could not be verified).');
+    return { status: 'integrity-failed' };
+  }
+  let report = { status: engine.status };
+  if (engine.status !== 'verified') {
+    info(`Engine ${engine.status}: ${engine.reason}. Roadmap not validated.`);
+    info('Setup checks: unchecked (verified engine unavailable).');
+  } else {
+    ok(`Engine verified: ${engine.target}.`);
+    let r;
+    try { r = engineMod.runEngine(engine, ['roadmap', 'validate', '--root', cwd], { cwd }); }
+    catch (_) { r = { status: null, stdout: '' }; }
+    let out = null;
+    try { out = JSON.parse(r.stdout); } catch (_) { /* reported below */ }
+    if (r.status === 0) ok(`Roadmap consistent (${ROADMAP_KEYS.join(', ')}).`);
+    else warn(`Roadmap validation: ${out ? `${out.status || out.outcome}; ${(out.requiredActions || []).join('; ')}` : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
+    report = { ...engineMod.identity(engine), roadmap: out && out.status, roadmapExit: r.status };
+    try {
+      const facts = require('./doctor-facts.js').setupFacts(cwd, flags);
+      const input = JSON.stringify(facts);
+      if (Buffer.byteLength(input) + 1 > 1024 * 1024) throw new Error('facts exceed the protocol limit');
+      const check = engineMod.runEngine(engine, ['setup', 'check', '--root', facts.root, ...(flags.env ? ['--transient'] : [])], { cwd, input: `${input}\n` });
+      const value = JSON.parse(check.stdout);
+      if (check.status !== 0 || value.schemaVersion !== 1 ||
+          !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
+          !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) throw new Error('unsupported result');
+      info(`Setup checks: ${value.setup.status}.`);
+      for (const item of value.setup.gaps) warn(`  ${safe(item.title)}: ${safe(item.detail)}`);
+      for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
+      report.setup = value;
+    } catch (_) {
+      info('Setup checks: unchecked (engine or facts unavailable or incompatible).');
+      report.setup = null;
+    }
+  }
+  return { ...report, dcp: printDcp(setup.detectInheritedDcp(cwd)) };
+}
+
+const ENGINE_USAGE = 'Usage: nitm-ai-assisted-dev-toolkit engine verify | engine run -- <engine args> | engine extract --dest <absolute dir outside the project> | engine path';
+
+// Where the verified engine is, for a session that never saw the installer report:
+// one JSON line naming the private per-user copy, created as install does if missing.
+function enginePath(cwd, { engine = engineMod.resolveEngine(), home = os.homedir() } = {}) {
+  const above = [fs.realpathSync(cwd)];
+  while (path.dirname(above[0]) !== above[0]) above.unshift(path.dirname(above[0]));
+  above.reverse();
+  const checkout = above.find((dir) => fs.existsSync(path.join(dir, '.git')) && dir !== path.resolve(home));
+  const own = fs.realpathSync(PKG_ROOT);
+  const holds = (dir) => own === dir || own.startsWith(dir + path.sep);
+  // npx prefers a copy the project installed, and a project never supplies the engine.
+  if (above.some((dir) => holds(path.join(dir, 'node_modules'))) || (checkout && holds(checkout)))
+    throw new Error('This copy of the toolkit is inside the project, so its engine is not used. Run engine path from a directory outside the project.');
+  if (engine.status !== 'verified') throw new Error(`Engine ${engine.status}: ${engine.reason}.`);
+  const project = checkout || above[0];
+  const version = packageVersion();
+  let saved = null;
+  try { saved = (readConfigOrThrow(project) || {}).mode; } catch (_) { /* no saved mode: project */ }
+  let installed = '', shared = '';
+  try { installed = fs.readFileSync(path.join(project, VERSION_FILE), 'utf8').trim(); } catch (_) { /* no project install */ }
+  try {
+    const { state } = require('./global.js').locations({ home });
+    shared = String(JSON.parse(fs.readFileSync(path.join(state, 'state.json'), 'utf8')).version || '');
+  } catch (_) { /* no global install */ }
+  // Global mode follows the global install; a project's own record otherwise.
+  const fromGlobal = Boolean(shared) && (saved === 'global' || !installed);
+  const recorded = fromGlobal ? shared : installed;
+  if (recorded && recorded !== version) {
+    const named = /^[0-9A-Za-z.+-]{1,40}$/.test(recorded) ? recorded : '<recorded version>';
+    throw new Error(`${fromGlobal ? 'The global install' : 'This project'} records toolkit ${named}, but this is ${version}: run npx nitm-ai-assisted-dev-toolkit@${named} engine path.`);
+  }
+  const planFor = (mode) => engineMod.installedPlan(engine, version, checkout || PKG_ROOT, mode, home);
+  const [first, second] = saved === 'global' ? ['global', 'project'] : ['project', 'global'];
+  let plan = planFor(first);
+  if (plan.action !== 'reuse') {
+    const other = planFor(second);
+    if (other.action === 'reuse') plan = other;
+    else engineMod.installVerified(engine, plan, home);
+  }
+  console.log(JSON.stringify({ path: plan.file, sha256: plan.sha256, version }));
+  return { path: plan.file, sha256: plan.sha256, version };
+}
+
+function cmdEngine(cwd, flags) {
+  const sub = flags._[1];
+  const extra = Object.keys(flags).filter((k) => k !== '_' && !(k === 'dest' && sub === 'extract'));
+  if (extra.length) throw new Error(`--${extra[0]} is not an option of engine ${sub || ''}. ${ENGINE_USAGE}`);
+  if (sub === 'run' && (flags._[2] !== '--' || flags._.length < 4)) throw new Error(ENGINE_USAGE);
+  if (sub !== 'run' && (flags._.length !== 2 || !['verify', 'extract', 'path'].includes(sub))) throw new Error(ENGINE_USAGE);
+  if (sub === 'path') return enginePath(cwd);
+  const engine = engineMod.resolveEngine();
+  if (engine.status !== 'verified') throw new Error(`Engine ${engine.status}: ${engine.reason}.`);
+  if (sub === 'verify') {
+    ok(`Engine verified: ${engine.target} sha256 ${engine.sha256} (manifest ${engine.manifestSha256}, source ${engine.sourceRevision}, ${engine.goVersion}).`);
+    return engineMod.identity(engine);
+  }
+  if (sub === 'extract') {
+    const r = engineMod.extract(engine, flags.dest, cwd);
+    ok(`Wrote ${r.file} (sha256 ${r.sha256}). Re-check it before each use; the project never supplies it.`);
+    return r;
+  }
+  // Pass-through: stdout is the engine's single JSON outcome and the exit code is its exit code.
+  const r = engineMod.runEngine(engine, flags._.slice(3), { cwd, inherit: true });
+  process.exitCode = r.status === null ? 1 : r.status;
+  return r;
+}
+
 // ---- Commands ----
 
 function cmdInstall(cwd, flags) {
   // Packaged skills are verified before any plan is built or file is written (dry run included).
   skillIntegrity.assertIntact(PKG_ROOT);
+  const recovered = recoverProjectCommands(cwd, flags, 'install');
+  if (recovered) return recovered;
+  assertNotDowngrade(cwd, packageVersion());
   // A malformed manifest stops install before any template is written: the write would drop its records.
-  manifestOf(pathState(cwd, MANIFEST_KEY));
+  const manifestState = pathState(cwd, MANIFEST_KEY);
+  manifestOf(manifestState);
+  recordedHarnesses(manifestState);
+  // The engine bundle is checked before any write (dry run included).
+  const engineState = enginePreflight(cwd, flags);
+  const configBefore = pathState(cwd, CONFIG_KEY);
+  if ((flags.exclude !== undefined || flags.only !== undefined) &&
+      (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)))
+    throw new Error('Unsafe project config. Nothing was written.');
   const type = detectType(cwd, flags);
   if (flags.env && !ENV_DIRS[flags.env]) warn(`Unknown --env "${flags.env}"; scaffolding all environments.`);
   info(`Detected project type: ${type}` + (flags.env ? `, environment: ${flags.env}` : ''));
   const { selection, explicit } = resolveSelection(cwd, flags);
+  const plugin = planSetupPlugin(cwd, flags, selection);
   const plan = planFiles(type, cwd, { mode: 'install', force: flags.force, env: flags.env, selection });
+  const tokenOf = (files, pluginPlan) => installToken(cwd, { type, flags, selection, explicit, plan: files, engineState, plugin: pluginPlan });
+  const token = tokenOf(plan, plugin);
   const counts = countActions(plan);
   const cf = plan.filter((e) => e.action === 'conflict');
   const existing = cf.filter((e) => e.reason === 'exists');
@@ -790,10 +1304,15 @@ function cmdInstall(cwd, flags) {
 
   if (flags.dryRun) {
     printPlan(plan, true);
-    printDryState(recordInstallState(cwd, { type, env: flags.env, plan, selection, explicit, dryRun: true }));
+    printDryState(recordInstallState(cwd, { type, env: flags.env, plan, selection, explicit, dryRun: true, force: flags.force }));
+    const done = finishSetup(cwd, engineState, true, true);
+    if (plugin) setupPlugin.describe(plugin, info);
+    if (!cf.length) info(`Review token: ${token}`);
     if (cf.length) process.exitCode = 1;
-    return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts };
+    return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done };
   }
+  // A stale token is reported before anything the change behind it causes.
+  if (flags.expect !== undefined) assertSetupPluginReviewed(plugin, flags, token);
   if (blocked.length) {
     err(`Install aborted: ${blocked.length} path(s) are blocked by a file or directory of another type.`);
     blocked.slice(0, 20).forEach((e) => console.log(`     - ${e.rel} (${e.reason})`));
@@ -805,13 +1324,71 @@ function cmdInstall(cwd, flags) {
     if (existing.length > 20) console.log(`     ...and ${existing.length - 20} more.`);
     console.log('');
     info('To overwrite them, re-run with --force.');
-    info('To keep your changes and only add missing files, run: npx nitm-ai-dev-toolkit patch');
+    info('To keep your changes and only add missing files, run: npx nitm-ai-assisted-dev-toolkit patch');
     throw new Error('install: conflicting files exist (use --force to overwrite)');
   }
-  const copied = applyPlan(cwd, plan);
+  if (plugin) {
+    if (plugin.needsReview && canAsk(flags)) {
+      printPlan(plan, true);
+      finishSetup(cwd, engineState, true, true);
+    }
+    setupPlugin.describe(plugin, info);
+  }
+  if (assertSetupPluginReviewed(plugin, flags, token)) {
+    const now = planFiles(type, cwd, { mode: 'install', force: flags.force, env: flags.env, selection });
+    if (tokenOf(now, planSetupPlugin(cwd, flags, selection)) !== token)
+      throw new Error('Files changed while waiting for confirmation. Nothing was written; run it again.');
+  }
+  installEngine(engineState);
+  const changes = plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action));
+  const edit = changes.find((e) => e.commandEdit)?.commandEdit;
+  const stateOptions = { type, env: flags.env, plan, selection, explicit, dryRun: false, force: flags.force };
+  let state, copied;
+  if (edit) {
+    state = recordInstallState(cwd, { ...stateOptions, journal: true });
+    const files = changes.map((e) => ({ path: e.key, content: e.write || e.buf,
+      sha256: e.write ? sha256(e.write) : e.hash, mode: e.mode, reviewed: e.snap,
+      ...(e.commandEdit ? { commands: e.commandEdit.changes } : {}) }));
+    const applied = applyProjectCommands(cwd, flags, 'install', [...files, ...state.writes], edit);
+    if (state.handoff === 'replace') state.backup = path.join(applied.retainedBackup, 'project', HANDOFF_KEY);
+    copied = files.length;
+  } else {
+    copied = applyPlan(cwd, plan);
+    state = recordInstallState(cwd, stateOptions);
+  }
+  for (const e of plan) if (e.commandEdit && e.action !== 'retired') printCommandEdit(e.commandEdit);
+  for (const e of plan.filter((entry) => entry.action === 'review')) info(`${e.rel}: review required (${e.reason}).`);
   ok(`Copied ${copied} file(s), skipped ${counts.skip} existing.`);
-  printHandoff(flags.env, recordInstallState(cwd, { type, env: flags.env, plan, selection, explicit, dryRun: false }));
-  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts };
+  printHandoff(flags.env, state);
+  const done = finishSetup(cwd, engineState, false, true);
+  const wrote = new Map(plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action))
+    .map((e) => [toKey(e.rel), e.write ? sha256(e.write) : e.hash]));
+  const registered = applySetupPlugin(cwd, plugin, wrote);
+  return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered };
+}
+
+// ---- Install review ----
+
+// A project install is reviewed as a whole: release, layout, flags, target, every file it
+// reads or writes, and the plugin plan.
+function installToken(cwd, { type, flags, selection, explicit, plan, engineState, plugin }) {
+  const keys = [VERSION_KEY, MANIFEST_KEY, CONFIG_KEY, RETIRED_KEY, HANDOFF_KEY, ...ROADMAP_KEYS];
+  return sha256Text(canonicalJson({
+    schema: 'nitm-install-review/1',
+    toolkit: packageVersion(),
+    logic: logicIdentity(),
+    checkout: fs.realpathSync(cwd),
+    type,
+    env: flags.env || null,
+    force: Boolean(flags.force),
+    selection: { explicit, exclude: selection.exclude, only: selection.only },
+    engine: engineDigest(engineState),
+    handoff: sha256Text(handoffContent(type, flags.env)),
+    protected: Object.fromEntries(keys.map((k) => [k, digestOf(pathState(cwd, k))])),
+    entries: plan.map((e) => ({ rel: toKey(e.rel), action: e.action, release: e.hash, mode: e.mode,
+      before: digestOf(e.snap), commands: commandDigest(e.commandEdit) })),
+    setupPlugin: plugin?.token,
+  }));
 }
 
 // ---- Patch review: one plan for preview and apply ----
@@ -833,7 +1410,12 @@ const HANDOFF_TEXT = {
   conflict: 'conflict',
 };
 
-const REVIEW_LOGIC_FILES = ['cli.js', 'relevance.js', 'skill-integrity.js', 'global.js'];
+const REVIEW_LOGIC_FILES = ['cli.js', 'strict-json.js', 'relevance.js', 'skill-integrity.js', 'global.js', 'project-path.js', 'template-origin.js', 'doctor-reader.js', 'engine.js', 'v7-setup.js', 'setup-plugin.js', 'earlier-upgrade.js', 'host-command.js', 'opencode-commands.js'];
+
+function commandDigest(edit) {
+  return edit && { states: Object.fromEntries(Object.entries(edit.states).map(([key, state]) => [key, digestOf(state)])),
+    changes: edit.changes, incoming: edit.incoming, problem: edit.problem, kept: edit.kept };
+}
 
 function toKey(rel) { return String(rel).split(path.sep).join('/'); }
 function sha256Text(text) { return sha256(Buffer.from(text)); }
@@ -854,16 +1436,24 @@ function digestOf(st) {
 }
 
 function logicIdentity() {
-  return Object.fromEntries(REVIEW_LOGIC_FILES.map((f) => [f, sha256(fs.readFileSync(path.join(__dirname, f)))]));
+  const logic = Object.fromEntries(REVIEW_LOGIC_FILES.map((f) => [f, sha256(fs.readFileSync(path.join(__dirname, f)))]));
+  for (const file of ['template-history.json', 'earlier-template-history.json.gz']) {
+    const history = pathState(__dirname, file);
+    logic[file] = history.kind === 'file' ? history.sha256 : history.kind;
+  }
+  // The engine verifier is release code too; a package copy without it records that it is absent.
+  const st = pathState(path.dirname(engineMod.DIST), path.basename(engineMod.DIST));
+  logic['scripts/v7-dist.js'] = st.kind === 'file' ? st.sha256 : st.kind;
+  return logic;
 }
 
 // Every path a patch in this scope could touch, as posix keys: template files after install renames, the
 // environment scope and (when given) the saved selection, plus the handoff.
-function skipUniverse(type, env, selection) {
-  const names = scopeFiles(templateFiles(type), env)
+function skipUniverse(type, env, selection, extra = []) {
+  const names = scopeFiles(templateFiles(type).concat(extra), env)
     .filter((rel) => !selection || selectionKeeps(rel, selection))
     .map((rel) => toKey(installName(rel)));
-  return [...new Set([...names, HANDOFF_KEY])];
+  return [...new Set([...names, ...openCodeCommands.PROJECT_CONFIGS, HANDOFF_KEY])];
 }
 
 // A literal path: no globs, no absolute or climbing forms, no trailing or doubled separators.
@@ -886,9 +1476,9 @@ function describeSelection(sel) {
 // Returns the validated, de-duplicated, sorted skip list. Whole-segment matching: `factory` skips factory/...
 // and nothing else. Typos, globs, metadata, and paths the saved selection already leaves out fail here,
 // before any write.
-function validateSkipPaths(raw, type, env, selection) {
-  const all = skipUniverse(type, env);
-  const kept = skipUniverse(type, env, selection);
+function validateSkipPaths(raw, type, env, selection, extra) {
+  const all = skipUniverse(type, env, undefined, extra);
+  const kept = skipUniverse(type, env, selection, extra);
   const out = new Set();
   for (const s of raw) {
     const problem = literalPathError(s);
@@ -927,8 +1517,8 @@ function assertReviewOptions(flags) {
 // Options a command does not take are refused rather than ignored: a silently ignored flag can change what
 // gets written. `--force` on patch is the documented legacy flag and has no effect (it never overwrites).
 const NOT_FOR_COMMAND = {
-  patch: ['version', 'all', 'yes', 'dir', 'interval', 'abandoned'],
-  upgrade: ['all', 'yes', 'dir', 'interval', 'abandoned'],
+  patch: ['version', 'all', 'yes', 'dir', 'interval', 'abandoned', 'dest'],
+  upgrade: ['all', 'yes', 'dir', 'interval', 'abandoned', 'dest'],
 };
 function assertCommandFlags(cmd, flags) {
   const positional = (flags._ || []).slice(1);
@@ -946,20 +1536,11 @@ function assertCommandFlags(cmd, flags) {
   }
 }
 
-// Who owns the installed handoff. A recorded manifest entry is authoritative: it must match, otherwise the
-// handoff is not ours to replace. With no entry, an exact stock 5.3.1 handoff for this layout is ours.
-function handoffOwnership({ type, env, manifest, sha }) {
-  if (Object.prototype.hasOwnProperty.call(manifest, HANDOFF_KEY)) {
-    return manifest[HANDOFF_KEY] === sha ? 'unchanged since the toolkit wrote it' : null;
-  }
-  const layout = `${type}:${env && ENV_INFO[env] ? env : 'all'}`;
-  return STOCK_HANDOFF_5_3_1[layout] === sha ? `stock ${HANDOFF_STOCK_VERSION} handoff, byte-exact` : null;
-}
-
-function handoffPlan(type, env, { snap, manifest, skipped }) {
-  const content = handoffContent(type, env);
-  const release = sha256Text(content);
+function handoffPlan(type, env, { snap, skipped }) {
   const before = snap.get(HANDOFF_KEY);
+  const canonical = handoffContent(type, env), crlf = crlfDigest(before.buf);
+  const content = preserveCRLF(Buffer.from(canonical), crlf).toString('utf8');
+  const release = sha256Text(content);
   let decision;
   let reason = null;
   if (skipped) {
@@ -973,9 +1554,13 @@ function handoffPlan(type, env, { snap, manifest, skipped }) {
   } else if (before.sha256 === release) {
     decision = 'unchanged';
   } else {
-    const owner = handoffOwnership({ type, env, manifest, sha: before.sha256 });
-    decision = owner ? 'refresh' : 'keep';
-    reason = owner;
+    // Recreate all exact handoffs this release can write, without using
+    // project-provided placeholder values or hashes.
+    const shipped = ['repo', 'monorepo'].flatMap((layout) =>
+      [undefined, ...Object.keys(ENV_INFO)].map((harness) => sha256Text(handoffContent(layout, harness))));
+    const owned = isShippedTemplate(HANDOFF_KEY, before.sha256, shipped) || isShippedTemplate(HANDOFF_KEY, crlf, shipped);
+    decision = owned ? 'refresh' : 'keep';
+    reason = owned ? 'matches a shipped handoff' : null;
   }
   if (decision === 'refresh' && before.nlink > 1) {
     decision = 'conflict';
@@ -1001,12 +1586,14 @@ function metaWrite(st, key, kind, buf, conflicts) {
 }
 
 // The complete patch decision for one project. Reads each path once, through one snapshot, and writes nothing.
-function buildPatchReview(cwd, flags, type) {
+function buildPatchReview(cwd, flags, type, engineState = null, plugin = null) {
   const env = flags.env;
   const snap = makeSnapshot(cwd);
   // Protected metadata and the handoff are read first, so every later decision uses these same states.
   const { selection, explicit } = resolveSelection(cwd, flags, snap.get(CONFIG_KEY));
-  const skipPaths = validateSkipPaths(flags.skipPath || [], type, env, selection);
+  const savedConfig = configFrom(snap.get(CONFIG_KEY));
+  const skipPaths = validateSkipPaths(flags.skipPath || [], type, env, selection,
+    flags.migrating ? Object.keys(earlier.files).filter((key) => !key.startsWith('global:')) : []);
   const manifest = manifestOf(snap.get(MANIFEST_KEY));
   const skipped = (key) => skipPaths.some((s) => matchesSkip(key, s));
   // The retirement list is parsed from the snapshot taken above. An unsafe file is refused before it is read, and
@@ -1017,7 +1604,7 @@ function buildPatchReview(cwd, flags, type) {
   }
   const retired = relevance.parseRetired(retiredState.kind === 'missing' ? null : retiredState.buf.toString('utf8'));
   const facts = relevance.detectProject(cwd, retired);
-  const plan = planFiles(type, cwd, { mode: 'patch', env, selection, retired, facts, manifest, snap, projectFilter: flags.projectFilter });
+  const plan = planFiles(type, cwd, { mode: 'patch', env, selection, retired, facts, snap, projectFilter: flags.projectFilter, migrating: flags.migrating });
   const conflicts = [];
 
   const entries = plan.map((e) => {
@@ -1028,25 +1615,31 @@ function buildPatchReview(cwd, flags, type) {
       action = 'skipped';
       reason = 'excluded by --skip-path';
     }
-    return { rel, action, reason, same: Boolean(e.same), present: e.present, release: e.hash, mode: e.mode, buf: e.buf, snap: e.snap };
+    return { rel, action, reason, same: Boolean(e.same), present: e.present, release: e.hash, mode: e.mode, buf: e.buf, write: e.write, snap: e.snap, commandEdit: e.commandEdit };
   }).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   for (const e of entries) if (e.action === 'conflict') conflicts.push({ rel: e.rel, reason: e.reason });
 
-  const handoff = handoffPlan(type, env, { snap, manifest, skipped: skipped(HANDOFF_KEY) });
+  const handoff = handoffPlan(type, env, { snap, skipped: skipped(HANDOFF_KEY) });
   if (handoff.decision === 'conflict') conflicts.push({ rel: HANDOFF_KEY, reason: handoff.reason });
-  const protectedKeys = [VERSION_KEY, MANIFEST_KEY, CONFIG_KEY, RETIRED_KEY];
+  const protectedKeys = [MANIFEST_KEY, CONFIG_KEY, RETIRED_KEY, ...(flags.keepMarker ? [] : [VERSION_KEY])];
   for (const k of protectedKeys) {
     const st = snap.get(k);
     if (st.kind === 'unsafe') conflicts.push({ rel: k, reason: st.reason });
   }
 
   // Ordered writes: templates, the handoff, then metadata with the version marker last.
+  const excluded = plugin ? setupPlugin.projectWrites(plugin).find(skipped) : undefined;
+  if (excluded) {
+    throw new Error(`--skip-path leaves out ${excluded}, but --setup-plugin ${flags.setupPlugin} would write it. Drop one of the two. Nothing was written.`);
+  }
+
   const writes = [];
   for (const e of entries) {
     if (e.action === 'add' || e.action === 'update') {
       writes.push({
-        path: e.rel, kind: 'template', content: e.buf, sha256: e.release,
+        path: e.rel, kind: e.commandEdit ? 'commands' : 'template', content: e.write || e.buf, sha256: e.write ? sha256(e.write) : e.release,
         mode: e.action === 'add' ? e.mode : null, reviewed: e.snap,
+        ...(e.commandEdit ? { commands: e.commandEdit.changes } : {}),
       });
     }
   }
@@ -1054,18 +1647,58 @@ function buildPatchReview(cwd, flags, type) {
     writes.push({ path: HANDOFF_KEY, kind: 'handoff', content: Buffer.from(handoff.content), sha256: handoff.release, mode: null, reviewed: handoff.before });
   }
   if (explicit) {
-    const w = metaWrite(snap.get(CONFIG_KEY), CONFIG_KEY, 'config', Buffer.from(configText(selection, configFrom(snap.get(CONFIG_KEY)))), conflicts);
+    const w = metaWrite(snap.get(CONFIG_KEY), CONFIG_KEY, 'config', Buffer.from(configText(selection, savedConfig)), conflicts);
     if (w) writes.push(w);
+  }
+  // The project's own setup plugin pin moves with the release, as part of this reviewed plan. A --setup-plugin
+  // run plans its own change instead.
+  const pluginNotes = [];
+  const usesOpencode = (!env || env === 'opencode') && !selection.exclude.includes('opencode')
+    && (!selection.only.length || selection.only.includes('opencode'));
+  if (!flags.setupPlugin && usesOpencode) {
+    const older = (a, b) => compareVersions(a.slice(a.lastIndexOf('@') + 1), b.slice(b.lastIndexOf('@') + 1)) < 0;
+    const spec = setupPluginSpec();
+    const keys = setupPlugin.recordedHosts(savedConfig).includes('opencode') ? setupPlugin.PROJECT_CONFIGS : [];
+    for (const key of keys) {
+      const st = snap.get(key);
+      if (st.kind !== 'file' || st.nlink > 1 || skipped(key) || entries.some((e) => e.rel === key && e.action === 'retired')) continue;
+      const planned = writes.find((w) => w.path === key);
+      const next = setupPlugin.refreshEntry((planned ? planned.content : st.buf).toString('utf8'), spec, older);
+      if (next === null) continue;
+      if (!openCodeCommands.configWritable(st, path.join(cwd, key))) {
+        pluginNotes.push(`${key}: OpenCode config is read-only or not writable; setup plugin pin kept.`);
+        continue;
+      }
+      if (Buffer.byteLength(next) > require('./doctor-reader.js').MAX_FILE_BYTES) {
+        pluginNotes.push(`${key}: updating the setup plugin pin would exceed the OpenCode config size limit; pin kept.`);
+        continue;
+      }
+      if (flags.migrating) {
+        pluginNotes.push(`${key}: older setup plugin pin kept for review.`);
+        continue;
+      }
+      const content = Buffer.from(next);
+      // `unpinned` is the write without the pin move, for a plain patch that nobody confirmed.
+      if (planned) Object.assign(planned, { unpinned: { content: planned.content, sha256: planned.sha256 }, content, sha256: sha256(content) });
+      else writes.push({ path: key, kind: 'config', unpinned: null, content, sha256: sha256(content), mode: null, reviewed: st });
+      pluginNotes.push(`${key}: the setup plugin entry this project added moves to ${spec}, once confirmed.`);
+    }
+    const hint = setupPlugin.globalUpdateHint(spec, older);
+    if (hint) pluginNotes.push(hint);
   }
   // Only files that now hold release bytes are recorded. Skipped, kept and conflicting entries keep their record.
   const files = { ...manifest };
   for (const e of entries) {
+    if (e.commandEdit) continue;
     if (e.action === 'add' || e.action === 'update' || (e.action === 'skip' && e.same)) files[e.rel] = e.release;
   }
   if (handoff.record) files[HANDOFF_KEY] = handoff.release;
-  const manifestWrite = metaWrite(snap.get(MANIFEST_KEY), MANIFEST_KEY, 'manifest', Buffer.from(manifestText(files)), conflicts);
+  const manifestState = snap.get(MANIFEST_KEY);
+  const previous = manifestState.kind === 'file' ? strictJson(manifestState.buf.toString('utf8')) : undefined;
+  const manifestWrite = metaWrite(manifestState, MANIFEST_KEY, 'manifest',
+    Buffer.from(manifestText(files, chosenHarnesses(manifestState, env, selection), previous)), conflicts);
   if (manifestWrite) writes.push(manifestWrite);
-  const versionWrite = metaWrite(snap.get(VERSION_KEY), VERSION_KEY, 'version', Buffer.from(packageVersion() + '\n'), conflicts);
+  const versionWrite = !flags.keepMarker && metaWrite(snap.get(VERSION_KEY), VERSION_KEY, 'version', Buffer.from(packageVersion() + '\n'), conflicts);
   if (versionWrite) writes.push(versionWrite);
 
   // The protected inputs were read before the relevance and manifest reads above; any change in between stops here.
@@ -1087,15 +1720,19 @@ function buildPatchReview(cwd, flags, type) {
     facts,
     protected: Object.fromEntries([...protectedKeys, HANDOFF_KEY].map((k) => [k, digestOf(snap.get(k))])),
     handoff: { decision: handoff.decision, release: handoff.release, reason: handoff.reason },
-    entries: entries.map((e) => ({ rel: e.rel, action: e.action, reason: e.reason, release: e.release, mode: e.mode, before: digestOf(e.snap) })),
+    entries: entries.map((e) => ({ rel: e.rel, action: e.action, reason: e.reason, release: e.release, mode: e.mode,
+      before: digestOf(e.snap), commands: commandDigest(e.commandEdit) })),
     writes: writes.map((w) => ({ path: w.path, kind: w.kind, sha256: w.sha256, mode: w.mode })),
     conflicts,
+    engine: engineDigest(engineState),
+    ...(plugin ? { setupPlugin: plugin.token } : {}),
+    roadmap: Object.fromEntries(ROADMAP_KEYS.map((k) => [k, digestOf(pathState(cwd, k))])),
   };
   // Protected inputs the marker depends on. Each is checked again just before the marker is written: a file we
   // wrote must hold the bytes we wrote, and a file we did not write must still hold its reviewed state.
   const guards = [MANIFEST_KEY, CONFIG_KEY, RETIRED_KEY, HANDOFF_KEY].map((k) => ({ path: k, reviewed: snap.get(k) }));
   return {
-    plan: entries, handoff, writes, conflicts, facts, skipPaths, selection, explicit, guards,
+    plan: entries, handoff, writes, conflicts, facts, skipPaths, selection, explicit, guards, pluginNotes,
     token: sha256Text(canonicalJson(digestInput)),
   };
 }
@@ -1189,6 +1826,7 @@ function applyPatchReview(cwd, review) {
     let fd = null;
     try {
       fs.mkdirSync(path.dirname(to), { recursive: true });
+      if (!require('./project-path.js').ownPaths(cwd)(w.path)) throw new Error('target is not owned by this project');
       fd = openReviewedTarget(to, w.reviewed, opening);
     } catch (ex) {
       const why = `Failed writing ${w.path} (${ex.message}).`;
@@ -1221,6 +1859,19 @@ function applyPatchReview(cwd, review) {
   }
 }
 
+// A pin move is applied only from a reviewed token or a yes. Otherwise the rest of the patch goes ahead.
+const unconfirmedPins = (review, flags) => (flags.expect !== undefined ? []
+  : review.writes.filter((w) => w.unpinned !== undefined).map((w) => w.path));
+
+function leavePins(review, files) {
+  if (!files.length) return;
+  review.writes = review.writes.flatMap((w) => {
+    if (w.unpinned === undefined) return [w];
+    return w.unpinned ? [{ ...w, ...w.unpinned }] : [];
+  });
+  warn(`Setup plugin pin left as is in ${files}. To move it, run patch in a terminal and confirm, or use --dry-run and then --expect <token>.`);
+}
+
 function printConflicts(conflicts) {
   err(`${conflicts.length} path(s) conflict (blocked by another type, a symbolic link, a non-regular file, or a hard link):`);
   conflicts.forEach((c) => console.log(`     - ${c.rel} (${c.reason})`));
@@ -1234,9 +1885,14 @@ function cmdPatch(cwd, flags) {
   skillIntegrity.assertIntact(PKG_ROOT);
   assertCommandFlags('patch', flags);
   assertReviewOptions(flags);
+  const recovered = recoverProjectCommands(cwd, flags, 'patch');
+  if (recovered) return recovered;
+  assertNotDowngrade(cwd, packageVersion());
   if (flags.force) warn('--force has no effect on patch: patch never overwrites a file. Use install --force or upgrade --force to overwrite on purpose.');
+  const engineState = enginePreflight(cwd, flags);
   const type = detectType(cwd, flags);
-  const review = buildPatchReview(cwd, flags, type);
+  const plugin = planSetupPlugin(cwd, flags, resolveSelection(cwd, flags).selection);
+  const review = buildPatchReview(cwd, flags, type, engineState, plugin);
   const counts = countActions(review.plan);
   const stale = findStale(cwd, type);
   // Blocked and unsafe paths are not audited: their content is not trusted, so they are reported as conflicts only.
@@ -1247,6 +1903,8 @@ function cmdPatch(cwd, flags) {
   if (flags.dryRun) {
     printFacts(review.facts);
     printReview(review, true);
+    review.pluginNotes.forEach((note) => info(note));
+    if (plugin) setupPlugin.describe(plugin, info);
     printWrappers(wrappers);
     printStale(stale);
     if (blocked) {
@@ -1259,7 +1917,8 @@ function cmdPatch(cwd, flags) {
         ? 'Apply with the same command plus --expect <token>. Skipped paths are not written.'
         : 'Apply with the same command. Add --expect <token> to bind the apply to this exact plan.');
     }
-    return { copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
+    const done = blocked ? null : finishSetup(cwd, engineState, true);
+    return { setup: done, copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
   }
   if (blocked) {
     printFacts(review.facts);
@@ -1272,15 +1931,28 @@ function cmdPatch(cwd, flags) {
   if (flags.expect !== undefined && flags.expect !== review.token) {
     throw new Error('Review token does not match the current files, flags or release. Nothing was written. Run patch --dry-run again and review the new token.');
   }
+  const asks = Boolean(plugin && plugin.needsReview && canAsk(flags));
   printFacts(review.facts);
-  printReview(review, false);
-  applyPatchReview(cwd, review);
+  const pins = unconfirmedPins(review, flags);
+  if (!canAsk(flags)) leavePins(review, pins);
+  printReview(review, asks);
+  review.pluginNotes.forEach((note) => info(note));
+  if (asks) finishSetup(cwd, engineState, true);
+  if (plugin) setupPlugin.describe(plugin, info);
+  assertSetupPluginReviewed(plugin, flags, review.token);
+  if (canAsk(flags) && pins.length && !confirm(`Move the setup plugin pin in ${pins.join(', ')} to ${setupPluginSpec()}?`)) leavePins(review, pins);
+  installEngine(engineState);
+  const edit = review.plan.find((e) => review.writes.some((w) => w.path === e.rel && w.commands))?.commandEdit;
+  if (edit) applyProjectCommands(cwd, flags, 'patch', review.writes, edit, review.guards);
+  else applyPatchReview(cwd, review);
   const copied = review.writes.filter((w) => w.kind === 'template').length;
   ok(`Patched: ${copied} file(s) written, ${counts.skip} already current, ${counts.review} kept for review, ${counts.skipped} left out by --skip-path.`);
   printWrappers(wrappers);
   printStale(stale);
   printPatchHandoff(flags.env, review.handoff);
-  return { copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
+  const done = finishSetup(cwd, engineState, false);
+  const registered = applySetupPlugin(cwd, plugin, new Map(review.writes.map((w) => [w.path, w.sha256])));
+  return { setup: done, plugin: registered, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
 
 // Placeholders the agent fills per task or feature at runtime, so they are not bootstrap leftovers.
@@ -1301,10 +1973,16 @@ function hasUnresolvedPlaceholder(content) {
   return names.some((name) => !RUNTIME_PLACEHOLDERS.has(name.slice(2, -2)));
 }
 
-function scanPlaceholders(cwd, relFiles) {
+function scanPlaceholders(cwd, relFiles, reader, unchecked = []) {
   const found = [];
   for (const rel of relFiles) {
     if (placeholderExempt(rel)) continue;
+    if (reader) {
+      const state = reader.read(rel.split(path.sep).join('/'));
+      if (state.kind === 'unreadable') unchecked.push(rel);
+      else if (state.kind === 'file' && hasUnresolvedPlaceholder(state.buf.toString('utf8'))) found.push(rel);
+      continue;
+    }
     const p = path.join(cwd, rel);
     if (!fs.existsSync(p)) continue;
     try {
@@ -1317,9 +1995,8 @@ function scanPlaceholders(cwd, relFiles) {
 
 // Read-only. Missing means a file that applies to the project and is absent. Retired paths, files that do
 // not apply, and files whose relevance is still undecided are reported in their own sections.
-function reportGlobalExclusions(cwd, selection, units, installing = false) {
-  const retired = relevance.readRetired(cwd);
-  const facts = relevance.detectProject(cwd, retired);
+function globalExclusions(selection, units, retired, facts, installing = false) {
+  const names = [];
   for (const [key, unit] of Object.entries(units)) {
     if (!key.startsWith('skills/')) continue;
     const name = key.slice(7), rel = `.agents/skills/${name}/SKILL.md`;
@@ -1327,80 +2004,53 @@ function reportGlobalExclusions(cwd, selection, units, installing = false) {
       (installing && ['new', 'missing'].includes(unit.classification));
     const excluded = !selectionKeeps(rel, selection) || relevance.retiredFor(rel, retired.entries) ||
       relevance.relevanceOf(rel, facts).status === 'irrelevant';
-    if (present && excluded) {
-      info(`Excluded or retired skill still available globally: ${name}.`);
-      if (name === 'factory') info('Global Factory command and settings remain available; a skill deny rule does not hide them.');
-    }
+    if (present && excluded) names.push(name);
+  }
+  return names;
+}
+
+function printGlobalExclusions(names) {
+  for (const name of names) {
+    info(`Excluded or retired skill still available globally: ${name}.`);
+    if (name === 'factory') info('A skill deny rule alone does not hide global Factory commands or settings.');
   }
 }
 
-function cmdDoctor(cwd, flags) {
-  const type = detectType(cwd, flags);
-  const { selection, explicit } = resolveSelection(cwd, flags);
-  const saved = readConfigOrThrow(cwd) || {};
-  let projectFilter;
-  info(`Mode: ${saved.mode || 'project'}; harness scope: ${['claude', 'codex', 'copilot', 'cursor', 'opencode'].filter((h) => !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h))).join(', ')}.`);
-  info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}.`);
-  if (saved.mode === 'global') {
-    const global = require('./global');
-    const locations = global.locations();
-    info(`Global root: ${locations.root}; global content stays after switch-back.`);
-    const state = pathState(locations.state, 'state.json');
-    let installed = null;
-    if (state.kind === 'file') installed = JSON.parse(state.buf.toString('utf8')).version;
-    info(`Global version: ${installed || 'missing'}; project version: ${toolkitVersionStatus(cwd).installed || 'missing'}.`);
-    if (pathState(locations.state, 'pending.json').kind === 'file') warn('Unfinished global write: pending.json; run a fresh preview for recovery.');
-    {
-      const version = installed && compareVersions(installed, packageVersion()) > 0 ? installed : packageVersion();
-      const snapshot = global.preview({ version, inspect: true });
-      projectFilter = globalProjectFilter(selection, snapshot.units);
-      for (const [key, unit] of Object.entries(snapshot.units)) {
-        const state = unit.review ? 'held for review' :
-          ['new', 'missing', 'removed+missing'].includes(unit.classification) ? 'missing' :
-          unit.classification === 'unowned' ? 'unowned' :
-          unit.classification === 'unedited' ? 'intact' : 'customized';
-        info(`Global ${key}: ${state}.`);
-      }
-      reportGlobalExclusions(cwd, selection, snapshot.units);
-    }
-  }
+function reportGlobalExclusions(cwd, selection, units, installing = false) {
   const retired = relevance.readRetired(cwd);
-  const facts = relevance.detectProject(cwd, retired);
-  const plan = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection, retired, facts, projectFilter });
-  const retiredFiles = [];
-  const notRelevant = [];
-  const undecided = [];
-  const missingFiles = [];
-  const files = [];
-  let present = 0;
-  for (const e of plan) {
-    if (e.action === 'retired') {
-      retiredFiles.push({ rel: e.rel, reason: e.reason, present: fs.existsSync(path.join(cwd, e.rel)) });
-      continue;
-    }
-    files.push(e.rel);
-    if (fs.existsSync(path.join(cwd, e.rel))) {
-      present++;
-      if (e.action === 'irrelevant') notRelevant.push(e.rel);
-    } else if (e.action === 'irrelevant') {
-      continue;
-    } else if (e.action === 'review') {
-      undecided.push({ rel: e.rel, reason: e.reason });
-    } else {
-      missingFiles.push(e.rel);
-    }
+  printGlobalExclusions(globalExclusions(selection, units, retired, relevance.detectProject(cwd, retired), installing));
+}
+
+// The calculation is bin/doctor-facts.js, shared with the app; this prints it and adds what only the CLI can ask.
+function cmdDoctor(cwd, flags) {
+  const root = require('./factory-ui.js').checkoutRoot(cwd);
+  if (root !== fs.realpathSync(cwd)) info(`Checking checkout root: ${root}.`);
+  cwd = root;
+  const found = require('./doctor-facts.js').inspect(cwd, flags);
+  const { type, selection, explicit, saved, global, facts, present, missingFiles, undecided, retiredFiles,
+    notRelevant, placeholders, version, stale, customized, wrappers, dangling, unchecked, harnesses, unverified } = found;
+  info(`Mode: ${saved.mode || 'project'}; harness scope: ${harnesses ? harnesses.join(', ') : 'not recorded'}.`);
+  info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}.`);
+  if (global) {
+    info(`Global root: ${global.root}; global content stays after switch-back.`);
+    info(`Global version: ${global.version || 'missing'}; project version: ${version.installed || 'missing'}.`);
+    if (global.pending) warn('Unfinished global write: pending.json; run a fresh preview for recovery.');
+    for (const { key, state } of global.units) info(`Global ${key}: ${state === 'review' ? 'held for review' : state}.`);
+    printGlobalExclusions(global.exclusions);
   }
-  const placeholders = scanPlaceholders(cwd, files);
-  const version = toolkitVersionStatus(cwd);
-  const stale = findStale(cwd, type);
-  const customized = customizedOwned(cwd);
-  const wrappers = relevance.auditWrappers(cwd, plan);
   const result = { type, present, missingFiles, undecided, retired: retiredFiles, notRelevant, wrappers, facts,
-    placeholders, version, stale, customized, selection, selectionSource: explicit ? 'flags' : CONFIG_FILE };
+    placeholders, version, stale, customized, selection, selectionSource: explicit ? 'flags' : CONFIG_FILE, dangling, unchecked };
 
   console.log('');
   printFacts(facts);
-  if (missingFiles.length === 0 && undecided.length === 0) ok(`All ${present} template files present.`);
+  if (unchecked.length) {
+    warn(`${unchecked.length} path(s) could not be read safely, so they are not checked:`);
+    unchecked.forEach((u) => console.log(`     - ${u.rel} (${u.reason})`));
+  }
+  if (unverified) {
+    warn(`${unverified} harness-specific file(s) were not checked: no harness choice is recorded in ${MANIFEST_FILE}. Pass --env, or run patch to record it.`);
+  }
+  if (missingFiles.length === 0 && undecided.length === 0 && !unchecked.length && !unverified) ok(`All ${present} template files present.`);
   if (missingFiles.length) {
     warn(`${missingFiles.length} missing file(s):`);
     missingFiles.forEach((f) => console.log('     - ' + f));
@@ -1416,31 +2066,50 @@ function cmdDoctor(cwd, flags) {
   if (notRelevant.length) {
     info(`${notRelevant.length} present file(s) do not apply to this project. Consider retiring them in ${relevance.RETIRED_FILE} (kept as is):`);
     notRelevant.forEach((f) => console.log('     - ' + f));
+    info('To remove the unedited ones: npx nitm-ai-assisted-dev-toolkit remove-unneeded --dry-run');
   }
   if (wrappers.length) {
     warn(`${wrappers.length} harness wrapper(s) inline policy or diverge from their snippet (nothing changed):`);
     wrappers.forEach((w) => console.log(`     - ${w.rel} (${w.status}: ${w.reason})`));
   }
+  if (dangling.length) {
+    warn(`${dangling.length} link(s) to retired files lead nowhere (nothing changed):`);
+    dangling.forEach((d) => console.log(`     - ${d.path} -> ${d.target}`));
+  }
   if (selection.exclude.length || selection.only.length) {
     info(`Selection (${result.selectionSource}): exclude [${selection.exclude.join(', ')}], only [${selection.only.join(', ')}].`);
   }
   if (version.status === 'match') ok(`${VERSION_FILE} ${version.installed} matches toolkit ${version.package}.`);
+  else if (version.status === 'unchecked') warn(`${VERSION_FILE} could not be checked (toolkit ${version.package}).`);
   else if (version.status === 'missing') warn(`${VERSION_FILE} is missing (toolkit ${version.package}). Doctor does not write it; the guided patch flow records it after preview and approval.`);
   else warn(`${VERSION_FILE} is ${version.installed}, toolkit is ${version.package}. Doctor does not write it; the guided patch flow records it after preview and approval.`);
-  if (placeholders.length === 0) ok('No unresolved {{PLACEHOLDER}} values found.');
+  if (placeholders.length === 0) ok(`No unresolved {{PLACEHOLDER}} values found${unchecked.length ? ' in the files that could be read' : ''}.`);
   else {
     warn(`${placeholders.length} file(s) still contain {{PLACEHOLDER}} values (AI handoff replaces these):`);
     placeholders.slice(0, 20).forEach((f) => console.log('     - ' + f));
     if (placeholders.length > 20) console.log(`     ...and ${placeholders.length - 20} more.`);
   }
   printStale(stale);
+  printHeld(heldFiles(cwd));
   if (customized.length) info(`${customized.length} toolkit-installed file(s) differ from the install record (your edits; kept).`);
+  result.engine = doctorEngine(cwd, flags);
+  result.setupPlugin = setupPlugin.status({ cwd, spec: setupPluginSpec(), pathState, saved: readConfigOrThrow(cwd) }, pluginHosts(flags, selection));
+  info(result.setupPlugin);
+  info(`Hooks: ${readConfigOrThrow(cwd)?.hooks === true ? 'on' : 'off'}.`);
   console.log('');
   info('Run your AI agent on .nitm/BOOTSTRAP.md to finish configuration, then re-run doctor.');
   return result;
 }
 
 // ---- Upgrade ----
+
+// A project set up by a newer release is never taken back to an older one.
+function assertNotDowngrade(cwd, target) {
+  const { installed } = toolkitVersionStatus(cwd);
+  if (installed && VERSION_RE.test(installed) && compareVersions(installed, target) > 0) {
+    throw new Error(`This project uses toolkit ${installed}; ${target} would be a downgrade. Nothing was written.`);
+  }
+}
 
 // Semver-style ordering: X-anything sorts below X. Prerelease identifiers compare per semver
 // (numeric identifiers numerically, below alphanumeric ones; a shorter set sorts first).
@@ -1465,7 +2134,10 @@ function compareVersions(a, b) {
     const nx = /^\d+$/.test(ax[i]);
     const ny = /^\d+$/.test(ay[i]);
     if (nx && ny) {
-      if (Number(ax[i]) !== Number(ay[i])) return Number(ax[i]) - Number(ay[i]);
+      // By length, then text: a Number would round long identifiers.
+      const [p, q] = [ax[i], ay[i]].map((id) => id.replace(/^0+(?=\d)/, ''));
+      if (p.length !== q.length) return p.length - q.length;
+      if (p !== q) return p < q ? -1 : 1;
     } else if (nx !== ny) {
       return nx ? -1 : 1;
     } else if (ax[i] !== ay[i]) {
@@ -1479,7 +2151,7 @@ function currentVersion() {
   try { return packageVersion(); } catch (_) { return 'unknown'; }
 }
 
-// `upgrade [version]`, `upgrade nitm-ai-dev-toolkit@<version>` or `upgrade --version <version>`.
+// `upgrade [version]`, `upgrade nitm-ai-assisted-dev-toolkit@<version>` or `upgrade --version <version>`.
 // Returns undefined when no version was given (the latest published release is used).
 function parseUpgradeTarget(flags) {
   const positional = (flags._ || []).slice(1);
@@ -1491,12 +2163,12 @@ function parseUpgradeTarget(flags) {
   if (v === undefined) return undefined;
   if (v.startsWith(PKG_NAME + '@')) v = v.slice(PKG_NAME.length + 1);
   if (!VERSION_RE.test(v)) {
-    throw new Error(`Pin an exact version such as 5.0.1 (got "${v}"). Leave it out to use the latest published release.`);
+    throw new Error(`Pin an exact version such as 7.0.0 (got "${v}"). Leave it out to use the latest published release.`);
   }
   return v;
 }
 
-// `spec` is only ever `nitm-ai-dev-toolkit` or `nitm-ai-dev-toolkit@<version>`, and the version is
+// `spec` is only ever `nitm-ai-assisted-dev-toolkit` or `nitm-ai-assisted-dev-toolkit@<version>`, and the version is
 // checked by the anchored VERSION_RE before this runs (parseUpgradeTarget and resolveUpgradeVersion).
 // That makes the Windows shell path safe: npm.cmd needs a shell, and nothing reaching it can carry
 // shell metacharacters. Everywhere else the call uses argv with no shell.
@@ -1504,8 +2176,7 @@ function npmQuery(spec, field) {
   const args = ['view', spec, field];
   const opts = { encoding: 'utf8', timeout: 60000, stdio: 'pipe' };
   try {
-    if (process.platform === 'win32') return execFileSync('npm.cmd', args, { ...opts, shell: true });
-    return execFileSync('npm', args, opts);
+    return execFileSync(...hostCommand('npm', args, opts));
   } catch (_) {
     throw new Error('Could not reach npm to resolve the version (are you online?).');
   }
@@ -1515,7 +2186,7 @@ function npmQuery(spec, field) {
 function resolveUpgradeVersion(requested, npmView = npmQuery) {
   // Validation comes first: no npm call may see a version that failed VERSION_RE.
   if (requested) {
-    if (!VERSION_RE.test(requested)) throw new Error(`Pin an exact version such as 5.0.1 (got "${requested}").`);
+    if (!VERSION_RE.test(requested)) throw new Error(`Pin an exact version such as 7.0.0 (got "${requested}").`);
     const published = npmView(`${PKG_NAME}@${requested}`, 'version').split('\n')
       .map((line) => line.trim().split(/\s+/).pop().replace(/^'|'$/g, ''));
     if (!published.includes(requested)) throw new Error(`${PKG_NAME}@${requested} is not published on npm.`);
@@ -1523,6 +2194,7 @@ function resolveUpgradeVersion(requested, npmView = npmQuery) {
   }
   const latest = npmView(PKG_NAME, 'dist-tags.latest').trim();
   if (!VERSION_RE.test(latest)) throw new Error(`npm returned no usable latest version ("${latest}").`);
+  if (latest.split('+')[0].includes('-')) throw new Error(`npm's latest is a prerelease. To use it, pin it: upgrade ${latest}`);
   return latest;
 }
 
@@ -1540,10 +2212,12 @@ function upgradeArgs(flags, version) {
   if (flags && flags.exclude !== undefined) args.push('--exclude', flags.exclude.join(','));
   if (flags && flags.only !== undefined) args.push('--only', flags.only.join(','));
   if (flags && flags.dryRun) args.push('--dry-run');
+  if (flags && flags.verbose) args.push('--verbose');
   for (const p of (flags && flags.skipPath) || []) args.push('--skip-path', p);
   if (flags && flags.expect !== undefined) args.push('--expect', flags.expect);
   if (flags && flags.mode !== undefined) args.push('--mode', flags.mode);
   if (flags && flags.globalUpdate) args.push('--global-update');
+  if (flags && flags.setupPlugin) args.push('--setup-plugin', flags.setupPlugin);
   return args;
 }
 
@@ -1554,49 +2228,30 @@ function cmdUpgrade(cwd, flags, deps = {}) {
   const reviewActive = assertReviewOptions(flags);
   // The review is bound to one release. A latest lookup could change between the dry run and the apply.
   if (reviewActive && requested === undefined) {
-    throw new Error(`--skip-path and --expect need an exact pin, e.g. upgrade ${SKIP_PATH_MIN}. A latest lookup could change the release between the dry run and the apply.`);
+    throw new Error(`--skip-path and --expect need an exact pin, e.g. upgrade ${setup.MIN_VERSION}. A latest lookup could change the release between the dry run and the apply.`);
   }
-  if (reviewActive && flags.force) {
+  // With --setup-plugin, `--force` (install) is reviewed by the same token; --skip-path stays patch-only.
+  if (reviewActive && flags.force && (!flags.setupPlugin || (flags.skipPath || []).length)) {
     throw new Error('--skip-path and --expect are patch options and cannot be combined with --force (install).');
   }
   // Reads the effective selection first: a corrupt saved config or a combined --exclude/--only stops here.
-  const { selection, explicit } = resolveSelection(cwd, flags);
-  const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
+  resolveSelection(cwd, flags);
   // A malformed retirement list stops here too, before the npm lookup and before any write.
-  const retired = relevance.readRetired(cwd);
+  relevance.readRetired(cwd);
   const target = resolveUpgradeVersion(requested, deps.npmView || npmQuery);
-  if ((flags.mode === 'global' || savedMode === 'global') && compareVersions(target, '6.0.0') < 0) {
-    throw new Error('Global mode requires toolkit 6.0.0 or newer.');
+  // A prerelease of the minimum release (7.0.0-rc.1) counts as that release.
+  if (compareVersions(target.split('-')[0], setup.MIN_VERSION) < 0) {
+    throw new Error(`upgrade needs ${PKG_NAME} ${setup.MIN_VERSION} or later; got ${target}.`);
   }
+  assertNotDowngrade(cwd, target);
   info(`Resolved ${PKG_NAME}@${target} (installed toolkit: ${currentVersion()}).`);
-  if (reviewActive && compareVersions(target, SKIP_PATH_MIN) < 0) {
-    throw new Error(`${PKG_NAME}@${target} predates --skip-path/--expect and would ignore them, so it could write files you meant to leave out. `
-      + `Pin ${SKIP_PATH_MIN} or later.`);
-  }
-  const retirementActive = retired.entries.length > 0 || retired.trackers !== undefined;
-  if (retirementActive && compareVersions(target, RELEVANCE_MIN) < 0) {
-    throw new Error(`${PKG_NAME}@${target} predates retirement support and would re-add the paths and tracker `
-      + `choices recorded in ${relevance.RETIRED_FILE}. Pin ${RELEVANCE_MIN} or later.`);
-  }
-  const selectionActive = selection.exclude.length > 0 || selection.only.length > 0;
-  if (flags.dryRun && compareVersions(target, DRY_RUN_UPGRADE_MIN) < 0) {
-    throw new Error(`--dry-run needs ${PKG_NAME} >= ${DRY_RUN_UPGRADE_MIN}; ${target} has no dry run and would write. Pin a newer version.`);
-  }
-  if (compareVersions(target, DRY_RUN_UPGRADE_MIN) < 0 && selectionActive) {
-    const saved = explicit ? 'the --exclude/--only you passed' : `the selection saved in ${CONFIG_FILE}`;
-    throw new Error(`${PKG_NAME}@${target} predates --exclude/--only and would ignore ${saved}. `
-      + `Pin ${DRY_RUN_UPGRADE_MIN} or later, or clear the selection with --exclude "" (and no --only).`);
-  }
-  // An explicit empty selection clears the saved one. The pinned run cannot do this, so clear it here.
-  if (compareVersions(target, DRY_RUN_UPGRADE_MIN) < 0 && explicit && !flags.dryRun) {
-    const text = configText(selection, readConfigOrThrow(cwd));
-    if (writeState(path.join(cwd, CONFIG_FILE), text) === 'write') writeText(cwd, CONFIG_FILE, text);
-  }
   if (flags.force) warn('--force: existing files will be overwritten with the latest templates. Back up your customisations first.');
   else info('Applying the patch plan: adds files that apply and updates files you never changed; edited files are kept. Pass --force to overwrite them.');
   info(`Running pinned ${PKG_NAME}@${target}${flags.dryRun ? ' (dry run, nothing written)' : ''}...`);
   const run = deps.spawn || spawnSync;
-  const r = run('npx', upgradeArgs(flags, target), { cwd, stdio: 'inherit', timeout: 120000 });
+  // The pinned run may ask the user a question or download the setup plugin.
+  const r = run(...hostCommand('npx', upgradeArgs(flags, target),
+    { cwd, stdio: 'inherit', timeout: 900000, ...(deps.env && { env: deps.env }) }, deps.platform));
   if (r.error) {
     err('Upgrade failed: ' + r.error.message);
     process.exitCode = 1;
@@ -1617,7 +2272,7 @@ function cmdUpgrade(cwd, flags, deps = {}) {
 function cmdOmoStarter(cwd, flags) {
   const sub = flags._[1];
   if (sub !== 'install') {
-    err('Usage: nitm-ai-dev-toolkit omo-slim-starter install');
+    err('Usage: nitm-ai-assisted-dev-toolkit omo-slim-starter install');
     return;
   }
   if (flags.dryRun) {
@@ -1625,7 +2280,7 @@ function cmdOmoStarter(cwd, flags) {
     return;
   }
   info('Delegating to the published starter: npx nitm-opencode-starter install');
-  const r = spawnSync('npx', ['--yes', 'nitm-opencode-starter', 'install'], { cwd, stdio: 'inherit', timeout: 120000 });
+  const r = spawnSync(...hostCommand('npx', ['--yes', 'nitm-opencode-starter', 'install'], { cwd, stdio: 'inherit', timeout: 120000 }));
   if (r.error) { err('Could not run starter: ' + r.error.message); return; }
   if (r.status === 0) {
     ok('Starter installed via nitm-opencode-starter.');
@@ -1635,10 +2290,10 @@ function cmdOmoStarter(cwd, flags) {
   }
 }
 
-const FACTORY_USAGE = 'Usage: nitm-ai-dev-toolkit factory <status|watch|archive|prune> [--dir <path>] [--all] [--abandoned] [--interval <ms>] [--dry-run] [--yes]';
+const FACTORY_USAGE = 'Usage: nitm-ai-assisted-dev-toolkit factory <status|watch|archive|prune> [--dir <path>] [--all] [--abandoned] [--interval <ms>] [--dry-run] [--yes]';
 const FACTORY_SUB_USAGE = {
-  archive: 'Usage: nitm-ai-dev-toolkit factory archive [--dir <path>] [--all] [--dry-run]',
-  prune: 'Usage: nitm-ai-dev-toolkit factory prune [--dir <path>] [--all] [--abandoned] [--dry-run] [--yes]',
+  archive: 'Usage: nitm-ai-assisted-dev-toolkit factory archive [--dir <path>] [--all] [--dry-run]',
+  prune: 'Usage: nitm-ai-assisted-dev-toolkit factory prune [--dir <path>] [--all] [--abandoned] [--dry-run] [--yes] [--accept-unconfirmed <path>]',
 };
 
 function cmdFactory(cwd, flags) {
@@ -1647,6 +2302,30 @@ function cmdFactory(cwd, flags) {
   if (flags.abandoned && sub !== 'prune') {
     err('--abandoned is only for factory prune');
     process.exitCode = 1;
+    return;
+  }
+  if (flags.acceptUnconfirmed && sub !== 'prune') {
+    err('--accept-unconfirmed is only for factory prune');
+    process.exitCode = 1;
+    return;
+  }
+  if (sub === 'ui') {
+    if (process.argv.length !== 4) { err('Usage: nitm-ai-assisted-dev-toolkit factory ui'); process.exitCode = 1; return; }
+    return require('./factory-ui.js').cmdFactoryUI(cwd).then((code) => { process.exitCode = code; });
+  }
+  if (sub === 'panel') {
+    const options = {};
+    const rest = process.argv.slice(4);
+    for (let i = 0; i < rest.length; i++) {
+      if (rest[i] === '--link') options.link = true;
+      else if (rest[i] === '--out' && rest[i + 1]) options.out = rest[++i];
+      else {
+        err('Usage: nitm-ai-assisted-dev-toolkit factory panel [--link] [--out <new file.zip>]');
+        process.exitCode = 1;
+        return;
+      }
+    }
+    process.exitCode = require('./factory-panel.js').cmdFactoryPanel(options);
     return;
   }
   if (sub === 'status') return factory.cmdFactoryStatus(cwd, flags);
@@ -1667,12 +2346,67 @@ function cmdFactory(cwd, flags) {
   process.exitCode = 1;
 }
 
-function globalPreflight() {
+// Removes toolkit files the project doesn't need. In a terminal it asks first; anywhere else it needs the
+// token of a preview.
+function cmdRemoveUnneeded(cwd, flags) {
+  const other = Object.keys(flags).filter((name) => !['_', 'dryRun', 'expect'].includes(name));
+  if (other.length) throw new Error('remove-unneeded takes topic names, --dry-run and --expect only.');
+  if (flags.dryRun && flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
+  const unneeded = require('./remove-unneeded.js');
+  const root = require('./factory-ui.js').checkoutRoot(cwd);
+  const all = unneeded.current(root).topics;
+  const names = flags._.slice(1);
+  printHeld(heldFiles(root));
+  if (!all.length && flags.expect === undefined) return info('Nothing to remove.');
+  const unknown = names.filter((name) => !all.some((t) => t.id === name));
+  if (unknown.length) {
+    throw new Error(`Nothing to remove for ${unknown.join(', ')}. ${all.length ? `Topics: ${all.map((t) => t.id).join(', ')}.` : 'Nothing to remove.'} Nothing was removed.`);
+  }
+  const topics = names.length ? all.filter((t) => names.includes(t.id)) : all;
+  const token = sha256Text(canonicalJson(topics.map(({ id, digest }) => ({ id, digest }))));
+  if (flags.expect !== undefined && flags.expect !== token) {
+    throw new Error('Review token does not match the current files. Nothing was removed. Run --dry-run again.');
+  }
+  for (const t of topics) {
+    info(`${t.id}: ${t.files.length} file(s) to remove.`);
+    t.files.forEach((file) => console.log(`     - ${file}${t.untracked.includes(file) ? ' [Not in Git]' : ''}`));
+    if (!t.kept.length) continue;
+    info('Edited files stay:');
+    t.kept.forEach((file) => console.log('     - ' + file));
+  }
+  const files = topics.reduce((n, t) => n + t.files.length, 0);
+  const lost = topics.reduce((n, t) => n + t.untracked.length, 0);
+  if (topics.some((t) => t.unsure)) warn('Git may not be able to restore these.');
+  else if (lost) warn(`Git can’t restore ${lost === files ? (lost === 1 ? 'this file' : 'these files') : `${lost} of these files`}.`);
+  info('Nothing is staged or committed.');
+  if (flags.dryRun) return info(`Review token: ${token}`);
+  if (flags.expect === undefined) {
+    if (!(isatty(0) && isatty(1))) throw new Error('Without a terminal, run with --dry-run, review it, then add --expect <token>. Nothing was removed.');
+    if (!confirm('Remove the files listed above?')) throw new Error('Not confirmed. Nothing was removed.');
+  }
+  const result = unneeded.remove(root, topics);
+  if (result.changed) throw new Error('These files changed. Nothing was removed.');
+  ok(`Removed ${result.removed.length} file(s).`);
+  if (result.failed.length) {
+    err(`Some files couldn’t be removed: ${result.failed.join(', ')}.`);
+    process.exitCode = 1;
+  }
+  printHeld(result.held);
+  return result;
+}
+
+function printHeld(held) {
+  if (!held.length) return;
+  warn('A removal left these files aside. Move each back to keep it, or delete it:');
+  held.forEach((file) => console.log('     - ' + file));
+}
+
+function globalPreflight(checkLocation = true) {
   skillIntegrity.assertIntact(PKG_ROOT);
   const global = require('./global.js');
-  global.locations();
+  if (checkLocation) global.locations();
   let output;
-  try { output = execFileSync('opencode', ['--version'], { encoding: 'utf8', timeout: 10000 }).trim(); }
+  try { output = execFileSync(...hostCommand('opencode', ['--version'], { encoding: 'utf8', timeout: 10000 })).trim(); }
   catch (_) { throw new Error('OpenCode V2 or later is required; opencode --version failed.'); }
   const version = /^(?:opencode\s+)?v?(\d+)\.(\d+)\.(\d+)(?:[-+][\w.-]+)?$/.exec(output);
   if (!version || Number(version[1]) < 2) throw new Error('OpenCode V2 or later is required.');
@@ -1707,18 +2441,21 @@ function cmdGlobalResolve(cwd, flags) {
   return global.apply(options);
 }
 
-function applyGlobalProject(project, { state }) {
+function applyGlobalProject(project, { state, readBlob, recordHold }) {
+  const { ownPaths } = require('./project-path.js');
   const removalSkills = new Map();
   for (const w of project.writes) {
     const match = /^\.agents\/skills\/([^/]+)\//.exec(w.path);
-    if (match && w.after === null) {
+    if (match && w.after === null && !w.partialSkill) {
       if (!removalSkills.has(match[1])) removalSkills.set(match[1], new Set());
       removalSkills.get(match[1]).add(w.path);
     }
   }
   for (const [name, paths] of removalSkills) {
+    const own = ownPaths(project.root);
     const walk = (dir, key) => {
       if (!fs.existsSync(dir)) return;
+      if (!own(key)) throw new Error(`${key} is in a nested repository, mount, or otherwise not owned by this project; it was kept.`);
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const child = `${key}/${entry.name}`;
         if (entry.isDirectory()) walk(path.join(dir, entry.name), child);
@@ -1737,15 +2474,26 @@ function applyGlobalProject(project, { state }) {
     const before = pathState(project.root, w.path);
     const hash = before.kind === 'missing' ? null : before.sha256;
     if (hash === w.after) continue;
-    if (before.kind === 'unsafe' || hash !== w.before) throw new Error(`${w.path} changed; inspect backups in ${state}.`);
-    if (w.before !== null) {
-      const backup = fs.readFileSync(path.join(state, w.backup));
-      if (sha256(backup) !== w.before) throw new Error(`Backup mismatch for ${w.path}.`);
+    if (w.path === VERSION_KEY) for (const guard of project.guards || []) {
+      const current = pathState(project.root, guard.path);
+      const write = project.writes.find((entry) => entry.path === guard.path);
+      if (current.kind === 'unsafe' || (current.sha256 ?? null) !== (write ? write.after : guard.sha256))
+        throw new Error(`${guard.path} changed during the writes; the version marker was not advanced.`);
     }
     const target = path.join(project.root, ...w.path.split('/'));
+    const checkOwner = () => {
+      if (!ownPaths(project.root)(w.path)) throw new Error(`${w.path} is in a nested repository, mount, or otherwise not owned by this project; it was kept.`);
+      if (w.commands && !openCodeCommands.configWritable(before, target))
+        throw new Error(`${w.path} is read-only or not writable; it was kept.`);
+    };
+    checkOwner();
+    if (before.kind === 'unsafe' || hash !== w.before) throw new Error(`${w.path} changed; inspect backups in ${state}.`);
+    if (w.before !== null) readBlob(w.before);
     if (w.after === null) {
-      if (!sameState(before, pathState(project.root, w.path))) throw new Error(`${w.path} changed.`);
-      fs.unlinkSync(target);
+      unlinkReviewed(project.root, w.path, before, undefined, (held) => {
+        recordHold(held);
+        checkOwner();
+      });
       continue;
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -1759,9 +2507,76 @@ function applyGlobalProject(project, { state }) {
         fs.fchmodSync(fd, w.mode != null ? w.mode : before.kind === 'file' ? before.mode : 0o666 & ~process.umask());
       } finally { fs.closeSync(fd); }
       if (!sameState(before, pathState(project.root, w.path))) throw new Error(`${w.path} changed; inspect backups in ${state}.`);
+      checkOwner();
       fs.renameSync(tmp, target);
     } finally { if (created) try { fs.unlinkSync(tmp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
   }
+}
+
+function projectTransaction(cwd, writes, review, edit, guards) {
+  return { root: fs.realpathSync(cwd), ...(review ? { review } : {}),
+    ...(edit ? { config: { observed: Object.fromEntries(Object.entries(edit.states).map(([key, state]) =>
+      [key, require('./global.js').commandState(state)])) } } : {}),
+    ...(guards?.length ? { guards: guards.map(({ path, reviewed }) => ({ path, sha256: reviewed.sha256 ?? null })) } : {}),
+    writes: writes.map((w) => ({
+      path: w.path, before: w.reviewed.kind === 'missing' ? null : w.reviewed.sha256,
+      beforeMode: w.reviewed.kind === 'file' ? w.reviewed.mode : null,
+      after: w.sha256, bytes: w.content === null ? null : w.content.toString('base64'), mode: w.mode,
+      backup: w.reviewed.kind === 'file' ? `blobs/${w.reviewed.sha256}` : null,
+      ...(w.backupOnly ? { backupOnly: true } : {}),
+      ...(w.partialSkill ? { partialSkill: true } : {}),
+      ...(w.commands ? { commands: w.commands } : {}),
+    })) };
+}
+
+function projectCommandOptions(cwd, flags, command) {
+  const { expect, dryRun, verbose, _, ...inputs } = flags;
+  return { projectState: fs.realpathSync(cwd), globalPlan: 'none', version: packageVersion(),
+    context: { command, inputs, logic: logicIdentity() } };
+}
+
+function printRestore(applied) {
+  if (!applied.retainedBackup) return;
+  info(`Restorable backup: ${applied.retainedBackup}`);
+  info(require('./global.js').restoreInstructions);
+  info('This backup is never pruned; delete it yourself when no longer needed.');
+}
+
+function applyProjectCommands(cwd, flags, command, writes, edit, guards) {
+  const global = require('./global.js');
+  const options = { ...projectCommandOptions(cwd, flags, command), project: projectTransaction(cwd, writes, null, edit, guards) };
+  const preview = global.preview(options);
+  const applied = global.apply({ ...options, expect: preview.token, projectStep: applyGlobalProject });
+  printRestore(applied);
+  return applied;
+}
+
+function recoverProjectCommands(cwd, flags, command) {
+  const global = require('./global.js');
+  const root = fs.realpathSync(cwd);
+  if (!global.pendingProject(root)) return null;
+  const options = projectCommandOptions(root, flags, command);
+  const preview = global.preview(options);
+  info('Recovering an interrupted project install or patch.');
+  if (flags.dryRun) {
+    info(`Review token: ${preview.token}`);
+    return preview;
+  }
+  const applied = global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
+  printRestore(applied);
+  finishSetup(root, enginePreflight(root, flags), false, command === 'install');
+  if (flags.setupPlugin) info('If setup plugin registration was interrupted, run the setup-plugin preview again.');
+  return applied;
+}
+
+function legacyUpgrade(cwd) {
+  const global = require('./global.js');
+  const pending = global.pendingProject();
+  if (pending?.context?.checkout === cwd && pending.context.migration) return pending.context.migration;
+  const shared = global.legacyState();
+  const project = earlierUpgrade.detect(cwd, pathState, VERSION_KEY, MANIFEST_KEY);
+  if (!project && shared?.version !== '6.0.0') return null;
+  return { project, global: shared?.version === '6.0.0' ? { version: shared.version, hash: shared.hash } : null };
 }
 
 function globalProjectFilter(selection, units) {
@@ -1771,8 +2586,9 @@ function globalProjectFilter(selection, units) {
   const available = (unit) => unit && !unit.review &&
     !['unowned', 'missing', 'removed+missing', 'removed+edited', 'removed+unedited'].includes(unit.classification) &&
     (unit.classification === 'unedited' || Object.keys(unit.incoming || {}).every((name) => Object.hasOwn(unit.before || {}, name)));
-  return (rel) => {
+  return (rel, name) => {
     const key = toKey(rel);
+    if (name) return !(available(units[`commands/${name}`]) && available(units[`nitm/commands/${name.slice(5)}.md`]));
     if (key === '.opencode/opencode.jsonc') return false;
     const skill = /^\.agents\/skills\/([^/]+)\//.exec(key);
     if (skill && !otherHarness && inventory.skills.global.includes(skill[1]))
@@ -1784,11 +2600,53 @@ function globalProjectFilter(selection, units) {
   };
 }
 
-function cmdGlobalProject(cwd, flags, command) {
-  const global = globalPreflight();
+function renamedCommand(key, layout, configKey = openCodeCommands.TEMPLATE_CONFIG) {
+  for (const [pattern, prefix, destination] of [
+    [/^(?:\.opencode\/)?commands\/([a-z0-9-]+)\.md$/, '/nitm:', () => configKey],
+    [/^\.claude\/commands\/([a-z0-9-]+)\.md$/, '/nitm:', (name) => `.claude/commands/nitm/${name}.md`],
+    [/^\.cursor\/commands\/([a-z0-9-]+)\.md$/, '/nitm-', (name) => `.cursor/commands/nitm-${name}.md`],
+    [/^\.github\/prompts\/([a-z0-9-]+)\.prompt\.md$/, '/nitm:', (name) => `.github/prompts/nitm-${name}.prompt.md`],
+  ]) {
+    const name = pattern.exec(key)?.[1];
+    if (!name || !Object.hasOwn(openCodeCommands.entries('project', layout), `nitm:${name}`)) continue;
+    const newPath = destination(name);
+    return { newName: `${prefix}${name}`, newPath, ...(newPath === configKey ? { newEntry: `nitm:${name}` } : {}) };
+  }
+}
+
+function cmdGlobalProject(cwd, flags, command, migration = null) {
+  if (migration?.global && !migration.project && !flags.mode) flags = { ...flags, mode: 'global' };
+  if (!migration?.project?.keepMarker) assertNotDowngrade(cwd, packageVersion());
+  const global = migration && !migration.global && flags.mode !== 'global'
+    ? flags.env === 'opencode' ? globalPreflight(false) : require('./global.js')
+    : globalPreflight();
+  if (migration) skillIntegrity.assertIntact(PKG_ROOT);
+  const pending = global.pendingProject();
+  let engineApplied = false;
+  const engineNow = () => {
+    const engine = engineMod.resolveEngine();
+    const installation = engineMod.installedPlan(engine, packageVersion(), cwd, flags.mode || (readConfigOrThrow(cwd) || {}).mode || 'project');
+    const prior = pending && pending.context && pending.context.engine && pending.context.engine.installation;
+    const expected = pending ? prior : (engineApplied && context.engine.installation);
+    if (expected && installation && (pending || engineApplied)) {
+      if (installation.action !== 'reuse' || installation.file !== expected.file || installation.sha256 !== expected.sha256)
+        throw new Error('Reviewed engine installation changed; preview again.');
+      installation.action = expected.action;
+      if (expected.stage) installation.stage = expected.stage;
+    }
+    return { engine, installation };
+  };
+  const engineState = pending ? engineNow() : enginePreflight(cwd, flags);
+  if (pending && engineState.installation)
+    info(`Engine installation: ${engineState.installation.file} (sha256 ${engineState.installation.sha256}; ${engineMod.inspectInstalled(engineState.installation)}). No PATH changes.`);
+  const roadmapNow = () => Object.fromEntries(ROADMAP_KEYS.map((k) => {
+    const { dirs, ...state } = digestOf(pathState(cwd, k));
+    return [k, state];
+  }));
   const saved = readConfigOrThrow(cwd) || {};
   const targetMode = flags.mode || saved.mode || 'project';
   const switchingBack = targetMode === 'project';
+  const globalPlan = migration ? (migration.global ? undefined : 'none') : switchingBack ? 'none' : undefined;
   const { selection } = resolveSelection(cwd, flags);
   const keeps = (h) => !selection.exclude.includes(h) && (!selection.only.length || selection.only.includes(h));
   if (!switchingBack && !keeps('opencode')) throw new Error('Global mode requires OpenCode in the saved harness scope.');
@@ -1798,8 +2656,8 @@ function cmdGlobalProject(cwd, flags, command) {
   } else if (flags.skipPath) {
     throw new Error('--skip-path is only available for patch.');
   }
+  const plugin = planSetupPlugin(cwd, flags, selection);
   const type = detectType(cwd, flags);
-  const pending = global.pendingProject();
   const configState = pathState(cwd, CONFIG_KEY);
   const pendingConfig = pending && pending.project && pending.project.writes.find((w) => w.path === CONFIG_KEY);
   const priorMode = pendingConfig && configState.kind === 'file' && configState.sha256 === pendingConfig.after &&
@@ -1807,56 +2665,240 @@ function cmdGlobalProject(cwd, flags, command) {
   const context = {
     checkout: fs.realpathSync(cwd), command, type, env: flags.env || null,
     selection, fromMode: priorMode, targetMode, force: Boolean(flags.force), skipPaths: flags.skipPath || [], logic: logicIdentity(), version: packageVersion(),
+    engine: engineDigest(engineState), roadmap: roadmapNow(),
+    ...(migration ? { migration, jobs: pending?.context?.jobs || earlierUpgrade.openJobs(cwd, pathState) } : {}),
+    ...(plugin ? { setupPlugin: plugin.token } : {}),
   };
-  const options = { version: packageVersion(), ...(switchingBack ? { globalPlan: 'none' } : {}), context, contextCheck: () => ({
+  const options = { version: packageVersion(), globalPlan, legacy: migration?.global,
+    commandFilter: (name) => selectionKeeps(`.opencode/commands/${name}.md`, selection),
+    ...(plugin?.hosts.some((h) => h.id === 'opencode' && h.steps.some((s) => s.scope === 'global')) ?
+      { commandConfigFallback: 'opencode.json' } : {}),
+    ...(migration && pending ? { recoveryJobs: earlierUpgrade.openJobs(cwd, pathState) } : {}),
+    ...(migration && !migration.global && globalPlan === 'none' ? { xdg: null } : {}), context, beforeWrite: () => {
+    installEngine(engineState, Boolean(pending));
+    engineApplied = true;
+  }, contextCheck: () => ({
     ...context, logic: logicIdentity(), selection: resolveSelection(cwd, flags).selection,
+    ...(plugin ? { setupPlugin: planSetupPlugin(cwd, flags, selection).token } : {}),
+    engine: engineDigest(engineNow()), roadmap: roadmapNow(),
+    ...(migration && !pending ? { jobs: earlierUpgrade.openJobs(cwd, pathState) } : {}),
+    ...(migration?.global ? { migration: { ...migration, global: {
+      version: global.legacyState(true)?.version, hash: global.legacyState(true)?.hash,
+    } } } : {}),
   }) };
+  const terminalData = (text) => text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const named = new Set();
+  const namedInfo = (key, text) => { if (!named.has(key)) { named.add(key); info(terminalData(text)); } };
+  const replacementNote = (file) => file.newNotInstalled ? ` (new command ${file.newName} not installed: ${file.newNotInstalled})`
+    : file.newName ? ` (now ${file.newName})` : '';
+  const showReview = (report) => {
+    const data = JSON.parse(report.split('\n```json\n')[1].split('\n```')[0]);
+    for (const file of data.files) namedInfo(file.path, `Kept for review: ${file.path}${replacementNote(file)}`);
+    for (const skill of data.skills) {
+      const companions = (skill.files || []).filter((file) => file.path !== skill.path);
+      namedInfo(skill.path, `Kept ${skill.kind} skill: ${skill.path} (${skill.bytes} bytes; ${companions.length} companion file(s)).`);
+      if (flags.verbose) for (const file of companions) namedInfo(file.path, `Kept for review: ${file.path}`);
+    }
+    return data;
+  };
+  const showManaged = (text) => {
+    for (const item of JSON.parse(text.slice(text.indexOf('\n') + 1)))
+      namedInfo(item.path, `Managed skill kept: ${item.path} (${item.reason}).`);
+  };
+  const finishReviewedSetup = (applied) => {
+    printRestore(applied);
+    const current = { engine: engineDigest(engineNow()), roadmap: roadmapNow() };
+    if (JSON.stringify(current.engine) !== JSON.stringify(context.engine) ||
+        JSON.stringify(current.roadmap) !== JSON.stringify(context.roadmap))
+      throw new Error('Engine or roadmap changed after review; setup stopped. Preview again.');
+    const done = finishSetup(cwd, engineState, false, command === 'install');
+    applySetupPlugin(cwd, plugin, new Map((applied.project?.writes || []).filter((w) => w.after).map((w) => [w.path, w.after])),
+      new Map(applied.writes.filter((w) => w.commands && w.after).map((w) => [path.join(applied.root, w.path), w.after])));
+    const receipt = applied.project?.writes.find((w) => w.path === earlierUpgrade.upgradeHandoff);
+    const report = receipt ? Buffer.from(receipt.bytes, 'base64').toString('utf8') : applied.project?.review?.printed;
+    if (migration && applied.project?.review?.managed) showManaged(applied.project.review.managed);
+    if (migration && report) {
+      if (showReview(report).skills.length) {
+        const list = receipt ? earlierUpgrade.upgradeHandoff : 'the list printed above';
+        info(`Your agent can offer shorter versions for review: read and follow the packaged .claude/prompt-snippets/bootstrap-skill-compression.md; the list is ${list}.`);
+      }
+    }
+    return done;
+  };
+  if (plugin) setupPlugin.describe(plugin, info);
+  // With --setup-plugin in a terminal the one question covers the whole reviewed transaction.
+  const reviewedToken = (preview, summary) => {
+    if ((!plugin && !migration) || !canAsk(flags)) return flags.expect;
+    info(summary);
+    finishSetup(cwd, engineState, true, command === 'install');
+    confirmShown();
+    return preview.token;
+  };
+  const describeTransaction = (plan) => {
+    const summarize = (entries) => {
+      entries = entries.filter((w) => !w.backupOnly);
+      const kinds = { add: 0, replace: 0, remove: 0 }, folders = {};
+      for (const w of entries) {
+        kinds[w.after === null ? 'remove' : w.before === null ? 'add' : 'replace']++;
+        const folder = w.path.includes('/') ? w.path.split('/')[0] : '(root)';
+        folders[folder] = (folders[folder] || 0) + 1;
+      }
+      return `${entries.length} (${kinds.add} add, ${kinds.replace} replace, ${kinds.remove} remove); folders: ${Object.entries(folders).map(([k, n]) => `${terminalData(k)} ${n}`).join(', ') || 'none'}`;
+    };
+    const summary = `Project writes: ${summarize(plan.project?.writes || [])}; global writes: ${summarize(plan.writes)}.${flags.verbose ? '' : ' --verbose lists every file.'}`;
+    for (const [scope, entries] of [['Project', plan.project?.writes || []], ['Global', plan.writes]]) {
+      for (const w of entries) if (!w.backupOnly && (flags.verbose || w.after === null || w.path === MANIFEST_KEY ||
+          (w.commands && w.before === null)))
+        info(`${scope} ${w.after === null ? 'remove' : w.before === null ? 'add' : 'replace'}: ${terminalData(w.path)}`);
+      for (const w of entries) if (w.commands) for (const [name, change] of Object.entries(w.commands))
+        info(`${scope} ${w.path}: ${change.after === null ? 'remove' : change.before === null ? 'add' : 'update'} ${name}`);
+    }
+    for (const note of plan.config?.notices || []) info(`Global ${plan.config.key}: ${note}`);
+    if (plan.globalPlan !== 'none') info(`Global state: ${path.join(plan.dir, 'state.json')}`);
+    return summary;
+  };
+  if (migration) {
+    if (migration.global) {
+      info(`Old global state stays at ${global.legacyState(true)?.dir}.`);
+    }
+    info('Earlier toolkit upgrade. Restorable backups are kept until you delete them.');
+    if (!earlierAvailable) warn('Earlier template history is missing or unreadable; old files cannot be identified reliably and will be kept for review.');
+    if (migration.project?.keepMarker) info(`${VERSION_KEY} could not be read safely and will be kept.`);
+    else if (migration.project) {
+      const marker = pathState(cwd, VERSION_KEY);
+      if (marker.kind === 'file' && !VERSION_RE.test(marker.buf.toString('utf8').trim()))
+        info(`${VERSION_KEY}: nonstandard marker notes will be in the backup for review.`);
+    }
+    const jobsDir = path.join(cwd, 'factory/jobs');
+    let hasJobs = false;
+    try {
+      const own = require('./project-path.js').ownPaths(cwd);
+      if (own('factory/jobs')) hasJobs = fs.readdirSync(jobsDir, { withFileTypes: true }).some((entry) =>
+        entry.isDirectory() && own(`factory/jobs/${entry.name}/job.json`) &&
+        pathState(cwd, `factory/jobs/${entry.name}/job.json`).kind !== 'missing');
+    } catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(e.code)) throw e; }
+    if (hasJobs) info('Old Factory jobs stay in factory/jobs/ (archived jobs stay in factory/archive/).');
+    (options.recoveryJobs || context.jobs).forEach((job) => info(`Open or unverified Factory job: ${job}`));
+  }
   const preliminary = global.preview(options);
   if (preliminary.operation === 'recovery') {
-    info('This change affects every OpenCode project of this user.');
+    if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
+    const summary = describeTransaction(preliminary);
     if (flags.dryRun) {
       if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
       info(`Review token: ${preliminary.token}`);
+      info(summary);
+      finishSetup(cwd, engineState, true, command === 'install');
       return preliminary;
     }
-    return global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
+    const expect = reviewedToken(preliminary, `An interrupted global change will be recovered first. ${summary}`);
+    const applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
+    finishReviewedSetup(applied);
+    return applied;
   }
-  const reportedUnits = switchingBack ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+  const reportedUnits = globalPlan === 'none' && (!migration || !switchingBack)
+    ? global.preview({ ...options, globalPlan: undefined, inspect: true }).units : preliminary.units;
+  const keptFiles = [];
   const availableAfterUpdate = Object.fromEntries(Object.entries(reportedUnits).map(([key, unit]) =>
     [key, unit.classification === 'missing' || unit.classification === 'new'
       ? { ...unit, classification: 'unedited' } : unit]));
   for (const [key, unit] of Object.entries(reportedUnits)) {
-    if (unit.review) info(`Global ${key}: held for review; use global resolve after approval.`);
-    else if (unit.classification === 'edited-no-incoming') info(`Global ${key}: customized; kept.`);
+    if (unit.kind === 'command') continue;
+    if (migration?.global && (unit.review || ['edited-no-incoming', 'removed+edited', 'unowned'].includes(unit.classification))) {
+      for (const file of Object.keys(unit.before)) {
+        const relative = file ? `${key}/${file}` : key, root = global.locations().root;
+        const record = earlierUpgrade.keptFile(relative, migration.global.version, Object.hasOwn(unit.incoming, file), root);
+        const replacement = renamedCommand(relative, type, path.join(root, preliminary.config?.key || 'opencode.jsonc'));
+        if (replacement) Object.assign(record, replacement);
+        const state = pathState(root, relative);
+        const size = /\/SKILL\.md$/.test(relative) && state.kind === 'file' ? `; ${state.buf.length} bytes` : '';
+        if (flags.verbose || !record.skill)
+          namedInfo(record.path, `Global ${record.path}: ${unit.review ? 'held for review; use global resolve after approval' : `${unit.classification}; kept`}${size}.`);
+        keptFiles.push(record);
+      }
+    } else if (!migration?.global) {
+      if (unit.review) info(`Global ${key}: held for review; use global resolve after approval.`);
+      else if (['edited-no-incoming', 'removed+edited'].includes(unit.classification)) info(`Global ${key}: customized; kept.`);
+    }
   }
   reportGlobalExclusions(cwd, selection, reportedUnits, !switchingBack);
   info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}; config is not edited.`);
   const projectFilter = switchingBack ? undefined : globalProjectFilter(selection, availableAfterUpdate);
-  let writes;
-  if (command === 'patch' || switchingBack || fs.existsSync(path.join(cwd, CONFIG_KEY))) {
-    const review = buildPatchReview(cwd, { ...flags, projectFilter }, type);
+  let writes, commandEdit;
+  if (migration && !migration.project) writes = [];
+  else if (command === 'patch' || switchingBack || fs.existsSync(path.join(cwd, CONFIG_KEY))) {
+    const review = buildPatchReview(cwd, { ...flags, projectFilter, migrating: !!migration, keepMarker: migration?.project?.keepMarker }, type, engineState, plugin);
     if (review.conflicts.length) throw new Error('Project conflicts block the global transaction.');
+    review.pluginNotes.forEach((note) => info(note));
     writes = review.writes.filter((w) => w.path !== CONFIG_KEY);
+    commandEdit = review.plan.find((e) => e.commandEdit && !['skipped', 'retired'].includes(e.action))?.commandEdit;
     for (const entry of review.plan) {
-      if (entry.action === 'review') info(`Project ${entry.rel}: review required (${entry.reason}).`);
-      if (entry.action === 'skip' && !entry.same) info(`Project ${entry.rel}: customized or unowned; kept.`);
+      if (entry.commandEdit && entry.action !== 'retired' && entry.action !== 'skipped')
+        for (const note of openCodeCommands.notice(entry.commandEdit)) info(`Project ${entry.rel}: ${note}`);
+      if (entry.action === 'review' && (!migration || flags.verbose || !earlierUpgrade.keptFile(entry.rel).skill))
+        namedInfo(entry.rel, `Project ${entry.rel}: review required (${entry.reason})${/\/skills\/[^/]+\/SKILL\.md$/.test(`/${entry.rel}`) && entry.snap.buf ? `; ${entry.snap.buf.length} bytes` : ''}${migration ? `; compare with packaged src/${type}/${entry.rel}` : ''}.`);
+      if (entry.action === 'skip' && !entry.same) namedInfo(entry.rel, `Project ${entry.rel}: customized or unowned; kept.`);
+    }
+    if (migration) {
+      for (const e of review.plan.filter((entry) => entry.action === 'review' && entry.snap.kind === 'file'))
+        keptFiles.push(earlierUpgrade.keptFile(e.rel, migration.project.version, true));
+      if (review.handoff.decision === 'keep') {
+        const before = review.handoff.before;
+        keptFiles.push(earlierUpgrade.keptFile(HANDOFF_KEY, migration.project.version, true));
+        writes.push({ path: HANDOFF_KEY, content: before.buf, sha256: before.sha256, mode: null, reviewed: before, backupOnly: true });
+      }
+      const current = new Set(['repo', 'monorepo'].flatMap((layout) => templateFiles(layout).map((rel) => toKey(installName(rel)))));
+      // Config containers stay where the operator put them, even when their entire old content was shipped.
+      for (const key of openCodeCommands.PROJECT_CONFIGS) current.add(key);
+      const retired = relevance.readRetired(cwd).entries;
+      const scope = new Set(scopeFiles(Object.keys(earlier.files), flags.env).filter((key) => selectionKeeps(key, selection)));
+      const { removals, kept } = earlierUpgrade.obsolete(cwd, current, earlier.files, pathState,
+        (key) => !scope.has(key) || (flags.skipPath || []).some((s) => matchesSkip(key, s)) || relevance.retiredFor(key, retired));
+      for (const key of kept) {
+        const record = earlierUpgrade.keptFile(key, migration.project.version, false);
+        const replacement = renamedCommand(key, type, commandEdit?.key);
+        if (replacement) {
+          Object.assign(record, replacement);
+          const relevant = relevance.relevanceOf(key, review.facts);
+          const planned = replacement.newEntry
+            ? Object.hasOwn(commandEdit?.incoming || {}, replacement.newEntry) && !commandEdit.problem
+            : review.plan.some((e) => e.rel === replacement.newPath && (e.snap.kind === 'file' || e.action === 'add'));
+          if (!planned && relevant.status === 'irrelevant') record.newNotInstalled = relevant.reason;
+        }
+        if (flags.verbose || !record.skill) namedInfo(key, `Keep obsolete or excluded file: ${key}${replacementNote(record)}`);
+        keptFiles.push(record);
+      }
+      writes.unshift(...removals);
+      info(`${countActions(review.plan).review + Number(review.handoff.decision === 'keep')} need review`);
+      info(`${kept.length} obsolete or excluded files kept`);
+      if (review.handoff.decision === 'keep')
+        namedInfo(HANDOFF_KEY, `${HANDOFF_KEY}: unknown or customized; kept and included in the upgrade backup.`);
+      else info(`${HANDOFF_KEY}: ${HANDOFF_TEXT[review.handoff.decision]}.`);
     }
   } else {
     const files = { ...manifestOf(pathState(cwd, MANIFEST_KEY)) };
     const facts = relevance.detectProject(cwd, relevance.readRetired(cwd));
     const plan = planFiles(type, cwd, { mode: 'install', force: true, env: flags.env, selection, projectFilter })
-      .map((e) => e.snap.kind === 'file' ? guardLinks(patchEntry({ ...e, facts, manifest: files })) : e);
+      .map((e) => e.action === 'overwrite' ? guardLinks(patchEntry({ ...e, facts })) : e);
+    commandEdit = plan.find((e) => e.commandEdit && e.action !== 'retired')?.commandEdit;
     if (plan.some((e) => e.action === 'conflict')) throw new Error('Project conflicts block the global transaction.');
     for (const e of plan) if (e.action === 'review') info(`Project ${e.key}: review required (${e.reason}).`);
+    for (const e of plan) if (e.commandEdit && e.action !== 'retired')
+      for (const note of openCodeCommands.notice(e.commandEdit)) info(`Project ${e.key}: ${note}`);
     writes = plan.filter((e) => ['add', 'overwrite', 'update'].includes(e.action)).map((e) => ({
-      path: e.key, content: e.buf, sha256: e.hash, mode: e.mode, reviewed: e.snap,
+      path: e.key, content: e.write || e.buf, sha256: e.write ? sha256(e.write) : e.hash, mode: e.mode, reviewed: e.snap,
+      ...(e.commandEdit ? { commands: e.commandEdit.changes } : {}),
     }));
-    for (const e of plan) if (['add', 'overwrite', 'update'].includes(e.action) || (e.action === 'skip' && e.same)) files[e.key] = e.hash;
-    const handoff = handoffPlan(type, flags.env, { snap: makeSnapshot(cwd), manifest: files, skipped: false });
+    for (const e of plan) if (!e.commandEdit && (['add', 'overwrite', 'update'].includes(e.action) || (e.action === 'skip' && e.same))) files[e.key] = e.hash;
+    const handoff = handoffPlan(type, flags.env, { snap: makeSnapshot(cwd), skipped: false });
     if (handoff.decision === 'conflict') throw new Error('Unsafe project handoff.');
     if (handoff.decision === 'keep') info(`Project ${HANDOFF_KEY}: review required (customized or unowned; kept).`);
     if (handoff.record) files[HANDOFF_KEY] = handoff.release;
-    const metadata = [[MANIFEST_KEY, Buffer.from(manifestText(files))], [VERSION_KEY, Buffer.from(packageVersion() + '\n')]];
+    const manifestState = pathState(cwd, MANIFEST_KEY);
+    const harnesses = chosenHarnesses(manifestState, flags.env, selection);
+    const previous = manifestState.kind === 'file' ? strictJson(manifestState.buf.toString('utf8')) : undefined;
+    const metadata = [[MANIFEST_KEY, Buffer.from(manifestText(files, harnesses, previous))], [VERSION_KEY, Buffer.from(packageVersion() + '\n')]];
     if (handoff.write) metadata.unshift([HANDOFF_KEY, Buffer.from(handoff.content)]);
     for (const [key, bytes] of metadata) {
       const st = pathState(cwd, key);
@@ -1865,13 +2907,14 @@ function cmdGlobalProject(cwd, flags, command) {
     }
   }
   if (!switchingBack && (saved.mode || 'project') === 'project') {
-    const manifest = manifestOf(pathState(cwd, MANIFEST_KEY));
     const candidates = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection });
+    const clean = (e) => e.snap.kind === 'file' && e.snap.nlink === 1 && isShippedTemplate(e.key, e.snap.sha256);
+    const own = require('./project-path.js').ownPaths(fs.realpathSync(cwd));
     const unsafeSkills = new Set();
     const skips = flags.skipPath || [];
     for (const e of candidates) {
       const match = /^\.agents\/skills\/([^/]+)\//.exec(e.key);
-      if (match && (e.snap.kind !== 'file' || manifest[e.key] !== e.snap.sha256 || e.snap.nlink !== 1 ||
+      if (match && (!own(e.key) || !clean(e) ||
           skips.some((s) => matchesSkip(e.key, s)) || ['retired', 'irrelevant', 'review', 'conflict'].includes(e.action)))
         unsafeSkills.add(match[1]);
     }
@@ -1880,6 +2923,7 @@ function cmdGlobalProject(cwd, flags, command) {
       const base = `.agents/skills/${name}`;
       const walk = (dir, key) => {
         if (!fs.existsSync(dir)) return;
+        if (!own(key)) { unsafeSkills.add(name); return; }
         for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
           const child = `${key}/${entry.name}`;
           if (entry.isDirectory()) walk(path.join(dir, entry.name), child);
@@ -1895,6 +2939,10 @@ function cmdGlobalProject(cwd, flags, command) {
       const inventory = require('./global-inventory.json');
       if (!(skill && inventory.skills.global.includes(skill[1])) &&
           !(setting && inventory.settings.global[setting[1]].includes(setting[2]))) continue;
+      if (!own(e.key)) {
+        info(`Keep project copy ${e.key}: nested repository, mount, or otherwise not owned by this project.`);
+        continue;
+      }
       if (skips.some((s) => matchesSkip(e.key, s))) {
         info(`Keep skipped project copy: ${e.key}`);
         continue;
@@ -1904,7 +2952,7 @@ function cmdGlobalProject(cwd, flags, command) {
           info(`Keep project copy ${e.key}: another harness needs it or the global counterpart is unavailable or held.`);
         continue;
       }
-      if (e.snap.kind === 'file' && manifest[e.key] === e.snap.sha256 && e.snap.nlink === 1 && (!skill || !unsafeSkills.has(skill[1]))) {
+      if (clean(e) && (!skill || !unsafeSkills.has(skill[1]))) {
         writes.push({ path: e.key, content: null, sha256: null, mode: null, reviewed: e.snap });
         info(`Remove clean project copy after backup: ${e.key}`);
       } else if (e.snap.kind === 'file') info(`Keep customized or unowned project copy: ${e.key}`);
@@ -1913,53 +2961,105 @@ function cmdGlobalProject(cwd, flags, command) {
   const written = new Set(writes.filter((w) => w.sha256 !== null).map((w) => w.path));
   const required = planFiles(type, cwd, { mode: 'patch', env: flags.env, selection });
   const globalFilter = globalProjectFilter(selection, availableAfterUpdate);
-  for (const entry of required) {
+  for (const entry of migration && !migration.project ? [] : required) {
     if (entry.action === 'add' && entry.snap.kind === 'missing' && !written.has(entry.key) &&
         (switchingBack || globalFilter(entry.rel))) {
       throw new Error(`Needed content ${entry.key} would be absent; nothing was written.`);
     }
   }
-  if (switchingBack) info('Global content stays in place; no global content is copied or removed.');
+  if (switchingBack && !migration?.global) info('Global content stays in place; no global content is copied or removed.');
   const config = Buffer.from(configText(selection, { ...saved, mode: targetMode }));
   const configBefore = pathState(cwd, CONFIG_KEY);
   if (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)) throw new Error('Unsafe project config.');
-  if (configBefore.kind !== 'file' || !configBefore.buf.equals(config)) writes.push({ path: CONFIG_KEY, content: config, sha256: sha256(config), mode: null, reviewed: configBefore });
-  const project = { root: fs.realpathSync(cwd), writes: writes.map((w) => ({
-    path: w.path, before: w.reviewed.kind === 'missing' ? null : w.reviewed.sha256,
-    after: w.sha256, bytes: w.content === null ? null : w.content.toString('base64'), mode: w.mode,
-    backup: w.reviewed.kind === 'file' ? `blobs/${w.reviewed.sha256}` : null,
-  })) };
-  options.project = project;
+  if ((!migration || migration.project) && (configBefore.kind !== 'file' || !configBefore.buf.equals(config))) writes.push({ path: CONFIG_KEY, content: config, sha256: sha256(config), mode: null, reviewed: configBefore });
+  const reviewOutput = {};
+  if (migration) {
+    const current = new Set(templateFiles(type).map((file) => toKey(installName(file))));
+    const known = new Set([...Object.keys(earlier.files), ...current].flatMap((key) => {
+      const match = /(?:^|[:/])skills\/([^/]+)\//.exec(key);
+      return match ? [match[1]] : [];
+    }));
+    const scopes = [
+      ...(migration.project ? [{ root: cwd, bases: ['.agents/skills', '.claude/skills', '.opencode/skills'],
+        known, writes, current: (key) => current.has(key), version: migration.project.version }] : []),
+      ...(migration.global ? [{ root: global.locations().root, bases: ['skills'], known, writes: preliminary.writes,
+        current: (key) => { const [, name, ...file] = key.split('/'); return Object.hasOwn(preliminary.units[`skills/${name}`]?.incoming || {}, file.join('/')); },
+        global: true, version: migration.global.version }] : []),
+    ];
+    const key = earlierUpgrade.upgradeHandoff, before = pathState(cwd, key);
+    const { report: keptReport, managedText } = earlierUpgrade.handoff(keptFiles, earlierUpgrade.skillsToShorten(scopes, pathState, isShippedTemplate));
+    const undo = writes.some((w) => w.commands) || preliminary.writes.some((w) => w.commands);
+    let report = keptReport || (undo && migration.project ? '# Earlier toolkit upgrade review\n\n```json\n{"files":[],"skills":[]}\n```\n' : null);
+    if (report) {
+      reviewOutput.backupId = sha256Text(canonicalJson({ preview: preliminary.token, report, before: digestOf(before),
+        writes: writes.map((w) => [w.path, w.sha256, w.mode, digestOf(w.reviewed)]) }));
+      const backup = terminalData(global.receiptBackup(preliminary.dir, reviewOutput.backupId));
+      report += `\nBackup directory: ${backup}\n\nSee \`restore.json\` in this directory to restore the files.`;
+      if (undo) report += ` For OpenCode command changes, run \`${global.undoConfigCommand}\` using the backup directory above, then repeat with \`--expect <token>\`.`;
+      if (keptFiles.some((file) => file.newName)) report += "\n\nFor a customized old command, carry the user's changes to `newPath` (to `newEntry` in that config when present), then remove the old command, only with the user's approval. If the new command is not installed, leave the old command alone unless the user asks to add the new one.\n";
+      else report += '\n';
+    }
+    if (managedText) { reviewOutput.managed = managedText; showManaged(managedText); }
+    if (report) showReview(report);
+    if (before.kind !== 'missing') {
+      info(`Existing ${key} was kept.`);
+      if (report) reviewOutput.printed = report;
+    } else if (report) {
+      const content = Buffer.from(report);
+      const version = writes.findIndex((w) => w.path === VERSION_KEY);
+      writes.splice(version < 0 ? writes.length : version, 0, { path: key, content, sha256: sha256(content), mode: 0o600, reviewed: before });
+      info(`Write ${key}.`);
+    }
+  }
+  options.project = projectTransaction(cwd, writes, Object.keys(reviewOutput).length ? reviewOutput : null, commandEdit);
   const plan = global.preview(options);
-  info('This change affects every OpenCode project of this user.');
+  const summary = describeTransaction(plan);
+  if (!migration || migration.global) info('This change affects every OpenCode project of this user.');
   if (flags.dryRun) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
-    info(`Project writes: ${plan.project ? plan.project.writes.length : 0}; global writes: ${plan.writes.length}.`);
+    info(summary);
     info(`Review token: ${plan.token}`);
+    finishSetup(cwd, engineState, true, command === 'install');
     return plan;
   }
-  return global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
+  const expect = reviewedToken(plan, summary);
+  const applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
+  finishReviewedSetup(applied);
+  return applied;
 }
 
 function parseFlags(argv) {
   const flags = { _: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    // Everything after `--` is passed through untouched (engine run).
+    if (a === '--') { flags._.push(...argv.slice(i)); break; }
     if (a === '--monorepo') flags.monorepo = true;
     else if (a === '--repo') flags.repo = true;
     else if (a === '--force' || a === '-f') flags.force = true;
     else if (a === '--all') flags.all = true;
     else if (a === '--dry-run') flags.dryRun = true;
+    else if (a === '--verbose') flags.verbose = true;
     else if (a === '--yes') flags.yes = true;
     else if (a === '--abandoned') flags.abandoned = true;
+    else if (a === '--accept-unconfirmed') {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${a} requires the path the refusal named`);
+      if (flags.acceptUnconfirmed !== undefined && flags.acceptUnconfirmed !== v) throw new Error(`${a} was given two different paths; accept one at a time`);
+      flags.acceptUnconfirmed = v;
+    }
     else if (a === '--global-update') flags.globalUpdate = true;
     else if (a === '--keep-mine') flags.keepMine = true;
     else if (a === '--help' || a === '-h') flags.help = true;
-    else if (a === '--dir' || a === '--interval' || a === '--version' || a === '--mode' || a === '--merge') {
+    else if (a === '--setup-plugin' || a.startsWith('--setup-plugin=')) {
+      const v = a === '--setup-plugin' ? argv[++i] : a.slice('--setup-plugin='.length);
+      if (!setupPlugin.CHOICES.includes(v)) throw new Error(`--setup-plugin must be one of ${setupPlugin.CHOICES.join(', ')}.`);
+      flags.setupPlugin = v;
+    } else if (a === '--dir' || a === '--interval' || a === '--version' || a === '--mode' || a === '--merge' || a === '--dest') {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) throw new Error(`${a} requires a value`);
       flags[a.slice(2)] = v;
-    } else if (a.startsWith('--dir=') || a.startsWith('--interval=') || a.startsWith('--version=') || a.startsWith('--mode=') || a.startsWith('--merge=')) {
+    } else if (a.startsWith('--dir=') || a.startsWith('--interval=') || a.startsWith('--version=') || a.startsWith('--mode=') || a.startsWith('--merge=') || a.startsWith('--dest=')) {
       const eq = a.indexOf('=');
       const v = a.slice(eq + 1);
       if (!v) throw new Error(`${a.slice(0, eq)}= requires a value`);
@@ -2006,65 +3106,88 @@ function addReviewFlag(flags, name, v) {
 }
 
 function usage() {
-  console.log(`nitm-ai-dev-toolkit — scaffold AI agent config into any repo, then hand off to your AI agent.
+  console.log(`nitm-ai-assisted-dev-toolkit — scaffold AI agent config into any repo, then hand off to your AI agent.
 
 Usage:
-  npx nitm-ai-dev-toolkit install [--monorepo|--repo] [--env <claude|codex|copilot|cursor|opencode>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
+  npx nitm-ai-assisted-dev-toolkit install [--monorepo|--repo] [--env <claude|codex|copilot|cursor|opencode>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
       Scaffold AI config into the current repo (auto-detects repo vs monorepo),
       tailored to your harness, then hand off to your AI agent to run the bootstrap flow.
       If files already exist, install aborts (use --force to overwrite, or \`patch\` to add missing).
       --dry-run lists adds, overwrites, skips and conflicts; writes nothing; exits 1 if there are conflicts.
 
-  npx nitm-ai-dev-toolkit patch [--monorepo|--repo] [--env <env>] [--exclude <groups>|--only <groups>] [--dry-run] [--skip-path <path>]... [--expect <token>]
+  npx nitm-ai-assisted-dev-toolkit patch [--monorepo|--repo] [--env <env>] [--exclude <groups>|--only <groups>] [--dry-run] [--skip-path <path>]... [--expect <token>]
       Classify every template file against the project, print the plan, then write it: add
       files that apply, update files you never changed. Files that differ from the template are
       kept and listed for review; files that do not apply (other trackers, Playwright, Prisma,
       empty MCP configs) and retired paths (.nitm/retired.json) are never added. Harness wrappers
       that inline policy are reported, not changed. Then re-emit the bootstrap handoff.
       A given --exclude/--only is saved to .nitm/toolkit.json and used by later patch/doctor runs.
-      A customised .nitm/BOOTSTRAP.md is kept, never backed up or replaced by patch.
+      A customised .nitm/BOOTSTRAP.md is kept; an earlier-version upgrade also backs it up.
       --skip-path <path> (repeatable): leave out one literal file or directory for this run only, without
       changing the saved selection. A real patch with skips needs --expect <token>: run the same command with
       --dry-run first, review the plan, then apply with the Review token it prints.
 
-  npx nitm-ai-dev-toolkit upgrade [version] [--env <env>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
-      Upgrade to a pinned version: the given one (\`upgrade 5.0.1\`, \`upgrade nitm-ai-dev-toolkit@5.0.1\`,
-      or \`--version 5.0.1\`) or the latest published release, resolved and printed before anything runs.
+  npx nitm-ai-assisted-dev-toolkit upgrade [version] [--env <env>] [--force] [--dry-run] [--exclude <groups>|--only <groups>]
+      Upgrade to a pinned version: the given one (\`upgrade 7.0.0\`, \`upgrade nitm-ai-assisted-dev-toolkit@7.0.0\`,
+      or \`--version 7.0.0\`; 7.0.0 or later) or the latest published release, resolved and printed before anything runs.
       Like \`patch\`, adds missing files and keeps your existing ones, then re-emits the bootstrap handoff.
       --force also overwrites existing files with the latest templates (back up customisations first).
-      --dry-run runs the pinned version's dry run (needs ${DRY_RUN_UPGRADE_MIN} or newer).
+      --dry-run runs the pinned version's dry run.
 
-  npx nitm-ai-dev-toolkit doctor [--monorepo|--repo] [--env <env>]
+  npx nitm-ai-assisted-dev-toolkit hooks on|off|status
+      Enable, disable or check the OpenCode hooks for this project.
+
+  npx nitm-ai-assisted-dev-toolkit doctor [--monorepo|--repo] [--env <env>]
       Inspect the current install (read-only): missing files, retired paths (.nitm/retired.json,
        never counted as missing), files that do not apply to the project, files whose relevance is
        undecided, harness wrappers that inline policy, unresolved {{PLACEHOLDER}} values,
        .toolkit-version against the toolkit version, and stale toolkit files (reported, never deleted).
 
-  npx nitm-ai-dev-toolkit global resolve <item> (--merge <path>|--keep-mine) [--dry-run|--expect <token>]
+  npx nitm-ai-assisted-dev-toolkit remove-unneeded [topic...] [--dry-run|--expect <token>]
+      Remove toolkit files this project doesn't need (Prisma, Playwright, interface rules, other trackers'
+      guides, empty MCP files): all topics, or the ones named. Only files nobody edited; an edited, linked or
+      added file keeps its whole group. Asks first in a terminal; elsewhere needs the token from --dry-run.
+      Nothing is staged, committed or retired: patch adds the files again if the project comes to need them.
+
+  npx nitm-ai-assisted-dev-toolkit engine verify | engine run -- <engine args> | engine extract --dest <dir> | engine path
+      The standalone v7 engine shipped in this package. Every use first checks all six platform
+      binaries against the packaged manifest pin; nothing is downloaded. run executes a private
+      verified copy and passes stdout and the exit code through. extract writes a verified copy into
+      an existing directory outside the project (never replacing a file) for Node-free use.
+
+  npx nitm-ai-assisted-dev-toolkit global resolve <item> (--merge <path>|--keep-mine) [--dry-run|--expect <token>]
+  npx nitm-ai-assisted-dev-toolkit undo-config <backup> [--expect <token>]
+      Preview undo for OpenCode command entries; apply only with the printed Review token.
       Preview and resolve a global item held for review; apply requires its Review token.
 
-  npx nitm-ai-dev-toolkit omo-slim-starter install
+  npx nitm-ai-assisted-dev-toolkit omo-slim-starter install
       Run \`npx nitm-opencode-starter install\` to scaffold the oh-my-opencode-slim
       starter (published to npm). Falls back to printing the command if unavailable.
 
-  npx nitm-ai-dev-toolkit factory status [--dir <path>] [--all]
+  npx nitm-ai-assisted-dev-toolkit factory status [--dir <path>] [--all]
       Print one table of factory jobs (factory/jobs/<NNN-slug>/job.json), then exit.
       Closed jobs (merged, abandoned) are hidden and counted; --all shows them,
       plus archived jobs from factory/archive/ (marked [archived]).
-      Read-only. Run /factory <feature> in your agent to create jobs.
+      Read-only. Run /nitm:factory <feature> in your agent to create jobs.
 
-  npx nitm-ai-dev-toolkit factory watch [--dir <path>] [--interval <ms>] [--all]
+  npx nitm-ai-assisted-dev-toolkit factory ui: open your Factory jobs in a browser on this computer
+
+  npx nitm-ai-assisted-dev-toolkit factory panel [--link] [--out <new file.zip>]
+      Write the OpenChamber Factory panel as one zip for this computer, then print the steps to add
+      it. --link also prints the install link for OpenChamber chat. Touches no project.
+
+  npx nitm-ai-assisted-dev-toolkit factory watch [--dir <path>] [--interval <ms>] [--all]
       Live terminal view of factory jobs. ↑/↓ or j/k select, Enter opens a job's
       markdown files, q quits. Closed jobs are hidden unless --all.
       Not a TTY? Behaves like \`factory status\`.
 
-  npx nitm-ai-dev-toolkit factory archive [--dir <path>] [--all] [--dry-run]
+  npx nitm-ai-assisted-dev-toolkit factory archive [--dir <path>] [--all] [--dry-run]
       Move closed jobs (merged, abandoned) from factory/jobs/ to factory/archive/.
       Default: only jobs closed more than 7 days ago. --all: every closed job.
       --dry-run: list what would move, move nothing. Open jobs are never touched.
-      Does not touch git or branches (/factory archive and /factory prune handle those).
+      Does not touch git or branches (/nitm:factory archive and /nitm:factory prune handle those).
 
-  npx nitm-ai-dev-toolkit factory prune [--dir <path>] [--all] [--abandoned] [--dry-run] [--yes]
+  npx nitm-ai-assisted-dev-toolkit factory prune [--dir <path>] [--all] [--abandoned] [--dry-run] [--yes]
       PERMANENTLY delete closed jobs from factory/jobs/ and factory/archive/.
       Default: only merged jobs closed more than 7 days ago. --all: every merged job
       (no age limit). --abandoned: also delete abandoned jobs (same age rule).
@@ -2077,8 +3200,8 @@ Options:
                claude | codex | copilot | cursor | opencode
                Omit to scaffold ALL environments, including OpenAI Codex.
                Ask your agent to read and follow .nitm/BOOTSTRAP.md.
-               Other harnesses also have bootstrap commands; Codex uses the handoff
-               file directly (no native /bootstrap command is provided).
+               Claude Code, OpenCode, Copilot: /nitm:bootstrap; Cursor: /nitm-bootstrap;
+               Codex: $nitm-bootstrap.
   --exclude <groups>
                Comma-separated groups to leave out (install, patch, upgrade, doctor).
                Harnesses: claude | codex | copilot | cursor | opencode.
@@ -2091,13 +3214,22 @@ Options:
                patch/upgrade: leave out one literal repo-relative file or directory (whole segments, e.g.
                factory or AGENTS.md; no globs). Repeatable. Not written and not saved. Needs --expect for a real run.
   --expect <token>
-               install/patch/upgrade/global resolve: apply only the plan covered by this Review token.
+               install/patch/upgrade/global resolve/undo-config: apply only the plan covered by this Review token.
+  --dest <dir> engine extract: existing absolute directory outside the project
   --mode <project|global>
                Select project or global installation mode (install, patch, upgrade).
                Global writes and mode switches use --dry-run and --expect for reviewed writes.
                Global content stays when switching back to project mode.
   --global-update
                Include global content in a global-mode patch or upgrade.
+  --setup-plugin <project|global|none>
+               install/patch/upgrade: register the NITM setup plugin in each selected tool whose CLI is
+               installed (OpenCode, Claude Code, Codex). project: for this project. global: adds one setup
+               skill to all your projects (not the same as --mode global, which installs the workflow
+               content globally). none: remove what this project added; a registration for all your
+               projects is reported with the command to remove it. In a terminal you see the preview and
+               are asked once (default no). Otherwise preview with --dry-run, then add --expect <token>.
+               Codex has no project scope. Unset changes nothing.
   --only <groups>
                Keep only the listed groups. Untagged shared files are still kept, as with --exclude.
                Same group names as --exclude. Cannot be combined with --exclude.
@@ -2107,8 +3239,9 @@ Options:
   --dry-run    install/patch/upgrade: list what would change, write nothing.
                omo-slim-starter install: print the command only
                factory archive/prune: list only, change nothing
+  --verbose    Earlier-version upgrade: list every planned write as well as the short preview.
   --version <v>
-               upgrade: pinned version to install (exact, e.g. 5.0.1)
+               upgrade: pinned version to install (exact, 7.0.0 or later)
   --dir <path> factory: jobs directory (default: ./factory/jobs)
   --interval <ms>
                factory watch: refresh interval (default: 2000, minimum: 100)
@@ -2123,22 +3256,26 @@ Options:
 
 function main() {
   const cwd = process.cwd();
+  let cmd = process.argv[2]; // Fallback if parsing itself fails.
   try {
     const flags = parseFlags(process.argv.slice(2));
+    cmd = flags._[0];
     if (flags.help) {
       usage();
       return;
     }
-    const cmd = flags._[0];
     if (flags.skipPath && cmd !== 'patch' && cmd !== 'upgrade') {
       throw new Error(`--skip-path is only for patch and upgrade, not ${cmd || 'this command'}`);
     }
-    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install'].includes(cmd)) {
+    if (flags.expect !== undefined && !['patch', 'upgrade', 'global', 'install', 'remove-unneeded', 'undo-config'].includes(cmd)) {
       throw new Error(`--expect is not an option of ${cmd || 'this command'}`);
     }
     if (flags.mode !== undefined && !['project', 'global'].includes(flags.mode)) throw new Error('--mode must be project or global.');
     if (cmd !== 'global' && (flags.merge !== undefined || flags.keepMine)) throw new Error('--merge and --keep-mine are only for global resolve.');
     if (!['install', 'patch', 'upgrade'].includes(cmd) && (flags.mode !== undefined || flags.globalUpdate)) throw new Error('--mode and --global-update are not options of this command.');
+    if (!['install', 'patch', 'upgrade'].includes(cmd) && flags.setupPlugin !== undefined) throw new Error('--setup-plugin is only for install, patch and upgrade.');
+    if (cmd !== 'engine' && flags.dest !== undefined) throw new Error('--dest is only for engine extract.');
+    if (cmd !== 'engine' && flags._.includes('--')) throw new Error('`--` is only for engine run.');
     switch (cmd) {
       case 'install': {
         const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
@@ -2148,10 +3285,19 @@ function main() {
           return cmdGlobalProject(cwd, flags, cmd);
         if (mode === 'project' && savedMode === 'global') return cmdGlobalProject(cwd, flags, cmd);
         if (mode === 'global') return cmdGlobalProject(cwd, flags, cmd);
-        if (flags.expect !== undefined || flags.globalUpdate) throw new Error('--expect and --global-update require global mode for install.');
+        if (flags.globalUpdate) throw new Error('--global-update requires global mode for install.');
+        if (flags.expect !== undefined) assertReviewOptions(flags);
         return cmdInstall(cwd, flags);
       }
       case 'patch': {
+        const checkout = fs.realpathSync(cwd);
+        const migration = legacyUpgrade(checkout);
+        if (migration) return cmdGlobalProject(cwd, flags, cmd, migration);
+        if (flags.mode !== 'project' && pathState(cwd, VERSION_KEY).kind === 'missing' &&
+          pathState(cwd, CONFIG_KEY).kind === 'missing' && require('./global').completedGlobalUpgrade(checkout)) {
+          info('Earlier global-only upgrade is already complete; nothing to do.');
+          return;
+        }
         const savedMode = (readConfigOrThrow(cwd) || {}).mode || 'project';
         const mode = flags.mode || savedMode;
         const pending = (flags.mode || savedMode === 'global') && require('./global').pendingProject();
@@ -2180,11 +3326,25 @@ function main() {
         }
         return cmdPatch(cwd, flags);
       }
-      case 'upgrade': return cmdUpgrade(cwd, flags);
+      case 'upgrade': {
+        if (legacyUpgrade(fs.realpathSync(cwd)) && flags.force) throw new Error('Earlier toolkit upgrade needs a reviewed patch, not --force. Nothing was changed.');
+        return cmdUpgrade(cwd, flags);
+      }
+      case 'hooks': return cmdHooks(cwd, flags);
       case 'doctor': return cmdDoctor(cwd, flags);
+      case 'undo-config': {
+        if (flags._.length !== 2) throw new Error('Use undo-config <backup> to preview, or add --expect <token> to apply.');
+        assertReviewOptions(flags);
+        const plan = require('./global.js').undoConfig(flags._[1], cwd, flags.expect);
+        for (const line of [...plan.writes, ...plan.kept]) info(line);
+        if (flags.expect === undefined) info(`Review token: ${plan.token}`);
+        return plan;
+      }
+      case 'remove-unneeded': return cmdRemoveUnneeded(cwd, flags);
       case 'omo-slim-starter': return cmdOmoStarter(cwd, flags);
       case 'factory': return cmdFactory(cwd, flags);
       case 'global': return cmdGlobalResolve(cwd, flags);
+      case 'engine': return cmdEngine(cwd, flags);
       default:
         // No command prints help and exits 0. An unknown command is an error: help, then exit 1.
         if (cmd) {
@@ -2196,14 +3356,19 @@ function main() {
         }
     }
   } catch (e) {
-    err(e.message);
-    process.exit(1);
+    const installerCommand = ['install', 'patch', 'upgrade', 'global'].includes(cmd);
+    err((installerCommand ? require('./global.js').explainPendingRefusal(e) : e).message);
+    process.exitCode = 1;
   }
 }
 
 module.exports = {
+  RECORDED_HARNESSES,
+  manifestOf,
   pathState,
   sameState,
+  unlinkReviewed,
+  heldFiles,
   guardLinks,
   detectType,
   scopeFiles,
@@ -2212,6 +3377,13 @@ module.exports = {
   planFiles,
   conflicts,
   scanPlaceholders,
+  recordedHarnesses,
+  resolveSelection,
+  configFrom,
+  customizedOwned,
+  globalProjectFilter,
+  globalExclusions,
+  packageVersion,
   envHeader,
   parseFlags,
   selectionKeeps,
@@ -2227,8 +3399,6 @@ module.exports = {
   parseUpgradeTarget,
   resolveUpgradeVersion,
   compareVersions,
-  DRY_RUN_UPGRADE_MIN,
-  RELEVANCE_MIN,
   cmdOmoStarter,
   cmdFactory,
   ENV_DIRS,
@@ -2247,7 +3417,10 @@ module.exports = {
   countActions,
   validateSkipPaths,
   assertReviewOptions,
-  STOCK_HANDOFF_5_3_1,
+  cmdEngine,
+  enginePath,
+  enginePreflight,
+  finishSetup,
 };
 
 if (require.main === module) main();

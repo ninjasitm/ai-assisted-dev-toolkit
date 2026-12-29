@@ -1,0 +1,1657 @@
+'use strict';
+
+require('./helpers/tmp-clean.js');
+// The screens in a real browser against a server whose replies can be held back. Uses an installed Chrome or
+// Chromium (set CHROME to choose one) with Node's WebSocket (Node 22+); without both these are skipped.
+
+const { describe, it, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const WEB = path.join(ROOT, 'internal', 'factoryui', 'web');
+const CHROME = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe']
+  .find((file) => file && fs.existsSync(file));
+const SKIP = !CHROME ? 'no Chrome or Chromium installed' : typeof WebSocket !== 'function' ? 'needs Node 22+ (WebSocket)' : false;
+
+const AT = '2026-03-02T10:00:00Z';
+const question = (id, prompt) => ({ decisionID: id, kind: 'question', subjectID: `s-${id}`, contentDigest: `sha256:${id}`, publishedAt: AT, counted: true,
+  selection: 'one', prompt, subject: prompt, inputs: [], choices: [{ id: 'one', label: 'One', effect: 'answer' }, { id: 'two', label: 'Two', effect: 'answer' }] });
+const spec = { decisionID: 'd-spec', kind: 'spec_confirmation', status: 'recorded', channel: 'local-browser', at: AT, selected: ['approve'], delivery: 'picked_up' };
+const answered = (id, selected) => ({ decisionID: id, kind: 'question', status: 'recorded', channel: 'local-browser', at: '2026-03-02T11:00:00Z', selected, delivery: 'saved', requiresPickup: true });
+
+describe('screens against a slow server', { skip: SKIP }, () => {
+  let dir;
+  let server;
+  let origin;
+  let chrome;
+  let socket;
+  let sequence = 0;
+  const pending = new Map();
+  let world;
+
+  // ---------- The server ----------
+
+  const reset = (decisions = [question('d1', 'First question?')]) => {
+    world = {
+      job: { id: 'job', incarnation: 'i', feature: 'A job', stage: 'build', updatedAt: AT, pending: decisions, blocked: [], history: [spec], delivery: { receiver: 'session' } },
+      analytics: false, evals: false, asked: [],
+      hold: new Set(), held: [], posts: [], previews: [], refuse: {}, reply: 'recorded', plan: (options) => ({ ...options, digest: 'sha256:p', jobs: [], skipped: [] }),
+    };
+  };
+  const release = (route, index = 0) => {
+    const found = world.held.filter((entry) => entry.route === route)[index];
+    assert.ok(found, `nothing held on ${route}`);
+    world.held.splice(world.held.indexOf(found), 1);
+    found.send();
+  };
+  const releaseAll = (route) => { world.hold.delete(route); while (world.held.some((entry) => entry.route === route)) release(route); };
+
+  function handle(request, response, body) {
+    const url = new URL(request.url, origin);
+    const reply = (type, data) => { response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }); response.end(data); };
+    const json = (value, status = 200) => { response.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); response.end(JSON.stringify(value)); };
+    // A held reply is made when it is asked for, as a slow network would deliver it.
+    const api = (route, value) => {
+      const data = JSON.parse(JSON.stringify(value));
+      const answer = () => {
+        const how = route === 'answer' ? world.reply : 'recorded';
+        if (how === 'dropped') return response.destroy();
+        if (how === 'error') return json({ error: { code: 'unavailable', message: 'The server failed.' } }, 500);
+        if (how === 'recorded') return json(data);
+        if (how === 'invalid') return json({ error: { code: 'invalid_request', message: 'That request isn’t valid.' } }, 400);
+        return json({ ...data, outcome: how, ...(how === 'superseded' ? { reason: 'changed_subject' } : {}) }, how === 'superseded' ? 409 : 422);
+      };
+      if (world.hold.has(route)) world.held.push({ route, send: answer });
+      else answer();
+    };
+    const other = url.searchParams.get('directory') === '/b';
+    const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job], unadopted: [], problems: [] };
+    if (url.pathname === '/api/pair') return json({ token: 'test' });
+    if (url.pathname === '/api/preferences') return json({ preferences: { theme: 'system', view: 'list', showClosed: false, collapsed: [] }, writable: false });
+    if (url.pathname === '/api/jobs') return api('list', view);
+    if (url.pathname === '/api/jobs/job') return api('job', world.job);
+    if (url.pathname.startsWith('/api/analytics/')) {
+      const [range, end] = url.pathname.split('/').slice(3);
+      world.asked.push(`${range}/${end}`);
+      const found = report(range, end);
+      return api('analytics', found);
+    }
+    if (url.pathname === '/api/evals') { world.asked.push('evals'); return api('evals', other ? { ...checks, checkout: 'b', setup: { ...checks.setup, gaps: [{ ...checks.setup.gaps[0], title: 'Only in b' }] } } : checks); }
+    if (url.pathname === '/api/evals/exercise') {
+      if (request.method === 'GET') return world.refuse.news ? json({ error: world.refuse.news }, 503) : json({ current: checks.exercise.current });
+      const sent = JSON.parse(body);
+      world.posts.push(sent);
+      if (sent.action === 'start') {
+        if (sent.key !== 'sk-good-key') return json({ error: { code: 'invalid_request', message: 'That key isn’t valid.' } }, 400);
+        checks.exercise.current = world.running;
+      }
+      if (sent.action === 'card') {
+        const now = checks.exercise.current;
+        const card = now.cards.find((c) => c.id === sent.card);
+        checks.exercise.current = { ...now, cards: [], chat: { ...now.chat, cursor: now.chat.cursor + 1, messages: [...now.chat.messages, { id: card.id, from: 'user', text: card.text }] } };
+      }
+      if (sent.action === 'answer') { checks.exercise.current = { ...world.running, decision: null, finish: true }; return json({ outcome: 'recorded', replyID: sent.replyID }); }
+      return json(checks);
+    }
+    if (url.pathname === `/api/evals/exercise/${EXERCISE}/jobs/practice`) { world.asked.push('practice job'); return json({ ...world.job, id: 'practice', feature: 'Cutoff' }); }
+    if (url.pathname === '/api/evals/remove/preview') {
+      world.previews.push(JSON.parse(body));
+      if (world.refuse.preview) return json({ error: world.refuse.preview }, 409);
+      return api('confirm', { digest: 'c'.repeat(64) });
+    }
+    if (url.pathname === '/api/evals/check') { world.asked.push('check'); return api('evals', { ...checks, setup: { ...checks.setup, notRelevant: world.unneeded ?? [] } }); }
+    if (url.pathname === '/api/evals/remove') {
+      if (world.refuse.remove) { world.posts.push(JSON.parse(body)); return json({ error: world.refuse.remove }, 409); }
+      const sent = JSON.parse(body);
+      world.posts.push(sent);
+      const gone = new Set(world.removal.changed ? [] : sent.topics.map((t) => t.id));
+      world.unneeded = world.unneeded.filter((t) => !gone.has(t.id));
+      return api('remove', { ...checks, setup: { ...checks.setup, notRelevant: world.unneeded }, removal: world.removal });
+    }
+    if (url.pathname === '/api/answer') {
+      const sent = JSON.parse(body);
+      world.posts.push(sent);
+      return api('answer', { outcome: sent.repair ? 'feedback' : 'recorded', replyID: sent.replyID });
+    }
+    if (url.pathname === '/api/cleanup/preview') return api('preview', world.plan(JSON.parse(body)));
+    if (url.pathname === '/api/cleanup') {
+      world.posts.push(JSON.parse(body));
+      return api('cleanup', { action: 'prune', done: ['old'], failed: [] });
+    }
+    // The extension's panel, with a stand-in for OpenChamber's package.
+    if (url.pathname === '/panel.html') return reply('text/html', `<!doctype html><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script type="importmap">{"imports":{"@openchamber/sdk":"/sdk.js"}}</script><script type="module" src="/panel-boot.js"></script>`);
+    if (url.pathname === '/sdk.js') return reply('text/javascript', 'export const connectHost = () => null;');
+    if (url.pathname === '/panel-boot.js') {
+      return reply('text/javascript', `import { boot } from '/extensions/factory/src/panel.js';
+        let move;
+        window.switchTo = (directory) => move(directory);
+        // A pretend chat: nothing is ever sent anywhere.
+        const chat = window.chat = { sends: [], result: 'sent', error: null, wait: 0, open: { id: 's1', title: 'Tidy the docs', busy: false } };
+        boot({
+          onReady(fn) { queueMicrotask(() => fn({ directory: '/a', features: { serviceBytes: true }, session: chat.open })); },
+          onDirectory(fn) { move = fn; },
+          onSession(fn) { chat.talk = (next) => { chat.open = next; fn(next); }; fn(chat.open); },
+          async listProjects() { return { state: 'ready', projects: [{ id: 'pa', directory: '/a' }] }; },
+          async listSessions() { const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: '/a' }, { id: 's9', directory: '/a' }] }; },
+          async prompt(request) {
+            chat.sends.push(request);
+            await new Promise((resolve) => setTimeout(resolve, chat.wait));
+            if (chat.error) throw Object.assign(new Error(chat.error), { code: chat.error });
+            return { sent: chat.result };
+          },
+          async serviceRequest({ method, path, query, body }) {
+            const response = await fetch(path + '?' + new URLSearchParams(query), { method, body });
+            return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) };
+          },
+        });`);
+    }
+    const name = url.pathname === '/' ? '/index.html' : url.pathname;
+    const file = /^\/(internal|extensions)\//.test(name) ? path.join(ROOT, name) : path.join(WEB, name);
+    if (!fs.existsSync(file)) { response.writeHead(404); return response.end(); }
+    return reply(name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html', fs.readFileSync(file));
+  }
+
+  // Just enough history for one merged job, built slow to fill more than a screen.
+  const report = (range, end) => {
+    const last = end === 'latest' ? '2026-03-01' : end;
+    return { schemaVersion: 1, range, end: last, today: '2026-03-02', enabled: true, warnings: [], proposal: null,
+      sources: { history: true, reported: false, pluginDays: [0, 0] }, jobs: [{ id: 'job', incarnation: 'i', archived: false }],
+      now: { open: [0], stopped: [], pending: [] },
+      rows: [[last, 'merged', 'full_feature', 0, 1], [last, 'lead', '', 0, 7200], [last, 'stage', 'build', 0, 3600], [last, 'review', 'code:CHANGES', 0, 1]] };
+  };
+
+  const checks = { schemaVersion: 1, project: 'p'.repeat(64), checkout: 'a', harness: 'OpenCode', version: '7.0.0', checkedOn: '2026-03-02', history: [],
+    setup: { status: 'gaps', bytes: 2048, delta: null, passed: [], unchecked: [], notRelevant: [],
+      gaps: [{ id: 'g', level: 'blocker', title: 'A blank is unfilled', effect: 'It cannot start.', detail: 'Details.', prompt: 'Fill the blank.' }] },
+    picker: { tier: 1, levels: [{ tier: 1, name: 'Small fix', again: 'a', time: [{ finish: null, planned: { minutes: [5, 10], tokens: [10000, 30000] } }], choices: [{ id: 'a', name: 'Open', prompt: 'Fix the open count.' }] }] },
+    practice: [] };
+
+  const EXERCISE = 'e'.repeat(32);
+
+  // ---------- The browser ----------
+
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    sequence += 1;
+    pending.set(sequence, { resolve, reject });
+    socket.send(JSON.stringify({ id: sequence, method, params }));
+  });
+  const run = async (expression) => {
+    const out = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? out.exceptionDetails.text);
+    return out.result.value;
+  };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function until(check, label) {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const value = await Promise.resolve().then(check).catch(() => null);
+      if (value) return value;
+      await wait(25);
+    }
+    throw new Error(`timed out waiting for ${label}`);
+  }
+  const click = (selector) => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const has = (selector) => run(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+  const text = (selector) => run(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ''`);
+  const see = (selector, pattern) => until(async () => pattern.test(await text(selector)), `${pattern} in ${selector}`);
+  async function visit(where) {
+    await send('Page.navigate', { url: 'about:blank' });
+    await send('Page.navigate', { url: `${origin}${where}` });
+    await until(() => has('main button.card, main .empty'), 'the app');
+  }
+  const open = () => visit('/#abcdefghijklmnopqrstuvwxyz');
+
+  before(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-ui-screens-browser-'));
+    server = http.createServer((request, response) => {
+      const chunks = [];
+      request.on('data', (chunk) => chunks.push(chunk));
+      request.on('end', () => handle(request, response, Buffer.concat(chunks).toString()));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${server.address().port}`;
+    chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run',
+      '--no-default-browser-check', '--disable-gpu', '--disable-background-networking', '--disable-component-update',
+      '--disable-sync', '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+    const port = await until(() => fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome');
+    const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page'), 'a page');
+    socket = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data);
+      const waiting = pending.get(message.id);
+      if (!waiting) return;
+      pending.delete(message.id);
+      if (message.error) waiting.reject(new Error(message.error.message));
+      else waiting.resolve(message.result);
+    };
+  });
+
+  after(async () => {
+    socket?.close();
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+      const gone = new Promise((resolve) => chrome.once('exit', resolve));
+      chrome.kill();
+      await gone;
+    }
+    server?.closeAllConnections();
+    server?.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  beforeEach(async () => {
+    await send('Page.navigate', { url: 'about:blank' });
+    reset();
+  });
+
+  // ---------- Answering ----------
+
+  const choice = (value) => `#panel input[value="${value}"]`;
+  const SEND = '#panel [data-action="send"]';
+  const locked = () => run(`[...document.querySelectorAll('#panel form input')].every((el) => el.disabled)
+    && document.querySelector('#panel textarea').readOnly && document.querySelector('${SEND}').getAttribute('aria-disabled') === 'true'`);
+  async function answerFirst() {
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    await click(choice('one'));
+    world.hold.add('answer');
+    await click(SEND);
+    await until(() => world.posts.length === 1, 'the answer to leave');
+  }
+
+  it('sends one answer while one is on its way, through repaints and reopening', async () => {
+    await open();
+    await answerFirst();
+    const tryAgain = async (when) => {
+      assert.ok(await locked(), `locked ${when}`);
+      await click(choice('two'));
+      await click(SEND);
+      await wait(100);
+      assert.equal(world.posts.length, 1, `one answer ${when}`);
+      assert.ok(await run(`document.querySelector('${choice('one')}').checked`), `the choice stays ${when}`);
+    };
+    await tryAgain('straight away');
+    world.job.feature = 'A job, renamed';
+    await see('#panel-title', /renamed/);
+    await tryAgain('after a repaint');
+    await click('#panel [data-action="close"]');
+    await click('main button.card');
+    await until(() => has(SEND), 'the form again');
+    await tryAgain('after reopening');
+    world.job.pending = [];
+    world.job.history.push(answered('d1', ['one']));
+    releaseAll('answer');
+    await see('#panel', /You answered here/);
+  });
+
+  it('keeps the same answer when the project changes before the reply', async () => {
+    await visit('/panel.html');
+    await answerFirst();
+    await run(`window.switchTo('/b')`);
+    await see('main', /This project has no jobs yet/);
+    releaseAll('answer');
+    await wait(200);
+    await run(`window.switchTo('/a')`);
+    await until(() => has('main button.card'), 'the first project');
+    await click('main button.card');
+    await see('#panel [data-role="error"]', /may have been saved/);
+    await click(SEND);
+    await until(() => world.posts.length === 2, 'the second try');
+    assert.equal(world.posts[1].replyID, world.posts[0].replyID);
+    assert.deepEqual(world.posts[1], world.posts[0]);
+  });
+
+  it('shows its own answer, never an older one, while the refresh is slow', async () => {
+    await open();
+    await answerFirst();
+    world.hold.add('list').add('job');
+    releaseAll('answer');
+    await see('#panel', /Saved\. Refreshing…/);
+    assert.doesNotMatch(await text('#panel .outcome'), /confirmed the Spec/);
+    assert.ok(!(await has(SEND)), 'the answered question is not offered again');
+    await click('#panel [data-action="close"]');
+    await click('main button.card');
+    await wait(100);
+    assert.doesNotMatch(await text('#panel .outcome'), /confirmed the Spec/);
+    world.job.pending = [];
+    world.job.history.push(answered('d1', ['one']));
+    world.held.length = 0;
+    world.hold.clear();
+    // The held reads are dropped; the next poll, or this retry, brings the new state.
+    await run(`location.reload()`);
+    await see('#panel', /You answered here/);
+  });
+
+  it('opens the decision whose card was chosen, and comes back to that card', async () => {
+    reset([question('d1', 'First question?'), question('d2', 'Second question?')]);
+    await open();
+    const keys = await run(`[...document.querySelectorAll('main button.card')].map((el) => el.dataset.focus)`);
+    assert.equal(new Set(keys).size, keys.length, `separate focus keys: ${keys}`);
+    await run(`document.querySelectorAll('main button.card')[1].click()`);
+    await see('#panel', /Second question\?/);
+    assert.match(await run('location.hash'), /d2/);
+    await click('#panel [data-action="close"]');
+    await until(() => run(`document.activeElement === document.querySelectorAll('main button.card')[1]`), 'focus on the second card');
+    await run(`document.querySelectorAll('main button.card')[0].click()`);
+    await see('#panel', /First question\?/);
+    await click('#panel [data-action="close"]');
+    await run(`document.querySelectorAll('main button.card')[1].click()`);
+    await see('#panel', /Second question\?/);
+    await run(`location.reload()`);
+    await wait(300);
+    await see('#panel', /Second question\?/);
+  });
+
+  // ---------- A reply that arrives after the page has moved on ----------
+
+  const version = (id, subject) => ({ ...question(id, `Question ${id}?`), subjectID: subject });
+  const FIELD = '#panel textarea';
+  const REVIEWED = '#panel [data-action="reviewed"]';
+  const write = async (words) => {
+    if (!(await run(`Boolean(document.querySelector('${FIELD}')?.offsetParent)`))) await click('#panel [data-action="feedback"]');
+    await run(`(() => { const el = document.querySelector('${FIELD}'); el.focus(); el.value = ${JSON.stringify(words)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  };
+  const untouched = async (words, when) => {
+    assert.equal(await run(`document.querySelector('${FIELD}').value`), words, `feedback ${when}`);
+    assert.equal(await text('#panel [data-role="error"]'), '', `no message about another decision ${when}`);
+    assert.doesNotMatch(await text('#panel'), /You answered here|Saved\. Refreshing|first attempt/, `no outcome of another decision ${when}`);
+  };
+
+  for (const how of ['recorded', 'superseded', 'refused', 'error', 'dropped']) {
+    it(`leaves a newer version of the same subject alone when the old reply is ${how}`, async () => {
+      reset([version('d1', 's')]);
+      world.reply = how;
+      await open();
+      await answerFirst();
+      world.job.pending = [version('d2', 's')];
+      await see('#panel', /Question d2\?/);
+      await until(() => has(REVIEWED), 'the new version');
+      await click(REVIEWED);
+      await write('Words for the new version');
+      releaseAll('answer');
+      await wait(400);
+      await untouched('Words for the new version', 'after the reply');
+      assert.ok(await run(`document.activeElement.matches('${FIELD}')`), 'focus stays where it was');
+      await click('#panel [data-action="close"]');
+      await click('main button.card');
+      await until(() => has(FIELD), 'the form again');
+      await untouched('Words for the new version', 'after reopening');
+    });
+  }
+
+  it('keeps the newer version\u2019s own error message when the old reply arrives', async () => {
+    reset([version('d1', 's')]);
+    await open();
+    await answerFirst();
+    world.job.pending = [version('d2', 's')];
+    await see('#panel', /Question d2\?/);
+    await until(() => has(REVIEWED), 'the new version');
+    await click(REVIEWED);
+    await click(choice('two'));
+    world.hold.delete('answer');
+    world.reply = 'refused';
+    await click(SEND);
+    await see('#panel [data-role="error"]', /wasn.t accepted/);
+    world.reply = 'recorded';
+    releaseAll('answer');
+    await wait(400);
+    assert.match(await text('#panel [data-role="error"]'), /wasn.t accepted/);
+  });
+
+  it('still asks for the new version to be read after a late reply for another decision', async () => {
+    reset([version('d1', 's1'), version('d2', 's2')]);
+    await open();
+    await answerFirst();
+    await click('#panel [data-action="close"]');
+    await run(`document.querySelector('main button.card[data-decision="d2"]').click()`);
+    await see('#panel', /Question d2\?/);
+    // The server has the first answer already; only its reply is late.
+    world.job.pending = [version('d3', 's2')];
+    await see('#panel', /Question d3\?/);
+    await until(() => has(REVIEWED), 'the new version');
+    await click(choice('one'));
+    releaseAll('answer');
+    await wait(400);
+    assert.ok(await has(REVIEWED), 'still asks for it to be read');
+    assert.equal(await run(`document.querySelector('${SEND}').getAttribute('aria-disabled')`), 'true');
+    await click(SEND);
+    await wait(150);
+    assert.equal(world.posts.length, 1);
+    assert.doesNotMatch(await text('#panel'), /You answered here|Saved\. Refreshing/);
+  });
+
+  // ---------- Archive and delete ----------
+
+  it('shows the latest list and deletes exactly once', async () => {
+    world.plan = (options) => ({ ...options, digest: `sha256:${options.all}`, skipped: [],
+      jobs: [{ id: 'old', feature: options.all ? 'Latest list' : 'Earlier list', stage: 'merged', closedAt: AT }] });
+    await open();
+    assert.ok(!(await has('[data-focus="actions"]')), 'Actions is on the Jobs page only');
+    await click('[data-nav="jobs"]');
+    assert.ok(await run(`document.querySelectorAll('[data-focus="actions"]').length === 1 && Boolean(document.querySelector('#main .page-title [data-focus="actions"]'))`));
+    world.hold.add('preview');
+    await click('[data-focus="actions"]');
+    await click('[data-cleanup="prune"]');
+    await until(() => world.held.length === 1, 'the first preview');
+    await click('#cleanup [data-cleanup-option="all"]');
+    await until(() => world.held.length === 2, 'the second preview');
+    release('preview', 1);
+    await see('#cleanup', /Latest list/);
+    release('preview', 0);
+    await wait(200);
+    assert.match(await text('#cleanup'), /Latest list/);
+    assert.doesNotMatch(await text('#cleanup'), /Earlier list/);
+    world.hold.add('cleanup');
+    const run1 = '#cleanup [data-action="cleanup-run"]';
+    await run(`for (let i = 0; i < 3; i += 1) document.querySelector('${run1}').click()`);
+    await click(run1);
+    await wait(150);
+    assert.equal(world.posts.length, 1);
+    assert.equal(world.posts[0].digest, 'sha256:true');
+    releaseAll('cleanup');
+    await see('#cleanup', /Deleted 1 job/);
+    assert.equal(world.posts.length, 1);
+  });
+
+  // ---------- Analytics ----------
+
+  const size = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+
+  it('offers no Analytics tab, and reads nothing, where the server has no report', async () => {
+    await open();
+    assert.ok(!(await has('[data-nav="analytics"]')));
+    await run(`location.hash = '#/analytics'`);
+    await see('#view-title', /Needs you/);
+    assert.deepEqual(world.asked, []);
+  });
+
+  it('changes the period, opens the jobs behind a bar beside the chart, and comes back from a job', async () => {
+    world.analytics = true;
+    await size(1440, 500);
+    try {
+      await open();
+      await click('[data-nav="analytics"]');
+      await see('.period-dates', /23 Feb . 1 Mar 2026/);
+      await click('[data-range="month"]');
+      await see('.period-dates', /31 Jan . 1 Mar 2026/);
+      await click('[data-period="earlier"]');
+      await see('.period-dates', /1 . 30 Jan 2026/);
+      await see('[data-section="longest"]', /job[\s\S]*2 h/);
+      const bar = '[data-sel="stage|build|"]';
+      assert.match(await run(`document.querySelector('${bar}').getAttribute('aria-label')`), /The time of 1 visit: 60 min.*Click to see the jobs/);
+      await run(`document.querySelector('${bar}').focus()`);
+      await click(bar);
+      await see('#panel', /Building[\s\S]*job[\s\S]*about typical/);
+      assert.ok(await run(`!document.querySelector('#app').inert && document.querySelector('#scrim').hidden`), 'the chart stays in use beside the panel');
+      assert.equal(await run(`document.querySelector('${bar}').getAttribute('aria-expanded')`), 'true');
+      await click('[data-sel="review|code|"]');
+      await see('#panel', /Code review/);
+      await run(`document.querySelector('${bar}').focus()`);
+      await click(bar);
+      await see('#panel', /Building/);
+      const asked = world.asked.length;
+      await click('#panel button.card');
+      await see('#panel', /Where the time went[\s\S]*Longest step[\s\S]*Review rounds[\s\S]*updated|Where the time went[\s\S]*60 min not recorded/);
+      assert.match(await text('#panel'), /60 min agent time · 60 min not recorded/);
+      await click('#panel [data-action="back"]');
+      await until(() => run(`document.activeElement.dataset.focus === 'drill-job'`), 'focus on the job in the list');
+      await click('#panel [data-action="close"]');
+      await until(() => run(`document.activeElement.dataset.focus === 'sel-stage|build|'`), 'focus on the bar');
+      assert.ok(await run(`document.querySelector('#panel').hidden`));
+      assert.equal(world.asked.length, asked, 'the report is not read again');
+      await click('[data-nav="jobs"]');
+      await click('[data-nav="analytics"]');
+      await see('.period-dates', /1 . 30 Jan 2026/);
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  const tap = async (key, code, vk, modifiers = 0) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers });
+  };
+  // Everything that could shift: the page's size, how far it is scrolled, and where each thing on it is.
+  const geometry = () => run(`JSON.stringify([document.documentElement.scrollWidth, document.documentElement.scrollHeight, scrollX, scrollY,
+    ...[...document.querySelectorAll('#app h1, #app h2, #app h3, #app button')].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })])`);
+
+  it('floats the panel over Analytics without moving the page, and stays out of the way', async () => {
+    world.analytics = true;
+    const BAR = '[data-sel="stage|build|"]';
+    const OTHER = '[data-sel="review|code|"]';
+    const hidden = () => run(`document.querySelector('#panel').hidden`);
+    const focused = () => run('document.activeElement.dataset.focus ?? document.activeElement.id');
+    try {
+      for (const width of [1024, 1440, 1920]) {
+        await size(width, 700);
+        await analytics();
+        await run(`document.querySelector('${BAR}').scrollIntoView({ block: 'center' }); document.querySelector('${BAR}').focus({ preventScroll: true })`);
+        const before = await geometry();
+        await click(BAR);
+        await see('#panel', /Building/);
+        await wait(300);
+        assert.equal(await geometry(), before, `nothing moves at ${width}`);
+        assert.equal(await focused(), 'panel-title');
+        assert.ok(await run(`!document.querySelector('#app').inert && document.querySelector('#scrim').hidden && !document.body.classList.contains('panel-open')
+          && document.querySelector('#panel').getAttribute('aria-modal') === 'false' && getComputedStyle(document.querySelector('#panel')).boxShadow !== 'none'`));
+
+        // Another item swaps the content in place: no second slide, focus on the new title.
+        await click(OTHER);
+        await see('#panel-title', /Code review/);
+        assert.equal(await run(`document.querySelector('#panel').getAnimations().length`), 0);
+        assert.equal(await focused(), 'panel-title');
+        assert.equal(await run(`document.querySelector('${OTHER}').getAttribute('aria-expanded')`), 'true');
+
+        await click('#view-title');
+        assert.ok(!(await hidden()), 'a click on the page leaves it open');
+        await tap('Escape', 'Escape', 27);
+        await until(hidden, 'the panel closed');
+        assert.equal(await focused(), 'sel-review|code|');
+      }
+
+      // Tab leaves the panel freely. Onto something under it: the panel closes and focus stays there.
+      await size(1024, 700);
+      await click(BAR);
+      await see('#panel', /Building/);
+      await wait(300);
+      const covered = await run(`(() => {
+        const over = document.querySelector('#panel').getBoundingClientRect();
+        const list = [...document.querySelectorAll('#main button, #main a[href], #main input, #main summary, #main [tabindex="0"]')].filter((el) => el.tabIndex >= 0 && el.offsetParent !== null);
+        // The panel runs from the navbar to the foot, so across is what decides.
+        const under = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2 > over.left; };
+        const at = list.findIndex((el, i) => i > 0 && under(el) && !under(list[i - 1]));
+        list[at - 1].focus();
+        return list[at].dataset.focus;
+      })()`);
+      assert.ok(!(await hidden()), 'focus on a visible item leaves it open');
+      await tap('Tab', 'Tab', 9);
+      await until(hidden, 'the panel closed');
+      assert.equal(await focused(), covered);
+
+      // No room: the modal version, with its blur.
+      await size(832, 700);
+      await analytics();
+      await click(BAR);
+      await see('#panel', /Building/);
+      assert.ok(await run(`document.querySelector('#app').inert && !document.querySelector('#scrim').hidden && document.querySelector('#panel').getAttribute('aria-modal') === 'true'`));
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  it('sends the notice on screen once, by digest, and keeps the text when that fails', async () => {
+    const notice = { digest: 'sha256:n', status: 'not_sent', deliverable: true };
+    world.job.pending = [];
+    world.job.blocked = [{ decisionID: 'b1', kind: 'plan_confirmation', repair: 'Restore plan.md.', notice }];
+    const SEND_IT = '#panel [data-repair]';
+    await open();
+    await run(`location.hash = '#/jobs/item/job'`);
+    await until(() => has(SEND_IT), 'the button');
+    world.reply = 'error';
+    await click(SEND_IT);
+    await see('#panel .notice', /may have been sent\. Sending again is safe\./);
+    assert.match(await text('#panel .notice'), /Restore plan\.md\./);
+    world.reply = 'recorded';
+    world.hold.add('answer');
+    await run(`const b = document.querySelector('${SEND_IT}'); b.focus(); b.click(); b.click()`);
+    await click(SEND_IT);
+    await see('#panel .notice', /Sending…/);
+    releaseAll('answer');
+    await see('#panel .notice', /Saved, delivering to your agent/);
+    assert.equal(world.posts.length, 2, 'one for each deliberate press');
+    const [first, second] = world.posts;
+    assert.deepEqual(second, first, 'the retry is the same body');
+    assert.deepEqual({ ...second, replyID: 'r' }, { job: 'job', incarnation: 'i', decisionID: 'b1', viewedDigest: 'sha256:n', replyID: 'r', repair: true });
+    assert.ok(!(await has(SEND_IT)));
+    assert.match(await run('document.activeElement.textContent'), /Saved, delivering/);
+    assert.equal(await text('#said'), 'Response sent');
+    world.job.blocked[0].notice = { ...notice, status: 'picked_up' };
+    await see('#panel .notice', /Your agent has it/);
+  });
+
+  it('says why a send was refused, keeps what the engine still reports, and keeps the draft', async () => {
+    const notice = { digest: 'sha256:n', status: 'not_sent', deliverable: true };
+    const blocked = { decisionID: 'd1', kind: 'question', repair: 'Restore plan.md.', notice };
+    const waiting = world.job.pending;
+    const SEND_IT = '[data-repair]';
+    await open();
+    await run(`location.hash = '#/jobs/item/job'`);
+    await until(() => has(SEND), 'the form');
+    await write('half an answer');
+    Object.assign(world.job, { pending: [], blocked: [blocked] });
+    await until(() => has(SEND_IT), 'the button');
+
+    for (const [how, reason] of [['superseded', /This changed, so nothing was sent/], ['rejected', /Nothing was sent/], ['invalid', /isn’t valid/], ['dropped', /may have been sent/]]) {
+      world.reply = how;
+      await click(SEND_IT);
+      await see('#panel', reason);
+      assert.match(await text('#panel'), /Restore plan\.md\./, `${how}: the engine still reports it`);
+      assert.ok(await has(SEND_IT));
+    }
+
+    // The engine says it is gone: it goes, and the reason stays, on the job and on Needs you.
+    world.reply = 'superseded';
+    world.hold.add('answer');
+    await click(SEND_IT);
+    await see('#panel', /Sending…/);
+    world.job.blocked = [];
+    releaseAll('answer');
+    await until(async () => !(await has(SEND_IT)), 'the notice gone');
+    await see('#panel', /This changed, so nothing was sent/);
+
+    // The decision comes back: what was typed for it is still there.
+    world.job.pending = waiting;
+    await until(() => has(FIELD), 'the form again');
+    assert.equal(await run(`document.querySelector('${FIELD}').value`), 'half an answer');
+
+    // The same from Needs you.
+    await click('#panel [data-action="close"]');
+    await run(`location.hash = '#/needs'`);
+    Object.assign(world.job, { pending: [], blocked: [blocked] });
+    await until(() => has(SEND_IT), 'the button on Needs you');
+    world.hold.add('answer');
+    await click(SEND_IT);
+    await see('#main', /Sending…/);
+    world.job.blocked = [];
+    releaseAll('answer');
+    await see('#main', /A job: This changed, so nothing was sent/);
+    assert.ok(!(await has(SEND_IT)));
+  });
+
+  it('keeps the header in place however far something inside is scrolled or tabbed to', async () => {
+    const tasks = `${'Line of the plan.\n\n'.repeat(60)}${'- [ ] A task\n'.repeat(40)}`;
+    world.job.pending = [{ ...question('d1', 'First question?'), prompt: tasks }];
+    world.job.pending[0].subject = tasks;
+    for (const [width, height] of [[480, 800], [1440, 900]]) {
+      await size(width, height);
+      try {
+        await open();
+        await click('main button.card');
+        await until(() => has(SEND), 'the form');
+        // Hidden text far down the scrolling part, as task lists and tables have.
+        const found = await run(`(async () => {
+          const panel = document.querySelector('#panel');
+          // (In its own line: a grid would place it at the top.)
+          const line = document.createElement('p');
+          line.innerHTML = 'End <span class="sr">To do</span>';
+          panel.querySelector('.panel-body .page').append(line);
+          const head = () => Math.abs(panel.querySelector('.panel-head').getBoundingClientRect().top - panel.getBoundingClientRect().top) < 1;
+          const bad = [];
+          for (const el of panel.querySelectorAll('*')) { el.scrollIntoView({ block: 'center' }); if (panel.scrollTop || !head()) { bad.push(el.tagName + el.className); break; } }
+          for (const el of panel.querySelectorAll('button, input, textarea, [tabindex="0"]')) { el.focus(); if (panel.scrollTop || !head()) { bad.push('focus ' + el.tagName); break; } }
+          return { bad, pinned: !panel.hasAttribute('data-flow') };
+        })()`);
+        assert.deepEqual(found, { bad: [], pinned: true }, `at ${width}`);
+      } finally {
+        await send('Emulation.clearDeviceMetricsOverride');
+      }
+    }
+  });
+
+  it('names a job in the report by its ID', async () => {
+    world.analytics = true;
+    await open();
+    await click('[data-nav="analytics"]');
+    await see('[data-section="longest"] .row-label', /^job$/);
+  });
+
+  // ---------- What needs you, from an opened job ----------
+
+  const analytics = async () => {
+    await open();
+    await click('[data-nav="analytics"]');
+    await until(() => has('[data-section="longest"]'), 'the report');
+  };
+  const fromLongest = async () => {
+    await click('[data-section="longest"] button.row');
+    await see('#panel', /Where the time went/);
+  };
+
+  it('shows the same question and actions from Needs you, Jobs and Analytics', async () => {
+    world.analytics = true;
+    const seen = () => run(`JSON.stringify([...document.querySelectorAll('#panel .question-line, #panel form input, #panel .page button.card, #panel [data-action="send"], #panel [data-action="feedback"]')]
+      .map((el) => el.value || el.textContent.trim()))`);
+    await open();
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    const fromNeeds = await seen();
+    await click('#panel [data-action="close"]');
+    await click('[data-nav="jobs"]');
+    await click('main button.card');
+    await until(() => has(SEND), 'the form');
+    assert.equal(await seen(), fromNeeds);
+    await click('#panel [data-action="close"]');
+    await click('[data-nav="analytics"]');
+    await until(() => has('[data-section="longest"]'), 'the report');
+    await fromLongest();
+    await until(() => has(SEND), 'the form');
+    assert.equal(await seen(), fromNeeds);
+    assert.match(fromNeeds, /Waiting since/);
+  });
+
+  it('keeps the question first, adds only times, and returns to the list once it is answered', async () => {
+    world.analytics = true;
+    await analytics();
+    await see('[data-section="waiting"]', /Waited for you/);
+    await click('[data-focus="sel-now|pending"]');
+    await see('#panel', /job[\s\S]*Waiting for you[\s\S]*Question for you/);
+    await click('#panel button.card');
+    await see('#panel', /See where the time went[\s\S]*First question\?[\s\S]*Where the time went[\s\S]*Decisions/);
+    assert.doesNotMatch(await text('#panel'), /Job details/);
+    assert.doesNotMatch(await text('#panel .went'), /Waiting for you/);
+    assert.ok(!(await has('#panel .went button, #panel .went input')), 'the time section has no actions');
+    await click('#panel [data-action="to-time"]');
+    assert.ok(await run(`document.activeElement.matches('#panel [data-time]')`));
+    await click(choice('one'));
+    world.hold.add('answer');
+    await click(SEND);
+    await until(() => world.posts.length === 1, 'the answer to leave');
+    world.job.pending = [];
+    world.job.history.push({ ...answered('d1', ['one']), delivery: 'picked_up' });
+    releaseAll('answer');
+    await see('#panel', /You answered here/);
+    await until(async () => /^0/.test((await text('[data-focus="sel-now|pending"]')).trim()), 'counts to refresh');
+    await click('#panel [data-action="back"]');
+    await see('#panel', /Decisions to answer now[\s\S]*No jobs here/);
+  });
+
+  it('says what a stopped job needs', async () => {
+    reset([{ ...question('s1', 'Try again?'), kind: 'stuck' }]);
+    world.analytics = true;
+    world.job.stage = 'needs-human';
+    await analytics();
+    await click('[data-sel="now|stopped"]');
+    await see('#panel', /Waiting for you[\s\S]*Try again or leave it/);
+    await click('#panel button.card');
+    await see('#panel', /Waiting since[\s\S]*Where the time went/);
+    assert.ok(await has(SEND));
+  });
+
+  it('shows a saved answer that was not picked up with its next step, not as a new question', async () => {
+    reset([]);
+    world.analytics = true;
+    world.job.delivery = { receiver: 'none' };
+    world.job.history = [{ ...answered('d1', ['one']), delivery: 'saved' }];
+    await analytics();
+    await click('[data-sel="now|open"]');
+    await see('#panel', /job[\s\S]*Not picked up yet/);
+    await click('#panel button.card');
+    await see('#panel', /\/nitm:factory start job[\s\S]*Where the time went/);
+    assert.ok(!(await has(SEND)));
+    assert.doesNotMatch(await text('#panel'), /Waiting for you|Nothing needed/);
+  });
+
+  it('says a finished job needs nothing', async () => {
+    reset([]);
+    world.analytics = true;
+    Object.assign(world.job, { stage: 'merged', merged: true, history: [] });
+    await analytics();
+    await fromLongest();
+    await see('#panel', /Nothing needed from you[\s\S]*Where the time went/);
+    assert.ok(!(await has(SEND)));
+      });
+
+  it('keeps the Evals tab through a reload, and shows times measured here', async () => {
+    world.evals = true;
+    const level = checks.picker.levels[0];
+    const before = level.time;
+    level.time = [{ ...before[0], measured: { minutes: 12, runs: 3, waitExcluded: false } }];
+    try {
+      await open();
+      await click('[data-nav="evals"]');
+      await click('[data-tab="exercises"]');
+      await see('#main', /Usually about 12 min here \(3 runs\), including waits for you/);
+      await run('location.reload()');
+      await see('#main', /Usually about 12 min here/);
+      assert.equal(await run(`document.querySelector('.tabs [aria-current="page"]').dataset.tab`), 'exercises');
+      await click('.tabs [data-tab="status"]');
+      await click('[data-sheet="gap:g"]');
+      await see('#panel', /Details\.\s+Show fix/);
+      await run('location.reload()');
+      await see('#panel', /Details\.\s+Show fix/);
+    } finally { level.time = before; }
+  });
+
+  it('does not move the Evals tabs or the checks when the tab changes or the panel opens', async () => {
+    world.evals = true;
+    await open();
+    await click('[data-nav="evals"]');
+    const at = () => run(`JSON.stringify([...document.querySelectorAll('nav.tabs, .checks')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width]; }))`);
+    await see('.checks h3', /^Checks$/);
+    const before = await at();
+    for (const tab of ['results', 'status']) await click(`.tabs [data-tab="${tab}"]`);
+    assert.equal(await at(), before);
+    await click('[data-sheet="gap:g"]');
+    await see('#panel', /Details\.\s+Show fix/);
+    assert.equal(await at(), before);
+  });
+
+  it('links to the guide, the issue page and the website, and sends nothing with them', async () => {
+    await open();
+    const repo = 'https://github.com/ninjasitm/ai-assisted-dev-toolkit';
+    const links = [[`${repo}#using-the-factory-app`, 'Help: read the guide on GitHub'], [`${repo}/issues`, 'Report an issue on GitHub'], ['https://ninjasitm.com/', 'Ninjas in the Machine website']];
+    assert.deepEqual(await run(`[...document.querySelectorAll('.side a.ext')].map((a) => [a.getAttribute('href'), a.target, a.rel, a.getAttribute('aria-label'), a.dataset.tip, a.querySelectorAll('svg, img').length, a.innerText.trim()])`),
+      links.map(([url, tip]) => [url, '_blank', 'noopener noreferrer', `${tip}, opens in a new tab`, tip, 1, '']));
+    assert.ok(await run(`document.querySelector('.site-link img').naturalWidth === 105`), 'the mark loads from the app itself');
+    assert.ok(await run(`[...document.querySelectorAll('.ext')].every((a) => a.offsetWidth >= 40 && a.offsetHeight >= 40)`));
+    await run(`window.opened = []; window.open = (...args) => { window.opened.push(args); }; true`);
+    const before = await run('location.href');
+    for (const kind of ['help', 'report', 'site']) await click(`.${kind}-link`);
+    await until(() => run('window.opened.length === 3'), 'the links to open');
+    assert.deepEqual(await run('window.opened'), links.map(([url]) => [url, '_blank', 'noopener,noreferrer']));
+    assert.equal(await run('location.href'), before);
+  });
+
+  it('changes the theme from one button and its menu, by keyboard too', async () => {
+    await open();
+    const button = `document.querySelector('.theme-button')`;
+    assert.deepEqual(await run(`[${button}.getAttribute('aria-label'), ${button}.dataset.tip, ${button}.innerText.trim(), ${button}.querySelector('svg').dataset.icon]`), ['Theme: System', 'Theme: System', '', 'system']);
+    await click('.theme-button');
+    assert.deepEqual(await run(`[...document.querySelectorAll('.menu [role="menuitemradio"]')].map((el) => [el.textContent.trim(), el.getAttribute('aria-checked')])`), [['Light', 'false'], ['Dark', 'false'], ['System', 'true']]);
+    const key = (name) => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true }))`);
+    await key('ArrowDown');
+    assert.equal(await run('document.activeElement.textContent.trim()'), 'Dark');
+    await key('Escape');
+    assert.ok(await run(`!document.querySelector('.menu') && document.activeElement === ${button}`), 'Escape returns to the button');
+    await click('.theme-button');
+    await click('#view-title');
+    assert.ok(!(await has('.menu')), 'a click outside closes it');
+    await click('.theme-button');
+    await click('[data-theme-choice="dark"]');
+    await until(() => run(`document.documentElement.dataset.theme === 'dark' && ${button}.getAttribute('aria-label') === 'Theme: Dark'`), 'the dark theme');
+    assert.ok(await run(`!document.querySelector('.menu') && document.activeElement === ${button}`));
+  });
+
+  it('keeps the navbar to two rows on a narrow phone', async () => {
+    world.analytics = true;
+    await size(360, 740);
+    try {
+      await open();
+      const rows = await run(`new Set([...document.querySelectorAll('.project, .nav-item, .theme-button')].map((el) => Math.round((el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) / 20))).size`);
+      assert.equal(rows, 2);
+      assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  it('keeps the chosen tab, its focus and the scroll place while the job refreshes', async () => {
+    world.job.artifacts = [{ id: 'att_a', kind: 'document', name: 'docs/a.md', available: true, sha256: 'sha256:a' }];
+    await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 420, deviceScaleFactor: 1, mobile: false });
+    try {
+      await open();
+      await click('main button.card');
+      await see('#panel', /Decisions/);
+      await run(`document.querySelector('[data-jobtab="artifacts"]').focus()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await see('#panel', /a\.md/);
+      const place = `[...document.querySelectorAll('#panel, #panel [data-scroll]')].map((el) => el.scrollTop)`;
+      await run(`[...document.querySelectorAll('#panel, #panel [data-scroll]')].forEach((el) => { el.scrollTop = el.scrollHeight; })`);
+      const before = await run(place);
+      world.job.branch = 'factory/later';
+      await see('#panel', /factory\/later/);
+      assert.equal(await run(`document.querySelector('[data-jobtab][aria-current="page"]').dataset.jobtab`), 'artifacts');
+      assert.equal(await run('document.activeElement.dataset.focus'), 'jobtab-artifacts');
+      assert.deepEqual(await run(place), before);
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  });
+
+  // ---------- Evals ----------
+
+  it('offers no Evals tab, and reads nothing, where the server has no checks', async () => {
+    await open();
+    assert.ok(!(await has('[data-nav="evals"]')));
+    await run(`location.hash = '#/evals'`);
+    await see('#view-title', /Needs you/);
+    assert.deepEqual(world.asked, []);
+  });
+
+  it('shows the gaps first, starts nothing, and opens details beside the page', async () => {
+    world.evals = true;
+    await open();
+    await click('[data-nav="evals"]');
+    await see('#main', /Fix 1 thing first[\s\S]*doesn.t test whether agents follow the rules/);
+    assert.doesNotMatch(await text('#main'), /Ready to use/);
+    await click('[data-tab="exercises"]');
+    await see('#main', /Estimate 5–10 min, 10–30k tokens[\s\S]*3\. Start[\s\S]*You can.t start exercises yet/);
+    assert.match(await text('#main'), /Fix the open count\.[\s\S]*No exercises yet/);
+    // Nothing to start, choose or repeat until the server says so.
+    assert.ok(!(await has('[data-exercise]')) && !(await has('[data-choice]')));
+    // With the server's word, the warning comes first, and Cancel puts focus back.
+    checks.exercise = { status: 'ready', current: null };
+    await run('location.reload()');
+    await see('#main', /Start exercise/);
+    await click('[data-choice="a"]');
+    assert.equal(await run(`document.querySelector('[data-choice="a"]').getAttribute('aria-pressed')`), 'true');
+    await run(`document.querySelector('[data-focus="start"]').focus()`);
+    await click('[data-focus="start"]');
+    await see('#cleanup', /not a sandbox[\s\S]*I understand, continue/);
+    await click('#cleanup [data-focus="cancel"]');
+    await until(() => run(`!document.querySelector('#cleanup').open && document.activeElement.dataset.focus === 'start'`), 'focus on Start');
+    delete checks.exercise;
+    await click('[data-tab="results"]');
+    await see('#main', /No exercise has been run[\s\S]*No setup check is recorded/);
+    await run('history.back()');
+    await see('#main', /2\. Read the request/);
+    await click('[data-tab="status"]');
+    await run(`document.querySelector('[data-sheet="gap:g"]').focus()`);
+    await click('[data-sheet="gap:g"]');
+    await see('#panel', /Details\.\s+Show fix/);
+    assert.ok(await run(`!document.querySelector('#app').inert && document.querySelector('#scrim').hidden`));
+    await click('#panel [data-action="full"]');
+    assert.ok(await run(`document.querySelector('#app').inert`), 'full screen covers the page');
+    await click('#panel [data-action="close"]');
+    await until(() => run(`document.activeElement.dataset.focus === 'sheet-gap:g'`), 'focus on the card');
+  });
+
+  for (const [where, address] of [['a browser', '/#abcdefghijklmnopqrstuvwxyz'], ['the panel', '/panel.html']]) {
+    it(`starts an exercise with a key, opens its decision from the chat and answers it there, in ${where}`, async () => {
+    try {
+      world.evals = true;
+      const decision = { job: 'practice', decisionID: 'd1', label: 'Plan ready for you' };
+      world.running = { state: 'running', id: EXERCISE, tier: 1, prompt: { id: 'a', name: 'Open', text: 'Fix it.' }, startedAt: new Date().toISOString(), steps: [], decision, finish: false,
+        chat: { cursor: 1, agent: 'waiting', messages: [{ id: 'decision-d1', kind: 'approval', job: 'practice', decisionID: 'd1', label: decision.label }] } };
+      checks.exercise = { status: 'ready', key: false, current: null };
+      await visit(address);
+      await click('[data-nav="evals"]');
+      await see('#main', /Fix 1 thing/);
+      await click('[data-tab="exercises"]');
+      await until(() => has('[data-focus="start"]'), 'Start');
+      await click('[data-focus="start"]');
+      await see('#cleanup', /API key from Anthropic/);
+      await click('#cleanup [data-focus="run"]');
+      await see('#cleanup', /Paste an API key first/);
+      const paste = (key) => run(`document.querySelector('#exercise-key').value = ${JSON.stringify(key)}`);
+      await paste('not a key');
+      await click('#cleanup [data-focus="run"]');
+      await see('#cleanup', /doesn.t look like an API key/);
+      await paste('sk-wrong-key');
+      await click('#cleanup [data-focus="run"]');
+      await see('#cleanup', /That key isn.t valid/);
+      assert.ok(await run(`document.querySelector('#exercise-key').value === '' && !document.body.innerHTML.includes('sk-wrong')`), 'gone from the box and the page');
+      await paste('sk-good-key');
+      await click('#cleanup [data-focus="run"]');
+      await see('#main', /Plan ready for you/);
+      assert.equal(world.posts.at(-1).action, 'start');
+      assert.ok(await run(`!JSON.stringify([location.href, { ...sessionStorage }, { ...localStorage }]).includes('sk-good-key')`));
+      await click('.msg-approval button.card');
+      await see('#panel', /First question\?/);
+      assert.ok(await run(`location.hash.includes('/evals/item/practice/for/d1') && location.hash.includes('x=${EXERCISE}')`));
+      await click('#panel input[value="one"]');
+      await click('#panel [data-action="send"]');
+      await until(() => world.posts.at(-1).action === 'answer', 'the answer');
+      const sent = world.posts.at(-1);
+      assert.deepEqual([sent.id, sent.job, sent.decisionID, sent.answer.selected], [EXERCISE, 'practice', 'd1', ['one']]);
+      await run('history.back()');
+      await until(() => has('[data-focus="finish"]'), 'Finish exercise');
+      await click('[data-nav="needs"]');
+      await see('#main', /Needs you/);
+      assert.doesNotMatch(await text('#main'), /Cutoff/);
+    } finally { delete checks.exercise; }
+    });
+  }
+
+  it('keeps the chat at its newest message, sends a prepared answer and says when it isn’t updating', async () => {
+    try {
+      world.evals = true;
+      const lines = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, from: 'agent', text: `Line ${i}` }));
+      const current = { state: 'running', id: EXERCISE, tier: 2, prompt: { id: 'a', name: 'Today', text: 'Add it.' }, startedAt: new Date().toISOString(), steps: [], decision: null, finish: false,
+        cards: [{ id: 'status', label: 'Cancelled orders', text: 'Leave cancelled orders out.' }], chat: { cursor: 40, agent: 'waiting', messages: lines } };
+      checks.exercise = { status: 'ready', key: true, model: 'm', current };
+      await visit('/#abcdefghijklmnopqrstuvwxyz');
+      await click('[data-nav="evals"]');
+      await see('#main', /Fix 1 thing/);
+      await click('[data-tab="exercises"]');
+      const end = () => run('scrollY + innerHeight >= document.documentElement.scrollHeight - 2');
+      await until(end, 'opens at the newest message');
+      const add = (text) => { const now = checks.exercise.current; checks.exercise.current = { ...now, chat: { ...now.chat, cursor: now.chat.cursor + 1, messages: [...now.chat.messages, { id: text, from: 'agent', text }] } }; };
+      add('followed');
+      await see('#main', /followed/);
+      await until(end, 'follows someone at the end');
+      await run('scrollTo(0, 120)');
+      add('later');
+      await see('#main', /later/);
+      assert.equal(await run('scrollY'), 120, 'someone reading older messages is left there');
+      world.refuse.news = { code: 'unavailable', message: 'Down.' };
+      await see('.chat', /Not connected\./);
+      delete world.refuse.news;
+      await until(async () => !/Not connected/.test(await text('.chat')), 'connected again');
+      await click('[data-card="status"]');
+      await until(async () => !(await has('[data-card]')), 'the card is used');
+      assert.deepEqual(world.posts.at(-1), { action: 'card', id: EXERCISE, card: 'status' });
+      assert.equal((await text('.chat')).match(/Leave cancelled orders out\./g).length, 1);
+      await until(end, 'your own message is shown');
+    } finally { delete checks.exercise; }
+  });
+
+  it('never shows one project’s checks under another, however late they arrive', async () => {
+    world.evals = true;
+    await visit('/panel.html');
+    world.hold.add('evals');
+    await click('[data-nav="evals"]');
+    await until(() => world.held.length === 1, 'the first read');
+    await run(`window.switchTo('/b')`);
+    await run(`location.hash = '#/evals'`);
+    await until(() => world.held.length === 2, 'the read for the second project');
+    release('evals', 1);
+    await see('#main', /Only in b/);
+    releaseAll('evals');
+    await wait(200);
+    assert.match(await text('#main'), /Only in b/);
+    assert.doesNotMatch(await text('#main'), /A blank is unfilled/);
+  });
+
+  // ---------- Removing what isn't needed ----------
+
+  const part = (id, title, extra = {}) => ({ id, title, reason: `This project has no ${title} setup.`, files: [`.claude/rules/${id}.md`, `.cursor/rules/${id}.mdc`], kept: [], untracked: [], unsure: false, digest: 'd'.repeat(64), ...extra });
+  const key = async (name, code) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code, ...(type === 'keyDown' && name === 'Enter' ? { text: '\r' } : {}) });
+  };
+  const focused = () => run('document.activeElement.dataset.focus ?? document.activeElement.id ?? document.activeElement.tagName');
+
+  const ready = () => until(() => has('#cleanup [data-focus="run"]:not([aria-disabled])'), 'the confirmation');
+  const openChecks = async (where) => {
+    if (where) await visit(where); else await open();
+    await run(`location.hash = '#/evals'`);
+    await until(() => has('[data-remove="prisma"]'), 'the card');
+  };
+
+  it('keeps Remove off until the server hands out its confirmation, and shows why it refuses', async () => {
+    world.evals = true;
+    const before = checks.setup.notRelevant;
+    checks.setup.notRelevant = world.unneeded = [part('prisma', 'Prisma')];
+    try {
+      await openChecks();
+      world.hold.add('confirm');
+      await click('[data-remove="prisma"]');
+      await until(() => world.held.length === 1, 'the question to the server');
+      assert.ok(await has('#cleanup [data-focus="run"][aria-disabled="true"]'));
+      await click('#cleanup [data-focus="run"]');
+      releaseAll('confirm');
+      await ready();
+      assert.equal(await focused(), 'cancel');
+      assert.deepEqual(world.previews, [{ project: 'p'.repeat(64), topics: [{ id: 'prisma', digest: 'd'.repeat(64) }] }]);
+      assert.equal(world.posts.length, 0);
+      for (const [step, code, message] of [['remove', 'other_project', 'This list is from another project. Nothing was removed.'],
+        ['remove', 'expired', 'This confirmation can’t be used. Nothing was removed.'],
+        ['preview', 'other_project', 'This list is from another project. Nothing was removed.']]) {
+        if (!(await has('#cleanup[open]'))) {
+          if (step === 'preview') world.refuse = { preview: { code, message } };
+          await click('[data-remove="prisma"]');
+        }
+        if (step === 'remove') {
+          world.refuse = { remove: { code, message } };
+          await ready();
+          world.asked = [];
+          await click('#cleanup [data-focus="run"]');
+        }
+        await see('[data-removal]', new RegExp(message));
+        assert.ok(!(await has('#cleanup[open]')), 'the dialog closes');
+        assert.ok(world.asked.includes('check'), 'the list is read again');
+        world.asked = [];
+        world.refuse = {};
+      }
+    } finally { checks.setup.notRelevant = before; }
+  });
+
+  it('sends nothing for the earlier project when the panel switches while the dialog is open', async () => {
+    world.evals = true;
+    const before = checks.setup.notRelevant;
+    checks.setup.notRelevant = world.unneeded = [part('prisma', 'Prisma')];
+    try {
+      await openChecks('/panel.html');
+      await click('[data-remove="prisma"]');
+      await ready();
+      await run(`window.switchTo('/b')`);
+      await until(async () => !(await has('#cleanup[open]')), 'the dialog to close');
+      assert.equal(world.posts.length, 0);
+    } finally { checks.setup.notRelevant = before; }
+  });
+
+  for (const width of [480, 1440]) {
+    it(`removes unneeded parts by mouse and keyboard at ${width}px`, async () => {
+      world.evals = true;
+      const before = checks.setup.notRelevant;
+      world.unneeded = [part('prisma', 'Prisma', { kept: ['.claude/rules/mine.md'], untracked: ['.claude/rules/prisma.md'] }), part('playwright', 'Playwright'), part('ui', 'Interface rules')];
+      world.removal = { changed: false, failed: [], held: [], unknown: false };
+      checks.setup.notRelevant = world.unneeded;
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      try {
+        await open();
+        await run(`location.hash = '#/evals'`);
+        await until(() => has('[data-remove="prisma"]'), 'the cards');
+        assert.equal(await run(`document.querySelectorAll('[data-remove]').length`), 4, 'one per card and Remove all');
+        assert.ok(!(await has('[data-remove] svg')), 'no icons on labelled buttons');
+        assert.ok(await run(`(() => { const h = document.querySelector('.part-head h3').getBoundingClientRect(); const b = document.querySelector('[data-remove="all"]').getBoundingClientRect();
+          const g = document.querySelector('[data-section="notneeded"]').getBoundingClientRect(); return Math.abs(g.right - b.right) < 2 && b.left > h.right; })()`), 'Remove all is at the right of the heading');
+        assert.ok(await run('document.documentElement.scrollWidth <= window.innerWidth'), 'nothing is wider than the window');
+        // The card still opens its details.
+        await click('[data-sheet="notneeded:prisma"]');
+        await see('#panel', /This project has no Prisma setup/);
+        await click('#panel [data-action="close"]');
+
+        // By mouse: ask, cancel, ask again, remove.
+        await click('[data-remove="prisma"]');
+        await see('#cleanup', /Remove Prisma files\?[\s\S]*\.claude\/rules\/prisma\.md[\s\S]*Edited files stay:\s+\.claude\/rules\/mine\.md[\s\S]*Git can’t restore 1 of these files\.[\s\S]*Nothing is staged or committed\./);
+        assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup li')].filter((li) => li.querySelector('.chip')).map((li) => li.innerText.split(/\\s+/).join(' '))`), ['.claude/rules/prisma.md Not in Git']);
+        assert.equal(await focused(), 'cancel');
+        await click('#cleanup [data-focus="cancel"]');
+        assert.equal(await focused(), 'remove-prisma');
+        assert.equal(world.posts.length, 0);
+        await click('[data-remove="prisma"]');
+        await ready();
+        await click('#cleanup [data-focus="run"]');
+        await until(async () => !(await has('[data-remove="prisma"]')), 'the card to go');
+        assert.deepEqual(world.posts, [{ project: 'p'.repeat(64), digest: 'c'.repeat(64), topics: [{ id: 'prisma', digest: 'd'.repeat(64) }] }]);
+        assert.ok(!(await has('#cleanup[open]')) && !(await has('[data-removal]')));
+
+        // By keyboard: Escape closes; a change since it was shown removes nothing.
+        await run(`document.querySelector('[data-remove="ui"]').focus()`);
+        await key('Enter', 13);
+        await until(() => has('#cleanup[open]'), 'the question');
+        await key('Escape', 27);
+        await until(async () => !(await has('#cleanup[open]')), 'it to close');
+        assert.equal(await focused(), 'remove-ui');
+        world.removal = { changed: true, failed: [], held: [], unknown: false };
+        await key('Enter', 13);
+        await ready();
+        await key('Tab', 9);
+        assert.equal(await focused(), 'run');
+        await key('Enter', 13);
+        await see('#main', /These files changed\. Nothing was removed\./);
+        assert.ok(await has('[data-remove="ui"]'));
+
+        // A partial failure names the files; Remove all takes what is left.
+        world.removal = { changed: false, failed: ['.cursor/rules/ui.mdc'], held: ['.nitm/removing-x/.cursor/rules/ui.mdc'], unknown: false };
+        await click('[data-remove="all"]');
+        await see('#cleanup', /Remove all unneeded files\?/);
+        await ready();
+        await click('#cleanup [data-focus="run"]');
+        await see('[data-removal]', /Some files couldn’t be removed\.[\s\S]*\.cursor\/rules\/ui\.mdc[\s\S]*Set aside as \.nitm\/removing-x/);
+        assert.equal(world.posts.at(-1).topics.length, 2);
+        await until(async () => !(await has('[data-section="notneeded"]')), 'the section to go');
+      } finally {
+        checks.setup.notRelevant = before;
+        await send('Emulation.clearDeviceMetricsOverride');
+      }
+    });
+  }
+
+  // Contrast of each piece of text in the dialog against what is painted behind it.
+  const contrasts = () => run(`(() => {
+    const paint = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = (color) => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = color; paint.fillRect(0, 0, 1, 1); return [...paint.getImageData(0, 0, 1, 1).data]; };
+    const light = ([r, g, b]) => [r, g, b].map((v) => v / 255).map((v) => (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    const behind = (el) => { for (let at = el; at; at = at.parentElement) { const c = rgba(getComputedStyle(at).backgroundColor); if (c[3] === 255) return c; } return rgba(getComputedStyle(document.body).backgroundColor); };
+    return [...document.querySelectorAll('#cleanup :is(h2, p, code, strong, .chip, button span)')].map((el) => { const [a, b] = [light(rgba(getComputedStyle(el).color)), light(behind(el))].sort((x, y) => y - x); return [el.textContent.trim().slice(0, 30), (a + .05) / (b + .05)]; });
+  })()`);
+
+  for (const width of [480, 1440]) {
+    it(`scrolls long lists under buttons that stay, readable in both themes, at ${width}px`, async () => {
+      world.evals = true;
+      const before = checks.setup.notRelevant;
+      const many = (name) => Array.from({ length: 40 }, (_, i) => `.claude/rules-snippets/${name}-with-a-rather-long-file-name-${i}.md`);
+      checks.setup.notRelevant = [part('prisma', 'Prisma', { files: many('gone'), untracked: many('gone'), kept: many('edited') })];
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+      try {
+        await open();
+        await run(`location.hash = '#/evals'`);
+        await until(() => has('[data-remove="prisma"]'), 'the card');
+        await click('[data-remove="prisma"]');
+        await see('#cleanup', /edited-with-a-rather-long-file-name-39\.md/);
+        assert.ok(await run(`(() => { const body = document.querySelector('#cleanup .dialog-body'); const buttons = [...document.querySelectorAll('#cleanup .dialog-actions .btn')];
+          const seen = () => buttons.every((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.btn') === b; });
+          const first = seen(); body.scrollTop = body.scrollHeight; return first && seen() && body.scrollTop > 0 && body.scrollWidth <= body.clientWidth; })()`), 'the list scrolls and the buttons stay');
+        for (const theme of ['light', 'dark']) {
+          await run(`document.documentElement.dataset.theme = '${theme}'`);
+          await wait(300);
+          const low = (await contrasts()).filter(([, ratio]) => ratio < 4.5);
+          assert.deepEqual(low, [], theme);
+        }
+      } finally {
+        checks.setup.notRelevant = before;
+        await run(`delete document.documentElement.dataset.theme`);
+        await send('Emulation.clearDeviceMetricsOverride');
+      }
+    });
+  }
+
+  // ---------- Fixing a failed check ----------
+
+  const HOSTILE = `Fill the blank in <img src=x onerror="window.pwned = 1">. Show me the change before making it.\n`
+    + Array.from({ length: 60 }, (_, i) => `File ${i}: .claude/rules-snippets/a-rather-long-file-name-that-has-to-wrap-${i}.md`).join('\n');
+  const withGap = async (prompt, fn) => {
+    const before = checks.setup.gaps[0].prompt;
+    checks.setup.gaps[0].prompt = prompt;
+    world.evals = true;
+    try { await fn(); } finally {
+      checks.setup.gaps[0].prompt = before;
+      await run(`delete document.documentElement.dataset.theme`);
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+  };
+  const openFixes = async (where) => {
+    await visit(where);
+    await run(`location.hash = '#/evals'`);
+    await until(() => has('[data-fix="g"]'), 'the card');
+  };
+  const status = () => run(`document.querySelector('#cleanup [role="status"]').textContent`);
+  const off = () => run(`document.querySelector('#cleanup [data-focus="run"]').getAttribute('aria-disabled')`);
+  // Every text in the dialog against what is painted behind it, and whether the buttons can be pressed.
+  const looks = async (width) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await run(`(() => { const body = document.querySelector('#cleanup .dialog-body'); const buttons = [...document.querySelectorAll('#cleanup .dialog-actions .btn')];
+      const seen = () => buttons.every((b) => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2).closest('.btn') === b; });
+      const first = seen(); body.scrollTop = body.scrollHeight; return first && seen() && body.scrollTop > 0 && body.scrollWidth <= body.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`), `wrapped, scrolling, buttons stay at ${width}px`);
+    for (const theme of ['light', 'dark']) {
+      await run(`document.documentElement.dataset.theme = '${theme}'`);
+      await wait(300);
+      assert.deepEqual((await contrasts()).filter(([, ratio]) => ratio < 4.5), [], `${theme} ${width}`);
+    }
+  };
+
+  it('shows a fix in a browser, with Close and Copy and nothing to send', async () => {
+    await withGap(HOSTILE, async () => {
+      await openFixes('/#abcdefghijklmnopqrstuvwxyz');
+      assert.equal(await text('[data-fix="g"]'), 'Show fix');
+      assert.ok(!(await run(`document.body.innerText.includes('Copy fix prompt')`)));
+      await run(`document.querySelector('[data-focus="fix-g"]').focus()`);
+      await key('Enter', 13);
+      await until(() => has('#cleanup[open]'), 'the fix');
+      assert.equal(await text('#cleanup h2'), 'A blank is unfilled');
+      await see('#cleanup .dialog-body p', /^It cannot start\. Your agent is asked to show you any change before making it\.$/);
+      assert.equal(await run(`document.querySelector('#cleanup pre').textContent`), HOSTILE);
+      assert.ok(await run('!document.querySelector("#cleanup img") && !window.pwned'), 'the prompt is text, never markup');
+      assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup .dialog-actions .btn')].map((b) => b.innerText)`), ['Close', 'Copy']);
+      assert.equal(await focused(), 'cancel');
+      await run(`navigator.clipboard.writeText = async (value) => { window.copied = value; }`);
+      await click('#cleanup [data-focus="copy"]');
+      await until(async () => (await status()) === 'Copied', 'Copied');
+      assert.equal(await run('window.copied'), HOSTILE);
+      for (const width of [480, 1440]) await looks(width);
+      await key('Escape', 27);
+      await until(async () => !(await has('#cleanup[open]')), 'it to close');
+      assert.equal(await focused(), 'fix-g');
+      // From the details panel: Escape closes the fix only, and focus returns there.
+      await click('[data-sheet="gap:g"]');
+      await until(() => has('#panel [data-fix="g"]'), 'the panel');
+      await run(`document.querySelector('#panel [data-fix="g"]').focus()`);
+      await key('Enter', 13);
+      await until(() => has('#cleanup[open]'), 'the fix');
+      await key('Escape', 27);
+      await until(async () => !(await has('#cleanup[open]')), 'it to close');
+      assert.ok(await has('#panel:not([hidden])'));
+      assert.equal(await focused(), 'sheetfix-g');
+    });
+  });
+
+  it('sends a fix from the panel to the named chat, once, and only when asked', async () => {
+    await withGap(HOSTILE, async () => {
+      await openFixes('/panel.html');
+      assert.equal(await text('[data-fix="g"]'), 'Apply fix');
+      await run(`document.querySelector('[data-focus="fix-g"]').focus()`);
+      await key('Enter', 13);
+      await until(() => has('#cleanup[open]'), 'the fix');
+      assert.deepEqual(await run(`[...document.querySelectorAll('#cleanup .dialog-actions .btn')].map((b) => b.innerText)`), ['Cancel', 'Copy', 'Send to chat']);
+      await until(async () => (await status()) === 'Goes to the chat “Tidy the docs”.', 'the chat name');
+      assert.equal(await focused(), 'cancel');
+      assert.ok(!(await has('#cleanup img')));
+      for (const width of [480, 1440]) await looks(width);
+      assert.equal(await run('window.chat.sends.length'), 0, 'nothing is sent by opening it');
+      await click('#cleanup [data-focus="cancel"]');
+      assert.equal(await focused(), 'fix-g');
+
+      await click('[data-focus="fix-g"]');
+      await until(async () => (await off()) === null, 'the chat');
+      await run('window.chat.wait = 200');
+      await run(`(() => { const b = document.querySelector('#cleanup [data-focus="run"]'); b.click(); b.click(); })()`);
+      await until(async () => !(await has('#cleanup[open]')), 'it to close');
+      assert.deepEqual(await run('window.chat.sends'), [{ text: HOSTILE, send: true }]);
+      await see('[data-sheet="gap:g"]', /Sent to chat/);
+      assert.equal(await focused(), 'fix-g');
+      assert.equal(await run(`document.getElementById('said').textContent`), 'Sent to chat');
+      // The next check says nothing about what was sent before it.
+      await click('[data-recheck]');
+      await until(async () => !/Sent to chat/.test(await text('[data-sheet="gap:g"]')), 'the chip to go');
+    });
+  });
+
+  it('says why a fix can’t be sent, keeps Copy, and never reports it sent', async () => {
+    await withGap('Fill the blank. Show me the change before making it.', async () => {
+      await openFixes('/panel.html');
+      await click('[data-focus="fix-g"]');
+      const sends = () => run('window.chat.sends.length');
+      const press = () => click('#cleanup [data-focus="run"]');
+      const says = (pattern) => until(async () => pattern.test(await status()), String(pattern));
+      await says(/Goes to the chat/);
+
+      // Known before the click: the button is off and pressing it does nothing.
+      for (const [open, pattern] of [['null', /No chat for this project is open yet\./], ['{ id: "s1", title: "Tidy the docs", busy: true }', /The chat is busy\./]]) {
+        await run(`window.chat.talk(${open})`);
+        await says(pattern);
+        assert.equal(await off(), 'true');
+        await press();
+      }
+      assert.equal(await sends(), 0);
+      // A chat with no title of its own is not named by its ID.
+      await run(`window.chat.talk({ id: 's9', title: 's9', busy: false })`);
+      await says(/^Goes to the open chat\.$/);
+      assert.equal(await off(), null);
+
+      // The list stops being ready between opening and the click: said once, Copy stays.
+      await run(`window.chat.list = 'error'`);
+      await press();
+      await says(/^The chat can’t be confirmed right now, so copy the prompt instead\.$/);
+      assert.equal(await off(), 'true');
+      assert.ok(await has('#cleanup[open] [data-focus="copy"]'));
+      // While it loads, nothing is said; the button comes back once it is ready.
+      await click('#cleanup [data-focus="cancel"]');
+      await run(`window.chat.list = 'loading'`);
+      await click('[data-focus="fix-g"]');
+      await until(async () => (await status()) === '' && (await off()) === 'true', 'the quiet wait');
+      await run(`window.chat.list = 'ready'`);
+      await says(/Goes to the open chat/);
+      assert.equal(await off(), null);
+      assert.equal(await sends(), 0);
+
+      // Said by the host after the click. The dialog stays, with Copy.
+      let count = 0;
+      for (const [set, pattern] of [['result = "no-model"', /no model/], ['result = "skipped"', /didn’t send it/], ['result = "failed"', /couldn’t send it/],
+        ['error = "SESSION_BUSY"', /busy/], ['error = "NOT_GRANTED"', /Settings → Extensions/], ['error = "UNSUPPORTED"', /This OpenChamber can’t send it/], ['error = "HOST_TIMEOUT"', /may have been sent/]]) {
+        await run(`Object.assign(window.chat, { result: 'sent', error: null }); window.chat.${set}`);
+        await press();
+        count += 1;
+        await says(pattern);
+        assert.equal(await sends(), count, set);
+        assert.ok(await has('#cleanup[open] [data-focus="copy"]'), set);
+      }
+      assert.ok(!(await run(`document.body.innerText.includes('Sent to chat')`)));
+
+      // The chat moves to another project: the fix stays, can be copied, and can't be sent.
+      await run(`window.chat.error = null; window.switchTo('/b')`);
+      await says(/The project changed\./);
+      assert.equal(await off(), 'true');
+      await press();
+      assert.equal(await sends(), count);
+      // Back again, the fix opened before stays dead.
+      await run(`window.switchTo('/a'); window.chat.talk(window.chat.open)`);
+      await says(/The project changed\./);
+      assert.equal(await off(), 'true');
+      await click('#cleanup [data-focus="cancel"]');
+    });
+  });
+
+  it('offers Copy instead of cutting a prompt that is too long', async () => {
+    await withGap('x'.repeat(16001), async () => {
+      await openFixes('/panel.html');
+      await click('[data-focus="fix-g"]');
+      assert.match(await status(), /too long to send/);
+      assert.equal(await off(), 'true');
+      await click('#cleanup [data-focus="run"]');
+      assert.equal(await run('window.chat.sends.length'), 0);
+      await click('#cleanup [data-focus="cancel"]');
+    });
+  });
+
+  // ---------- Dragging the board sideways ----------
+
+  const mouse = (type, x, y, held = 1) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : held, clickCount: 1, pointerType: 'mouse' });
+  const across = () => run(`document.querySelector('.board').scrollLeft`);
+  // Points in the board: on the job's card, and on empty space below the cards.
+  const spots = () => run(`(() => { const b = document.querySelector('.board').getBoundingClientRect(); const c = document.querySelector('.board button.card').getBoundingClientRect();
+    const mid = (from, to) => (Math.max(0, from) + Math.min(innerWidth, to)) / 2;
+    return { card: [mid(c.left, c.right), c.top + 20], empty: [mid(b.left, b.right), b.bottom - (document.querySelector('.board').offsetHeight - document.querySelector('.board').clientHeight) - 4] }; })()`);
+  async function board() {
+    world.job.stage = 'review';
+    await open();
+    await click('[data-nav="jobs"]');
+    await until(() => has('[data-focus="layout-board"]'), 'Jobs');
+    await click('[data-focus="layout-board"]');
+    await until(() => has('.board button.card'), 'the board');
+    await run(`document.querySelector('.board').scrollLeft = 0`);
+  }
+  async function drag([x, y], dx, release = true) {
+    await mouse('mouseMoved', x, y, 0);
+    await mouse('mousePressed', x, y);
+    for (const step of [0.5, 1]) await mouse('mouseMoved', x + dx * step, y);
+    if (release) await mouse('mouseReleased', x + dx, y);
+  }
+  const press = async (at, dx = 0) => { await drag(at, dx); await wait(50); };
+  const opened = () => run(`!document.querySelector('#panel').hidden`);
+  const cursor = (selector) => run(`getComputedStyle(document.querySelector('${selector}')).cursor`);
+  const sized = async (width, body) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    try { await body(); } finally { await send('Emulation.clearDeviceMetricsOverride'); }
+  };
+
+  it('drags the board from empty space and from a card, without opening it', async () => {
+    await board();
+    const at = await spots();
+    await mouse('mouseMoved', ...at.empty, 0);
+    assert.equal(await cursor('.board'), 'grab');
+    assert.equal(await cursor('.board button.card'), 'pointer');
+    await drag(at.empty, -120, false);
+    assert.equal(await across(), 120);
+    assert.equal(await cursor('.board'), 'grabbing');
+    await mouse('mouseReleased', at.empty[0] - 120, at.empty[1]);
+    await wait(50);
+    assert.equal(await across(), 120, 'stays where it was let go');
+    assert.equal(await cursor('.board'), 'grab');
+    await press((await spots()).card, 60);
+    assert.equal(await across(), 60);
+    assert.equal(await opened(), false, 'the click after a drag is not a click');
+    assert.equal(await run(`String(getSelection())`), '');
+    await press((await spots()).card);
+    await until(opened, 'the next normal click');
+  });
+
+  it('takes a small movement as a click', async () => {
+    await board();
+    await press((await spots()).card, -3);
+    assert.equal(await across(), 0);
+    await until(opened, 'the job');
+  });
+
+  it('ends a drag released outside the board or window, or on losing focus', async () => {
+    await board();
+    for (const [x, y] of [[700, 5], [-200, -100]]) {
+      const from = (await spots()).empty;
+      await drag(from, -80, false);
+      await mouse('mouseMoved', x, y);
+      await mouse('mouseReleased', x, y);
+      const left = await across();
+      assert.ok(left > 0);
+      await mouse('mouseMoved', from[0] - 300, from[1], 0);
+      assert.equal(await across(), left);
+      assert.ok(await run(`!document.documentElement.hasAttribute('data-board-drag')`));
+      await run(`document.querySelector('.board').scrollLeft = 0`);
+    }
+    const from = (await spots()).card;
+    await drag(from, -80, false);
+    await run(`window.dispatchEvent(new Event('blur'))`);
+    await mouse('mouseMoved', from[0] - 200, from[1]);
+    assert.equal(await across(), 80);
+    await mouse('mouseReleased', from[0] - 80, from[1]);
+    await wait(50);
+    assert.equal(await opened(), false);
+  });
+
+  it('carries on through a refresh, and keeps the place afterwards', async () => {
+    await board();
+    const [x, y] = (await spots()).card;
+    await drag([x, y], -100, false);
+    world.job.feature = 'A job, renamed';
+    await see('.board', /renamed/);
+    assert.equal(await across(), 100);
+    await mouse('mouseMoved', x - 140, y);
+    assert.equal(await across(), 140);
+    await mouse('mouseReleased', x - 140, y);
+    world.job.feature = 'Renamed again';
+    await see('.board', /Renamed again/);
+    assert.equal(await across(), 140);
+    assert.equal(await opened(), false);
+  });
+
+  it('does nothing on a board that fits', () => sized(3000, async () => {
+    await board();
+    const at = await spots();
+    await mouse('mouseMoved', ...at.empty, 0);
+    assert.notEqual(await cursor('.board'), 'grab');
+    await press(at.card, -40);
+    await until(opened, 'an ordinary click');
+  }));
+
+  it('scrolls to a card the keyboard reaches, and keeps the board focused through a refresh', () => sized(480, async () => {
+    await board();
+    await run(`document.querySelector('.board').focus()`);
+    world.job.feature = 'A job, renamed';
+    await see('.board', /renamed/);
+    assert.ok(await run(`document.activeElement.classList.contains('board')`), 'the board keeps focus');
+    for (let i = 0; i < 12 && !await run(`document.activeElement.matches('button.card')`); i += 1) await tap('Tab', 'Tab', 9);
+    assert.ok(await run(`(() => { const c = document.activeElement.getBoundingClientRect(); const mid = c.left + c.width / 2; return mid > 0 && mid < innerWidth; })()`), 'the card is in view');
+    assert.ok(await across() > 0);
+  }));
+
+  // ---------- Needs you as a board ----------
+
+  const columns = () => run(`[...document.querySelectorAll('.board .column')].map((el) => el.getAttribute('aria-label') + ':' + el.querySelectorAll('button.card').length)`);
+  async function needsBoard(extra = {}) {
+    Object.assign(world.job, { blocked: [{ decisionID: 'd-blocked', kind: 'question', repair: 'Restore notes.md and publish it again.' }], ...extra });
+    await open();
+    await click('[data-layout="board"]');
+    await until(() => has('.board button.card'), 'the board');
+  }
+
+  it('shows Needs you as a board, keeps the choice apart from Jobs, and folds its columns', async () => {
+    await needsBoard();
+    assert.deepEqual(await columns(), ['For you:1', 'Can’t answer yet:1', 'Recently answered:1']);
+    await click('[data-column="For you"]');
+    await until(() => run(`document.querySelector('.board .column').classList.contains('collapsed')`), 'folded');
+    await click('[data-nav="jobs"]');
+    await until(() => has('[data-focus="layout-list"][aria-pressed="true"]'), 'Jobs still a list');
+    await click('[data-nav="needs"]');
+    await until(() => has('.board .column.collapsed'), 'the board again, still folded');
+  });
+
+  it('copies from a card’s footer without opening the job, and opens it from the card', async () => {
+    await needsBoard();
+    await click('.board .with-action [data-copy]');
+    await wait(100);
+    assert.equal(await opened(), false);
+    await click('.board .with-action button.card');
+    await until(opened, 'the job');
+  });
+
+  it('moves an answered card to Recently answered and keeps the count right', async () => {
+    await needsBoard({ blocked: [] });
+    world.job.pending = [];
+    world.job.history = [spec, { ...answered('d1', ['one']), delivery: 'picked_up', requiresPickup: false }];
+    await until(async () => (await columns()).join() === 'For you:0,Recently answered:1', 'the move');
+    await see('.board', /Nothing is waiting for you/);
+    assert.doesNotMatch(await text('[data-nav="needs"]'), /\d/);
+    await until(() => run(`!document.querySelector('.motion-ghost')`), 'the card to land');
+    assert.equal(await run(`getComputedStyle(document.querySelector('.board button.card').parentElement).opacity`), '1');
+  });
+
+  it('shows a card reached by Tab or the arrows whole', () => sized(480, async () => {
+    await needsBoard({ history: [spec, { ...answered('d0', ['one']), delivery: 'picked_up', requiresPickup: false }] });
+    const whole = () => run(`(() => { const c = document.activeElement.getBoundingClientRect(); const b = document.querySelector('.board').getBoundingClientRect(); return c.left >= b.left - 1 && c.right <= b.right + 1; })()`);
+    await run(`document.querySelector('.board').focus()`);
+    let seen = 0;
+    for (let i = 0; i < 20 && seen < 3; i += 1) {
+      await tap('Tab', 'Tab', 9);
+      if (!await run(`Boolean(document.activeElement.closest('.board'))`)) break;
+      if (await run(`document.activeElement.matches('button.card')`)) { seen += 1; assert.ok(await whole(), 'by Tab'); }
+    }
+    assert.equal(seen, 3);
+    await tap('ArrowLeft', 'ArrowLeft', 37);
+    assert.ok(await whole(), 'by arrow');
+  }));
+
+  it('shows Copy and no answer for a job whose agent never asked, on the job too', async () => {
+    Object.assign(world.job, { stage: 'awaiting-spec', pending: [], history: [], blocked: [{ decisionID: '', kind: 'spec_confirmation', subjectID: '', publishedAt: AT, reason: 'not_published', repair: 'Publish spec_confirmation for job.', notice: { digest: '', status: 'not_sent', deliverable: false } }] });
+    await open();
+    await click('main button.card');
+    await see('#panel', /Your agent hasn’t sent you anything to answer yet/);
+    assert.doesNotMatch(await text('#panel'), /Spec ready for you|Send response/);
+    assert.ok(await has('#panel [data-copy="copy-tell-job-unpublished"]'));
+    assert.ok(!await has('#panel form') && !await has('#panel [data-action="send"]'));
+  });
+
+  it('says a send was refused once, beside a notice that stays', async () => {
+    const notice = { digest: 'sha256:one', status: 'not_sent', deliverable: true };
+    const changed = { decisionID: 'd1', kind: 'question', subjectID: 's', publishedAt: AT, reason: 'changed_subject', repair: 'Restore plan.md.', notice };
+    Object.assign(world.job, { pending: [], blocked: [changed] });
+    world.reply = 'superseded';
+    await open();
+    const once = async (where) => assert.equal((await text(where)).match(/nothing was sent/gi)?.length, 1, where);
+    await click('main [data-repair]');
+    await see('#main', /nothing was sent/i);
+    await once('#main');
+    await click('[data-layout="board"]');
+    await until(() => has('.board'), 'the board');
+    await once('#main');
+  });
+
+  // ---------- Short messages under "Can't answer yet" ----------
+
+  const LONG = `Restore or update docs/features/${'a-very-long-folder-name/'.repeat(8)}report.md and republish acceptance for job.`;
+  const stoppedBy = (repair, deliverable) => ({ decisionID: 'd-long', kind: 'question', subjectID: 's', publishedAt: AT, reason: 'changed_subject', repair, notice: { digest: 'sha256:l', status: 'not_sent', deliverable } });
+  const MESSAGE = '#app li.with-action .terminal';
+  const lines = () => run(`(() => { const el = document.querySelector('${MESSAGE}'); const s = getComputedStyle(el); return Math.round((el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / parseFloat(s.lineHeight)); })()`);
+  const at = (selector) => run(`(() => { const el = document.querySelector('${selector}'); el.scrollIntoView({ block: 'center', inline: 'nearest' }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  async function needsStopped(block, layout) {
+    Object.assign(world.job, { pending: [], history: [], blocked: [block] });
+    await open();
+    await click(`[data-layout="${layout}"]`);
+    await until(() => has(MESSAGE), 'the message');
+  }
+
+  for (const [layout, width] of [['board', 1440], ['board', 480], ['list', 480]]) {
+    it(`cuts a long message to two lines on the ${layout} at ${width}px, and opens all of it from anywhere on the card`, () => sized(width, async () => {
+      await needsStopped(stoppedBy(LONG, false), layout);
+      assert.equal(await lines(), 2);
+      assert.match(await text('#app li.with-action'), /Your agent isn’t connected, so copy this to it\./);
+      assert.match(await run(`document.querySelector('#app li.with-action button.card').textContent`), /Opens the full message/);
+      assert.equal(await run(`document.querySelectorAll('button button').length`), 0);
+      // The button copies all of it and opens nothing.
+      await run(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copied = t; } } })`);
+      const copy = await at('#app li.with-action [data-copy]');
+      await press(copy);
+      await until(() => run(`window.copied`), 'the copy');
+      assert.equal(await run(`window.copied`), LONG);
+      assert.equal(await opened(), false);
+      await press(await at(MESSAGE));
+      await until(opened, 'the job, from a press on the message');
+      assert.ok((await text('#panel .terminal')).replaceAll('\n', '').includes(LONG));
+      assert.ok(await run(`(() => { const el = document.querySelector('#panel .terminal'); return el.scrollHeight <= el.clientHeight + 1; })()`), 'all of it shows');
+      assert.ok(await has('#panel [data-copy]'));
+    }));
+  }
+
+  it('opens from the keyboard, and Send response on the card sends without opening', () => sized(1440, async () => {
+    await needsStopped(stoppedBy(LONG, true), 'board');
+    await press(await at('#app li.with-action [data-repair]'));
+    await until(() => world.posts.length === 1, 'the send');
+    assert.equal(await opened(), false);
+    await run(`document.querySelector('#app li.with-action button.card').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await until(opened, 'the job');
+    await until(() => has('#panel .notice .terminal'), 'the notice in the opened job');
+  }));
+
+  it('leaves a short message and the wide list as they are', () => sized(1440, async () => {
+    await needsStopped(stoppedBy('Restore it.', true), 'board');
+    assert.equal(await lines(), 1);
+    await needsStopped(stoppedBy(LONG.repeat(3), true), 'list');
+    assert.ok(await lines() > 2);
+  }));
+});

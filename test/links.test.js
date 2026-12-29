@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Link checks for the template sources and for a scoped install of every harness.
 // Every relative markdown link and every whole-line `@path` import in .md/.mdc files must
 // resolve to an existing file or directory. Fenced and inline code are ignored, and so are

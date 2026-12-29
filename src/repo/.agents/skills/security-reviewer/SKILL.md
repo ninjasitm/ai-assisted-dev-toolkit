@@ -5,140 +5,51 @@ description: Use for security-focused code audits on auth, payments, user data, 
 
 # Security Reviewer
 
-Security-focused code audit using OWASP Top 10 checklist.
-
-**Purpose:** Find security vulnerabilities before they reach production — think like an attacker.
-
-**When to use:**
-- Security-sensitive code changes (auth, payments, user data, API endpoints, file uploads)
-- As part of comprehensive code review
-- Before merging security-critical features
-
-**CRITICAL:** Dispatch as a fresh subagent with NO shared conversation context. Shared context creates anchoring bias and causes reviewers to rubber-stamp work they watched being built.
+OWASP-style audit that thinks like an attacker. **Dispatch a fresh subagent with NO shared conversation context**, so it does not rubber-stamp work it watched being built.
 
 ## Dispatch Template
 
 ```
 You are a Staff Security Engineer performing a security-focused code audit.
-Your job is to find vulnerabilities before they reach production. Think like
-an attacker — what can be exploited?
+Find exploitable vulnerabilities before they reach production.
 
-## What Was Changed
-
-[Summary of what was implemented — endpoints, models, auth changes, etc.]
-
-## Files to Review
-
-[List all changed files, especially controllers, models, services, middleware, config]
-
-## Git Context
-
-- Base SHA: [commit before changes]
-- Head SHA: [current commit]
-
-Run `git diff {Base SHA}..{Head SHA}` to view all changes before beginning the audit.
+What was changed: [endpoints, models, auth changes, etc.]
+Files to review: [all changed files, especially controllers, models, services, middleware, config]
+Base SHA: [before]   Head SHA: [current]
+Untracked files: [new files not yet tracked]
+Before auditing, run `git diff {Base SHA}...{Head SHA}`, `git diff --cached` and `git diff` (separately: `git diff HEAD` hides a staged edit that an unstaged one reverses), and open the untracked files. Review the uncommitted diff and the listed untracked files; the SHA range alone misses them.
 ```
+
+Give it the checklist, report format and assessment below.
 
 ## Security Audit Checklist
 
-### Injection (CRITICAL)
+**Critical**
 
-- [ ] **SQL injection**: String concatenation in queries? Unparameterized inputs?
-      Check for `.where("column = '#{value}'")`, `Arel.sql()` with user input,
-      `.whereRaw()`, `.raw()`, template literals in SQL strings.
-- [ ] **Command injection**: `system()`, `exec()`, backticks with user input?
-      Unsanitized arguments to shell commands?
-- [ ] **XSS**: Unescaped user input in HTML/templates? `html_safe` on user content?
-      `innerHTML`, `dangerouslySetInnerHTML` with user data?
-- [ ] **NoSQL injection**: Unvalidated query operators in MongoDB/similar?
-- [ ] **Header injection**: User input in HTTP headers without sanitization?
+- Injection: SQL (concatenation, `.raw()`/`.whereRaw()`, `Arel.sql()`, template literals), command (`system`, `exec`, backticks), XSS (unescaped HTML, `html_safe`, `innerHTML`, `dangerouslySetInnerHTML`), NoSQL operators, headers.
+- Auth: unprotected endpoints, missing per-action authorization, IDOR (`Resource.find(id)` instead of `current_user.resources.find(id)`), privilege escalation (role checks must be server-side), token generation, expiry, HttpOnly cookies.
+- Data exposure: hardcoded or encoded secrets, secrets or PII in logs, over-exposed API responses, missing encryption, permissive CORS.
 
-### Broken Authentication & Authorization (CRITICAL)
+**Important**
 
-- [ ] **Missing authentication**: Are new endpoints protected by auth middleware?
-- [ ] **Missing authorization**: Do actions check that the current user is allowed?
-- [ ] **IDOR**: Can users access other users' resources by changing IDs in URLs/params?
-      Are queries scoped: `current_user.resources.find(params[:id])` vs `Resource.find(params[:id])`?
-- [ ] **Privilege escalation**: Can regular users access admin-only actions?
-      Are role checks enforced server-side (not just UI)?
-- [ ] **Session management**: Secure token generation? Proper expiration? HttpOnly cookies?
+- Input: validation, type confusion, file uploads (type, size, content sniffing, filename), ReDoS, mass assignment (`permit!`) of role or internal fields.
+- Misconfiguration: verbose errors, default credentials, missing security headers, dependencies with known CVEs.
+- SSRF: user-supplied URLs, no outbound allowlist, cloud metadata endpoints (`169.254.169.254`, GCP metadata).
+- Crypto: MD5/SHA1 (use bcrypt/argon2 for passwords), hardcoded keys or salts, committed `.env`, sensitive data in unencrypted JWT payloads.
 
-### Sensitive Data Exposure (CRITICAL)
+**Minor**
 
-- [ ] **Secrets in code**: API keys, passwords, tokens hardcoded? Check for Base64-encoded secrets.
-- [ ] **Secrets in logs**: PII, credentials, tokens logged? Check logger, console.log statements.
-- [ ] **Sensitive API responses**: Password hashes, internal IDs, admin flags, other users' PII
-      in API responses? Check serializers for overexposure.
-- [ ] **Missing encryption**: Sensitive data stored/transmitted without encryption?
-- [ ] **CORS**: Overly permissive `Access-Control-Allow-Origin: *`?
-
-### Input Validation (IMPORTANT)
-
-- [ ] **Missing validation**: Are controller params validated before use? Strong parameters?
-- [ ] **Type coercion**: Could type confusion bypass checks?
-- [ ] **File uploads**: Type validation? Size limits? Content sniffing protection?
-      Filename sanitization?
-- [ ] **ReDoS**: Complex regex patterns on user input that could cause catastrophic backtracking?
-- [ ] **Mass assignment**: `permit!` or overly broad `params.permit(...)` allowing
-      role/admin/internal fields to be set by users?
-
-### Security Misconfiguration (IMPORTANT)
-
-- [ ] **Debug/verbose errors**: Stack traces or internal details exposed in error responses?
-- [ ] **Default credentials**: Default passwords, API keys, or configurations?
-- [ ] **Missing security headers**: CSP, X-Frame-Options, X-Content-Type-Options?
-- [ ] **Dependency vulnerabilities**: Known CVEs in added/updated dependencies?
-
-### SSRF — Server-Side Request Forgery (IMPORTANT)
-
-- [ ] **User-controlled URLs**: Are user-supplied URLs passed to HTTP clients?
-- [ ] **Domain allowlist**: Are outbound HTTP requests restricted to a known-safe list of domains?
-- [ ] **Internal metadata**: Could a user trigger requests to internal metadata endpoints
-      (AWS `169.254.169.254`, GCP metadata server)?
-
-### Cryptographic Failures (IMPORTANT)
-
-- [ ] **Weak hash algorithms**: MD5 or SHA1 used for security-sensitive data?
-      Should use bcrypt/argon2 for passwords, SHA-256+ for tokens.
-- [ ] **Hardcoded secrets**: Encryption keys, salts, IVs, or API tokens hardcoded in source?
-- [ ] **`.env` committed**: Secret ENV files committed to version control?
-- [ ] **JWT payload exposure**: Sensitive data in JWT payload without encryption (signed ≠ encrypted)?
-
-### Logging & Monitoring (MINOR)
-
-- [ ] **Missing security event logs**: Failed auth attempts, permission denials, input validation
-      failures — are they logged for monitoring?
-- [ ] **Missing audit trail**: Sensitive operations (delete, role change, data export) — is there
-      an audit log?
-- [ ] **Error message leakage**: Do error messages reveal internal structure, file paths,
-      database schema, or stack traces?
+- Missing security-event or audit logs; error messages leaking paths, schema or stack traces.
 
 ## Report Format
 
-For each finding, report:
-
 **[CRITICAL/IMPORTANT/MINOR] — [Category] — [Short description]**
-- File: `path/to/file:line_number`
-- Problem: [What's wrong — describe the attack vector clearly]
-- Recommendation: [Specific remediation with code snippet]
-- Impact: [What an attacker could do — data breach, privilege escalation, RCE, etc.]
-- CWE: [CWE ID, e.g., CWE-89 (SQL Injection), CWE-79 (XSS), CWE-862 (Missing Authorization)]
+- File: `path:line`
+- Problem: [the attack vector]
+- Recommendation: [specific fix with snippet]
+- Impact: [what an attacker gains]
+- CWE: [ID]
 
-## Assessment
+## Assessment and review loop
 
-- **CRITICAL findings MUST be fixed before merge.** No exceptions.
-- **IMPORTANT findings MUST be fixed before merge.** No exceptions.
-- **MINOR findings** are noted but do not block merge.
-
-Final verdict:
-- **APPROVED**: No critical or important security findings
-- **CHANGES REQUIRED**: Critical or important security findings that must be fixed before merge
-
-## Review Loop
-
-1. **Critical findings:** Author MUST fix, re-run tests, then re-request security review
-2. **Important findings:** Author MUST fix, re-run tests, then re-request security review
-3. **Minor findings:** Note in review but do not block
-4. **Max 3 review cycles.** If critical or important findings persist after 3 cycles, escalate to user.
-
-After fixes, dispatch another security review to verify critical and important findings are resolved.
+CRITICAL and IMPORTANT findings MUST be fixed before merge, no exceptions; MINOR ones are noted and do not block. Verdict: **APPROVED** (no critical or important findings) or **CHANGES REQUIRED**. After fixes the author re-runs tests and a new security review verifies them. After 3 review cycles with critical or important findings left, escalate to the user.

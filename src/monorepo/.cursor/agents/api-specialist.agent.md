@@ -1,5 +1,5 @@
 ---
-description: "Design and implement API architecture, documentation, and developer experience."
+description: "API contracts: REST, GraphQL, OpenAPI specs, versioning, SDKs and API docs. Not for the server or storage behind them (backend-architect)."
 globs:
 alwaysApply: agent
 ---

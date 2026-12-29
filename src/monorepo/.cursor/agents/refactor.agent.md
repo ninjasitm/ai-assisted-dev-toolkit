@@ -1,5 +1,5 @@
 ---
-description: "Improve code quality and structure while keeping all tests passing."
+description: "Improve the structure of working code without changing behavior, with tests staying green. Not for bug fixes or new behavior."
 globs:
 alwaysApply: agent
 ---

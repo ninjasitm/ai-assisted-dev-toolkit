@@ -2,3 +2,4 @@
 - Types: feat, fix, docs, refactor, test, chore, style, perf.
 - Include ticket reference when applicable: `feat(auth): add login flow [{{ISSUE_PREFIX}}-123]`.
 - Follow the PR template for pull requests.
+- Scope commits to the affected app or package, for example `feat({{APP_NAME_1}}): add search`.

@@ -1,157 +1,60 @@
 # Review Pull Request
 
-Conduct comprehensive code review for pull requests with structured fix tracking.
-
-> **📋 Builds on [review.md](review.md)** — Uses the same review categories and report format. This prompt adds PR-specific workflows: comment retrieval, fix tracking, and thread resolution.
+Review a PR with tracked fixes. **Builds on [review.md](review.md)** (categories, report format), adding comment retrieval, fix tracking and thread resolution.
 
 ## Usage
 
 ```bash
-/review-pr 42
-/review-pr <PR-or-MR-url>
+/nitm:review-pr 42
+/nitm:review-pr <PR-or-MR-url>
 ```
 
-## Orchestrator Checkpoint
-
-> **🛑 For large PRs** (10+ files or 3+ domains): Dispatch specialist reviewers in parallel:
->
-> - **Backend Architect** → architecture, API design, database
-> - **Frontend Developer** → UI, components, accessibility
-> - **Reviewer** → code quality, SOLID, DRY
-> - **Documenter** → documentation completeness
->   Each reviewer returns findings independently; the orchestrator merges results.
->   See `.claude/rules-snippets/subagent-workflow.md` for patterns.
+Large PRs (10+ files or 3+ domains): dispatch parallel specialists as in review.md.
 
 ## Process
 
-1. **Load PR Context**:
-   - Get PR details (title, description, changed files)
-   - Extract issue reference if available
-   - Load and follow the `code-review` skill for the PR diff rule. Get the PR diff and file changes from the PR host for the PR's base and head. Do not use the local working tree or local branch
-   - Evidence boundary: the PR host's base-to-head diff plus the PR's own comments and threads. Staged, unstaged, untracked, and local-branch files are not review input. If the PR diff cannot be fetched, stop and report it
-   - **CRITICAL — Comment Retrieval Strategy**:
-     1. **Use issue tracker MCP tools** (preferred) to retrieve ALL comments:
-        - Get PR/MR details and review comments
-        - Get the active PR/MR context
-        - Fetch **top-level conversation comments** (often missed!)
-        - Fetch **inline review comments** (comments on specific lines of code)
-        - Fetch **pending review comments** (from in-progress reviews)
-     2. **If MCP tools fail or unavailable**, fall back to the CLI — see the `issue-tracker` skill (`.agents/skills/issue-tracker/SKILL.md`) for your tracker's API commands.
-     3. **Always check BOTH** top-level conversation comments AND inline review comments — agents commonly miss top-level comments by only checking inline review comments
-   - Identify which comments are **unresolved/open** vs already resolved
+1. **Load PR Context**: title, description, changed files, issue reference.
+   - Load and follow the `code-review` skill for the PR diff rule. Get the PR diff and file changes from the PR host for the PR's base and head. Do not use the local working tree or local branch.
+   - Evidence boundary: the PR host's base-to-head diff plus the PR's own comments and threads. Staged, unstaged, untracked, and local-branch files are not review input. If the PR diff cannot be fetched, stop and report it.
+   - Retrieve ALL comments: top-level conversation comments (often missed), inline and pending review comments, via tracker MCP tools, else the forge CLI skill (`gh-cli`, `glab-cli` or `bkt-cli`), or `issue-tracker` if present. Note which are unresolved.
 
-2. **Review PR Comments from ALL Reviewers**:
-   - **CRITICAL**: Use `manage_todo_list` tool to create comprehensive todo list
-   - Extract and categorize ALL **unresolved/open** PR comments by severity:
-     - Critical (blocking issues)
-     - High Priority (should be fixed before merge)
-     - Medium Priority (important improvements)
-   - For each comment:
-     - Summarize the reviewer's feedback
-     - Assess confidence in the resolution — can you fix this with high confidence?
-     - **If the comment is unclear, ambiguous, or you cannot determine the right fix**:
-       - **STOP and ask the user for clarification** before proceeding
-       - Present 2-3 recommended solutions with trade-offs for each
-       - Explain what you understand and what is unclear
-       - Do NOT guess at a fix when the intent is ambiguous
-     - If confident, propose a resolution plan with 99.9% confidence level
-     - Add to todo list with appropriate status
+2. **Triage unresolved comments from ALL reviewers** into a todo list (`manage_todo_list`), by severity (Critical, High, Medium), each with summary, confidence and proposed resolution. If a comment is unclear or you cannot determine the fix, **STOP and ask the user**, with 2-3 options and trade-offs; never guess.
 
-3. **Verify Requirements**:
-   - Load and follow the `code-review` skill for the requirements source. If none applies, mark the requirements-fit lens not assessed
-   - Check task completion against acceptance criteria
-   - Verify all requirements met, or record each gap as a finding
+3. **Verify requirements**: Load and follow the `code-review` skill for the requirements source. If none applies, mark the requirements-fit lens not assessed. Record each unmet criterion as a finding.
 
-4. **Apply Review Checklist**:
-   - Apply all review categories from [review.md](review.md) (Architecture & Patterns, Functionality, Code Quality, Error Handling, Security, Performance, Testing, Documentation)
-   - Add all identified issues to todo list
+4. **Apply all categories** from review.md, adding issues to the list. Each suggestion says why, with an example.
 
-5. **Review Decision**:
-   - **✅ Approve**: All criteria met, ready for merge
-   - **❌ Request Changes**: Blocking issues found
-   - **💬 Comment**: Non-blocking suggestions only
+5. **Decide**: **✅ Approve**: All criteria met, ready for merge. **❌ Request Changes**: blocking issues. **💬 Comment**: non-blocking only.
 
-6. **Provide Actionable Improvements**:
-   - For each suggestion:
-     - Provide clear explanation of why improvement is needed
-     - Include specific code examples or patterns
-     - Reference best practices or conventions
-
-7. **Output Format**:
-
-   Use the standard report format from [review.md](review.md), including its Lenses block (scope is the PR diff), with these PR-specific additions:
+6. **Report** in review.md's format, including its Lenses block (scope: PR diff), plus:
 
    ```markdown
    ## Review Summary
 
    **Decision**: [✅ Approve | ❌ Request Changes | 💬 Comment]
-
-   [Concise 2-3 sentence summary of review findings]
+   [2-3 sentences]
 
    ## PR Comments & Resolution Plan
 
-   | Severity | Reviewer | Comment   | Resolution Plan | Confidence |
-   | -------- | -------- | --------- | --------------- | ---------- |
-   | Critical | @user    | [Summary] | [Plan]          | 99.9%      |
-   | High     | @user    | [Summary] | [Plan]          | 99.9%      |
-   | Medium   | @user    | [Summary] | [Plan]          | 99.9%      |
+   | Severity | Reviewer | Comment | Resolution Plan | Confidence |
+   | -------- | -------- | ------- | --------------- | ---------- |
 
    ## Code Quality Findings
 
-   [Use the standard categories from review.md: Architecture & Patterns, Functionality, Code Quality, Error Handling, Security, Performance, Testing, Documentation]
-
    ## Action Items Checklist
 
-   - [ ] Fix: [Critical issue 1]
-   - [ ] Fix: [Critical issue 2]
-   - [ ] Address: [High priority comment]
-   - [ ] Improve: [Medium priority suggestion]
+   - [ ] Fix: [issue]
 
    ## Fixes Applied
 
-   _After fixes are implemented, populate this table with every change made:_
-
-   | File              | Issue                           | Fix                              |
-   | ----------------- | ------------------------------- | -------------------------------- |
-   | `ExampleFile.php` | Missing import → fatal error    | Added `use Namespace\ClassName;` |
-   | `ExampleFile.php` | Unreachable code after `return` | Removed dead `break` statements  |
-   | `AnotherFile.php` | Field missing from `$casts`     | Added `'field' => 'datetime'`    |
-
-   Every fix must appear in this table — one row per file+issue pair.
+   | File | Issue | Fix |
+   | ---- | ----- | --- |
    ```
 
-8. **Report Review Status**:
-   - Review decision with clear justification
-   - Summary of key findings by severity
-   - Inline comments for specific code locations
-   - Todo list status showing progress
-   - Next steps if changes requested
+   After fixing, every fix gets one row per file+issue pair. Draft inline comments for specific lines, and next steps.
 
-9. **Confirm Execution Plan**
-   - If there are changes, ask the user to confirm the execution plan with a (Y/n)
+7. **Confirm Execution Plan**: if there are changes, ask the user to confirm (Y/n) before fixing. That covers fixes only. **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action.** Posting review comments needs authorization; replying to and resolving threads an authorized push completed does not.
 
-10. **If the plan is confirmed, proceed with fix Tracking with Internal Todo List**:
-    - **Before Starting Work**:
-      - Use `manage_todo_list` to create comprehensive list of ALL fixes:
-        - PR comments requiring fixes (by severity)
-        - Code quality issues
-        - Potential bugs or security concerns
-        - Performance improvements
-    - **During Implementation**:
-      - Mark ONE todo as `in-progress` before starting
-      - Complete the specific fix
-      - Test the fix (if applicable)
-      - Mark todo as `completed` IMMEDIATELY after finishing
-      - Move to next todo and repeat
-    - **Never batch completions** - mark each done immediately
+8. **Fix** from the todo list, one item `in-progress` at a time, tested and marked done immediately.
 
-11. **Resolve PR Comment Threads After Fixing**:
-    - **CRITICAL**: After each comment is addressed and the fix is pushed:
-      1. **Resolve the comment thread** via your issue tracker's tools:
-         - Use the issue tracker MCP tools to submit a review resolving threads
-         - Or reply to each resolved thread with a brief summary of what was fixed
-         - Or use the CLI — see the `issue-tracker` skill for your tracker's API commands
-      2. **If a comment could NOT be addressed**:
-         - Reply to the thread explaining why (e.g., out of scope, needs more context, trade-off decision)
-         - Ask the user whether to leave it open or resolve with an explanation
-      3. **Verify resolution** — after pushing, confirm the comment threads show as resolved in the PR
+9. **Resolve PR Comment Threads After Fixing** (only once the fix is pushed; no separate question): **Resolve the comment thread** via your issue tracker's tools (MCP, a reply saying what was fixed, or the CLI skill from step 1). Resolve only threads the pushed change really fixed. Leave the others open, tell the user why, and ask before replying on them. Verify threads show as resolved.

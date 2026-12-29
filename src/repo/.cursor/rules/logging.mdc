@@ -3,9 +3,4 @@ description: Structured logging conventions for {{PROJECT_NAME}}
 globs:
 alwaysApply: agent
 ---
-
-# Logging Standards
-
-Follow structured logging conventions and best practices.
-
-**CRITICAL: READ:** [.claude/rules-snippets/logging.md](../../.claude/rules-snippets/logging.md)
+Read and follow [logging](../../.claude/rules-snippets/logging.md).

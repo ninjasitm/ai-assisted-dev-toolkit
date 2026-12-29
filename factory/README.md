@@ -1,8 +1,8 @@
 # Factory (toolkit maintainer setup)
 
-Maintainer-only setup for running the Factory pipeline on this repository. It is not shipped: `package.json` `files` lists `bin`, `src`, `README.md`, `CHANGELOG.md`, and `LICENSE` only, so this folder and the root factory wrapper are not published.
+Maintainer-only setup for running the Factory pipeline on this repository. It is not shipped: `package.json` `files` lists only the shipped set (`bin`, `src`, `plugins/nitm-setup`, `extensions/factory`, `internal/factoryui/web/vendor`, `scripts/v7-dist.js`, and the root `README.md`, `CHANGELOG.md`, `LICENSE`), so this folder and the root factory wrapper are not published.
 
-- Orchestrator wrapper: [.agents/skills/factory/SKILL.md](../.agents/skills/factory/SKILL.md). It reads the shipped skill in `src/repo/.agents/skills/factory/` and states the maintainer overrides. Read it before any `/factory` action here.
+- Orchestrator wrapper: [.agents/skills/factory/SKILL.md](../.agents/skills/factory/SKILL.md). It reads the shipped skill in `src/repo/.agents/skills/factory/` and states the maintainer overrides. Read it before any `/nitm:factory` action here.
 - Job state (`factory/jobs/`, `factory/archive/`) is ignored by [.gitignore](.gitignore).
 - Build-step setup: [worktree-bootstrap.md](worktree-bootstrap.md).
 
@@ -39,7 +39,7 @@ Plan approved. Runtime remains unverified: no worktree, bootstrap, or `ux` revie
 
 1. **Uncommitted setup and worktree base.** The worktree is created from `dev`, so it does not contain the uncommitted setup in this checkout (`factory/`, the wrapper, and the `AGENTS.md` change). The orchestrator must confirm how it reads the bootstrap and wrapper from the main checkout before the build.
 2. **Requirements reviewer.** Maintainer policy step 4 adds a read-only requirements reviewer. The shipped Factory has no such lens, so the orchestrator dispatches it separately.
-3. **`node_modules/` is not ignored** at the root. Builders must stage explicit paths.
+3. **`node_modules/` is ignored** at the root, but builders must still stage explicit paths.
 
 ## Not created by this setup
 

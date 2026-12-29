@@ -33,7 +33,7 @@ The [orient-to-recent-work](.agents/skills/orient-to-recent-work/SKILL.md) skill
 │   │   │   ├── rules/  # Rules (thin wrappers)
 │   │   │   ├── rules-snippets/ # Rules content (source of truth)
 │   │   │   ├── prompt-snippets/ # Prompt content (source of truth)
-│   │   │   ├── commands/ # Claude Code commands (thin wrappers)
+│   │   │   ├── commands/nitm/ # Claude Code commands (thin wrappers)
 │   │   │   └── skills/ # Skill definitions
 │   │   ├── .agents/    # Pre-installed universal skills
 │   │   │   └── skills/ # Bundled skills (TDD, debugging, etc.)
@@ -54,7 +54,7 @@ The [orient-to-recent-work](.agents/skills/orient-to-recent-work/SKILL.md) skill
 ├── .cursor/            # This repo's Cursor config
 ├── .github/            # This repo's GitHub config
 ├── .claude/            # This repo's Claude Code config
-│   ├── commands/       # Thin wrappers → prompt-snippets
+│   ├── commands/       # Thin wrappers → prompt-snippets (nitm/: this repo's nitm commands; ponytail-* here)
 │   ├── rules/          # Thin wrappers → rules-snippets
 │   ├── rules-snippets/ # Rules-specific content fragments
 │   └── prompt-snippets/ # Shared content fragments (source of truth)
@@ -90,11 +90,11 @@ This toolkit uses a layered architecture for cross-tool compatibility (Claude Co
 
 ### Tool-specific
 
-- **Codex** — Native `AGENTS.md` and `.agents/skills/`; optional comment-only `.codex/config.toml`, loaded only after explicit user trust. Preserve inherited defaults; do not set model/provider, approval, sandbox, security, feature, self-trust, or active MCP settings in the template. Native MCP uses `[mcp_servers.name]` TOML, not `.mcp.json`.
-- **Codex bootstrap** — For npm installs, ask Codex to read and follow `.nitm/BOOTSTRAP.md`; manual copies without `.nitm/` use `.claude/prompt-snippets/bootstrap.md` as a task document. `/bootstrap` is not a native Codex command. Do not invent Codex custom-agent formats or assume Claude frontmatter compatibility.
+- **Codex** — Native `AGENTS.md` and `.agents/skills/`; shipped templates give the 20 `nitm` commands as `$nitm-<name>` command-skills in `.codex/skills/nitm-<name>/`. No `.rules` file ships: Codex's `.rules` only decide which terminal commands may run outside the sandbox, so rules reach Codex through `AGENTS.md`. Optional comment-only `.codex/config.toml`, loaded only after explicit user trust. Preserve inherited defaults; do not set model/provider, approval, sandbox, security, feature, self-trust, or active MCP settings in the template. Native MCP uses `[mcp_servers.name]` TOML, not `.mcp.json`.
+- **Codex bootstrap** — For npm installs, ask Codex to read and follow `.nitm/BOOTSTRAP.md`; manual copies without `.nitm/` use `.claude/prompt-snippets/bootstrap.md` as a task document. Codex types `$nitm-bootstrap`, not `/nitm:bootstrap`. Do not invent Codex custom-agent formats or assume Claude frontmatter compatibility.
 - **Harness detection** — Use actual session/runtime evidence or ask the user; default scaffolding includes all harness directories and does not prove installation or use.
 - **`.cursor/`** — Cursor IDE (independent, .mdc format)
-- **`.opencode/`** — OpenCode use requires V2 for toolkit 4.0.0 and later; Slim >=3.0.0 requires OpenCode >=2.0.7. Bootstrap runs `opencode --version` before changes; V1 must upgrade OpenCode or remain on toolkit 3.x, and missing/unparseable versions block OpenCode steps and marking the installed toolkit version (4.0.0 or later). Use plural `agents`, `commands`, `plugins`, ordered `permissions` (`action`/`resource`/`effect`, actions `shell`/`subagent`), skill-directory arrays, and `mcp.servers`. See [native V2 setup](README.md#native-opencode-v2-toolkit-400); the published schema may describe V1 and is not V2 validation authority. Preserve models/providers/user plugins. Slim's separate `prompt`/`permission`/`variant` fields are not host config.
+- **`.opencode/`** — OpenCode use requires V2 for toolkit 4.0.0 and later; Slim >=3.0.0 requires OpenCode >=2.0.7. Bootstrap runs `opencode --version` before changes; V1 must upgrade OpenCode or remain on toolkit 3.x, and missing/unparseable versions block OpenCode steps and marking the installed toolkit version (4.0.0 or later). Use plural `agents`, `commands`, `plugins`, ordered `permissions` (`action`/`resource`/`effect`, actions `shell`/`subagent`), skill-directory arrays, and `mcp.servers`. See [native V2 setup](README.md#native-opencode-v2); the published schema may describe V1 and is not V2 validation authority. Preserve models/providers/user plugins. Slim's separate `prompt`/`permission`/`variant` fields are not host config.
 - **`.vscode/mcp.json`** — GitHub Copilot MCP config (`"servers"` key)
 
 ### Reference patterns
@@ -182,6 +182,7 @@ Full workflow, including resume and checkpoint rules: `src/repo/.claude/rules-sn
 - **Surface Edge Cases**: List potential failures, null states, or security risks you discover, and ask how to handle them.
 - **Prevent Scope Creep**: Ask for permission before modifying files or logic outside the explicit scope of the assigned task.
 - **Clarify Breakages**: Warn the user immediately if a requested change will intentionally break backward compatibility or existing APIs.
+- **Clean Up Temporary Artifacts**: Remove what you create (test folders, builds, copies, screenshots, processes, containers) as soon as they're no longer needed, and at the latest before reporting done. Have scripts and tests clean up after themselves, including on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why. `npm test` removes its own temp folders (`test/helpers/tmp-clean.js`).
 
 ### 4. How to Ask Questions (Response Formatting)
 
@@ -214,7 +215,7 @@ All templates use `{{PLACEHOLDER}}` syntax for customizable values:
 
 ## Bundled Skills
 
-The toolkit includes 40 pre-installed universal skills in `src/repo/.agents/skills/` and `src/monorepo/.agents/skills/`:
+The toolkit includes 36 pre-installed universal skills in `src/repo/.agents/skills/` and `src/monorepo/.agents/skills/`:
 
 | Skill                            | Purpose                                  |
 | -------------------------------- | ---------------------------------------- |
@@ -223,8 +224,7 @@ The toolkit includes 40 pre-installed universal skills in `src/repo/.agents/skil
 | `bkt-cli`                        | Bitbucket CLI (bkt) command reference    |
 | `brainstorming`                  | Structured ideation sessions             |
 | `code-simplifier`                | Simplify and clean up code               |
-| `code-review`                    | Review changes against requirements and project standards |
-| `debugger`                       | General-purpose debugger skill           |
+| `code-review`                    | Request and do reviews against requirements and project standards |
 | `design-system`                  | UI-only guidance to find and follow authoritative project/app UI patterns |
 | `dispatching-parallel-agents`    | Coordinating multiple AI agents          |
 | `executing-plans`                | Following through on plans               |
@@ -242,16 +242,13 @@ The toolkit includes 40 pre-installed universal skills in `src/repo/.agents/skil
 | `ponytail`                       | Lazy senior dev mode                     |
 | `ponytail-audit`                 | Audit code for ponytail compliance       |
 | `ponytail-debt`                  | Track ponytail debt items                |
-| `ponytail-gain`                  | Track ponytail gains                     |
-| `ponytail-help`                  | Ponytail mode help                       |
 | `ponytail-review`                | Review code with ponytail standards      |
 | `project-documentation`          | README, comments, ADRs, changelogs       |
 | `receiving-code-review`          | Responding to review feedback            |
-| `requesting-code-review`         | Best practices for requesting reviews    |
 | `retro`                           | Advisory retrospective for accepted Factory decisions |
 | `security-reviewer`              | Security-focused code review             |
 | `subagent-driven-development`    | Breaking tasks into subagent chunks      |
-| `systematic-debugging`           | Structured debugging methodology         |
+| `systematic-debugging`           | Structured debugging methodology and debug dispatch         |
 | `test-driven-development`        | TDD with red-green-refactor workflow     |
 | `using-git-worktrees`            | Git worktree workflows                   |
 | `using-superpowers`              | Leveraging the full skill system         |
@@ -272,13 +269,15 @@ Run from the repository root. This repo has no app, so there is no dev server, d
 | Skill integrity      | `npm run skills:check` (when shipped skill files change)                                                      |
 | Lint / Build         | Not applicable: no `lint` or `build` script in `package.json`                                                 |
 
+Factory panel: to update the OpenChamber SDK (or its Bun), change `PINS` in `scripts/build-factory-panel.js`, run `npm install --prefix <tools dir> --ignore-scripts --save-exact` with those pins, then `node scripts/build-factory-panel.js --tools <tools dir>`.
+
 ## Factory (maintainer)
 
 Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, no preview deployment. Commit, push, PR, merge, release, and deploy each need explicit approval from the user, and approval for one does not cover another.
 
 ## Maintainer Branch and Deployment Policy
 
-Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.
+Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The engine keeps consent in the account's real home whatever `HOME` says: run a built `nitm` binary by hand only in a sandbox with `/home` and `/etc/passwd` replaced (Go tests replace it themselves). The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.
 
 For toolkit-maintainer work, branch from the current `dev` branch, including release preparation; `main` is the production branch and is a work base only when the user explicitly asks to patch a production issue. Keep `dev` synchronized with `main`: promptly backport or otherwise safely sync every change made on `main`—including production patches and release bookkeeping—back to `dev` after deployment. Preserve the repository’s normal review/approval gates and use a non-destructive sync; do not overwrite divergent work. If synchronization cannot be completed safely, stop and report the divergence for resolution.
 

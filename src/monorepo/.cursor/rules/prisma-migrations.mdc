@@ -3,9 +3,4 @@ description: Database schema management and migrations
 globs:
 alwaysApply: agent
 ---
-
-# Prisma Migrations
-
-Database schema sync, migration naming, and post-migration validation.
-
-**CRITICAL: READ:** [.claude/rules-snippets/prisma-migrations.md](../../.claude/rules-snippets/prisma-migrations.md)
+Read and follow [prisma-migrations](../../.claude/rules-snippets/prisma-migrations.md).

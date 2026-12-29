@@ -3,9 +3,4 @@ description: Development environment and tooling standards
 globs:
 alwaysApply: agent
 ---
-
-# Environment & Tooling
-
-Follow development environment and tooling standards.
-
-**CRITICAL: READ:** [.claude/rules-snippets/environment-tooling.md](../../.claude/rules-snippets/environment-tooling.md)
+Read and follow [environment-tooling](../../.claude/rules-snippets/environment-tooling.md).

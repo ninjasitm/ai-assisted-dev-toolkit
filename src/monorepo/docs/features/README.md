@@ -1,69 +1,20 @@
 # Features Documentation
 
-This folder contains documentation for all features implemented in this project.
-
-## Structure
-
-Each feature gets its own folder named after the issue ID and feature name:
-
-```
-features/
-├── {{ISSUE_ID}}-FEATURE-NAME/
-│   ├── spec.md       # Functional specification
-│   ├── plan.md       # Implementation plan
-│   └── [optional]    # Additional files (diagrams, examples)
-└── README.md         # This file
-```
+One folder per feature, `{{ISSUE_ID}}-FEATURE-NAME/` (tracker ID plus kebab-case name, such as `ISSUE-123-user-authentication/`), holding `spec.md`, `plan.md` and any diagrams or examples.
 
 ## Creating Feature Documentation
 
-### 1. Create Feature Folder
+Use `/nitm:specify` and `/nitm:plan`, or copy the templates:
 
 ```bash
 mkdir -p docs/features/{{ISSUE_ID}}-FEATURE-NAME
-```
-
-### 2. Generate Specification
-
-Use the `/spec` command or copy the template:
-
-```bash
 cp templates/feature-spec.template.md docs/features/{{ISSUE_ID}}-FEATURE-NAME/spec.md
-```
-
-### 3. Generate Implementation Plan
-
-Use the `/plan` command or copy the template:
-
-```bash
 cp templates/feature-plan.template.md docs/features/{{ISSUE_ID}}-FEATURE-NAME/plan.md
 ```
 
-### 4. Update During Implementation
-
-Keep documentation updated as:
-
-- Requirements change
-- Implementation details emerge
-- New decisions are made
-
-## Naming Conventions
-
-**Folder names** should follow this pattern:
-
-- `{{ISSUE_ID}}-FEATURE-NAME`
-- Issue ID from your issue tracker (e.g., `ISSUE-123`, `JIRA-456`)
-- Feature name in kebab-case (e.g., `user-authentication`, `data-export`)
-
-**Examples:**
-
-- `ISSUE-123-user-authentication/`
-- `JIRA-456-data-export-api/`
-- `GH-789-dark-mode-support/`
+Update both as requirements, implementation details and decisions change.
 
 ## Index of Features
-
-<!-- Auto-generated or manually maintained list of features -->
 
 ### Active Features
 

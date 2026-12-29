@@ -1,6 +1,6 @@
 ---
 name: Green
-description: "Write minimal code to make failing tests pass. Part of the TDD red-green-refactor cycle."
+description: "Only the second TDD step: minimal code to pass failing tests that already exist. For the whole cycle use tdd."
 tools: ["read", "search", "edit", "runInTerminal", "terminalLastCommand"]
 user-invocable: false
 ---

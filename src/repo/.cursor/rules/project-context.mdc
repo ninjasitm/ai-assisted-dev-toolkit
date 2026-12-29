@@ -3,9 +3,4 @@ description: Project documentation and context review requirements
 globs:
 alwaysApply: agent
 ---
-
-# Project Context
-
-Review project documentation and context before generating code.
-
-**CRITICAL: READ:** [.claude/rules-snippets/project-context.md](../../.claude/rules-snippets/project-context.md)
+Read and follow [project-context](../../.claude/rules-snippets/project-context.md).

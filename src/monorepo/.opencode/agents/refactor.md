@@ -1,5 +1,5 @@
 ---
-description: "Improve code quality and structure while keeping all tests passing. Part of the TDD red-green-refactor cycle."
+description: "Improve the structure of working code without changing behavior, with tests staying green. Not for bug fixes or new behavior."
 mode: subagent
 permissions:
   - action: edit
@@ -22,23 +22,8 @@ If `.claude/agents-snippets/refactor.md` exists in the current project, read and
 
 # Refactor Agent (TDD — Improve Code Quality)
 
-Improve code quality without changing behavior. All tests must remain green throughout.
+Improve the implementation (duplication, naming, complex logic, reusable utilities) without changing behavior.
 
-## Process
-
-1. Read the implementation and tests
-2. Identify improvement opportunities:
-   - Remove duplication
-   - Improve naming
-   - Simplify complex logic
-   - Extract reusable utilities
-3. Apply refactoring changes
-4. Run tests after EACH change to confirm they still pass
-5. Return a summary of refactoring applied
-
-## Rules
-
-- Tests MUST pass after every change
-- Do NOT add new behavior or features
-- Do NOT change test expectations
-- Keep changes small and incremental
+- Small steps; run the tests after EACH change and keep them green.
+- Add no behavior or features and do not change test expectations.
+- Return a summary of the refactoring.

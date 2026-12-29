@@ -8,31 +8,18 @@
 
 ## Problem Summary
 
-Brief one-paragraph description of the bug or issue.
+[One paragraph.]
 
 ## Symptoms
 
 ### Observed Behavior
 
-What users or systems are experiencing:
-
-- Symptom 1
-- Symptom 2
-- Symptom 3
-
 ### Expected Behavior
-
-What should happen instead:
-
-- Expected behavior 1
-- Expected behavior 2
 
 ### Reproduction Steps
 
-1. Step 1
-2. Step 2
-3. Step 3
-4. Observe: [describe the bug]
+1. Step
+2. Observe: [the bug]
 
 ### Environment
 
@@ -45,42 +32,32 @@ What should happen instead:
 
 ### Investigation Timeline
 
-| Time       | Action                        | Finding                    |
-| ---------- | ----------------------------- | -------------------------- |
-| {{TIME}}   | Reviewed logs                 | Found error pattern        |
-| {{TIME}}   | Checked database              | Data inconsistency found   |
+| Time | Action | Finding |
+| --- | --- | --- |
+| {{TIME}} | | |
 
 ### Root Cause
 
-Detailed explanation of why the bug occurred:
-
 ```
-[Code snippet or configuration showing the root cause]
+[Code or configuration showing the cause]
 ```
 
 **Why it happened:**
-- Reason 1
-- Reason 2
 
 ### Contributing Factors
-
-- Factor 1 (e.g., missing validation)
-- Factor 2 (e.g., race condition)
-- Factor 3 (e.g., edge case not handled)
 
 ## Impact Assessment
 
 ### Affected Components
 
-| Component        | Impact Level | Description           |
-| ---------------- | ------------ | --------------------- |
-| {{COMPONENT_1}}  | High/Med/Low | How it's affected     |
-| {{COMPONENT_2}}  | High/Med/Low | How it's affected     |
+| Component | Impact Level | Description |
+| --- | --- | --- |
+| {{COMPONENT_1}} | High/Med/Low | |
+| {{COMPONENT_2}} | High/Med/Low | |
 
 ### Data Impact
 
-- Was any data corrupted? Yes / No
-- If yes, describe scope and recovery plan
+- Data corrupted? Yes / No. If yes: scope and recovery plan.
 
 ### Business Impact
 
@@ -92,18 +69,18 @@ Detailed explanation of why the bug occurred:
 
 ### Approach
 
-Describe the fix approach at a high level.
-
 ### Code Changes
 
 **File:** `path/to/file.{{FILE_EXTENSION}}`
 
 Before:
+
 ```{{FILE_EXTENSION}}
 // Problematic code
 ```
 
 After:
+
 ```{{FILE_EXTENSION}}
 // Fixed code
 ```
@@ -118,31 +95,24 @@ After:
 
 ### Regression Tests
 
-- [ ] Test that the specific bug is fixed
-- [ ] Test related functionality still works
-- [ ] Test edge cases
+- [ ] The specific bug is fixed
+- [ ] Related functionality still works
+- [ ] Edge cases
 
 ### Test Cases
 
-| Test Case                    | Input        | Expected Output       |
-| ---------------------------- | ------------ | --------------------- |
-| Original bug scenario        | X            | Y (fixed behavior)    |
-| Edge case 1                  | A            | B                     |
-| Edge case 2                  | C            | D                     |
+| Test Case | Input | Expected Output |
+| --- | --- | --- |
+| Original bug scenario | X | Y (fixed behavior) |
+| Edge case | A | B |
 
 ## Prevention
 
 ### How to Prevent Recurrence
 
-- [ ] Add validation for X
-- [ ] Improve error handling
-- [ ] Add monitoring/alerting
-- [ ] Update documentation
+- [ ] Validation, error handling, monitoring/alerting, documentation
 
 ### Process Improvements
-
-- Lesson learned 1
-- Lesson learned 2
 
 ## References
 
@@ -155,6 +125,6 @@ After:
 
 ## Changelog
 
-| Date       | Author     | Change Description        |
-| ---------- | ---------- | ------------------------- |
-| {{DATE}}   | {{AUTHOR}} | Initial investigation     |
+| Date | Author | Change Description |
+| --- | --- | --- |
+| {{DATE}} | {{AUTHOR}} | Initial investigation |

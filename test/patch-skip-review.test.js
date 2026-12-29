@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Focused CLI tests for patch review: --skip-path, the Review token (--expect), the write-time guards, strict
 // manifest reads, handoff ownership, and flag and pin rules for patch and upgrade. Disposable ordinary-file
 // fixtures only: no network, no npm, no hooks added to the CLI for tests.
@@ -126,62 +129,16 @@ function reviewFixture(t) {
 
 // ---- handoff ownership and stock provenance ----
 
-test('handoff: a byte-exact 5.3.1 stock handoff with no manifest entry is refreshed, whatever the marker says', (t) => {
+test('handoff: without a manifest entry, a differing handoff is never replaced', (t) => {
   const d = installedRepo(t);
-  const stock = 'stock 5.3.1 handoff\n';
-  const release = cli.envHeader('repo', undefined) + '\n\n' + fs.readFileSync(BOOTSTRAP_SRC, 'utf8');
-  const original = cli.STOCK_HANDOFF_5_3_1['repo:all'];
-  cli.STOCK_HANDOFF_5_3_1['repo:all'] = shaText(stock);
-  t.after(() => { cli.STOCK_HANDOFF_5_3_1['repo:all'] = original; });
-  fs.writeFileSync(path.join(d, HANDOFF), stock);
+  fs.writeFileSync(path.join(d, HANDOFF), 'an earlier handoff\n');
   const manifestPath = path.join(d, '.nitm', 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   delete manifest.files[HANDOFF];
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-
-  fs.writeFileSync(path.join(d, '.toolkit-version'), '5.4.3\n');
-  const owned = run(() => cli.cmdPatch(d, { repo: true }));
-  assert.match(owned.out, /refreshed to this release/);
-  assert.equal(fs.readFileSync(path.join(d, HANDOFF), 'utf8'), release);
-});
-
-test('handoff: a recorded manifest entry is authoritative; a stock match does not override a mismatch', (t) => {
-  const d = installedRepo(t);
-  const stock = 'stock 5.3.1 handoff\n';
-  const original = cli.STOCK_HANDOFF_5_3_1['repo:all'];
-  cli.STOCK_HANDOFF_5_3_1['repo:all'] = shaText(stock);
-  t.after(() => { cli.STOCK_HANDOFF_5_3_1['repo:all'] = original; });
-  fs.writeFileSync(path.join(d, HANDOFF), stock);
-  const manifestPath = path.join(d, '.nitm', 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.files[HANDOFF] = shaText('something else\n');
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
-  fs.writeFileSync(path.join(d, '.toolkit-version'), '5.3.1\n');
-  const dry = run(() => cli.cmdPatch(d, { repo: true, dryRun: true }));
-  assert.match(dry.out, /\.nitm\/BOOTSTRAP\.md: keep/);
   run(() => cli.cmdPatch(d, { repo: true }));
-  assert.equal(fs.readFileSync(path.join(d, HANDOFF), 'utf8'), stock);
-});
-
-test('handoff: the shipped 5.3.1 table is 12 single lowercase SHA-256 values, one per layout and env', () => {
-  const keys = Object.keys(cli.STOCK_HANDOFF_5_3_1).sort();
-  assert.equal(keys.length, 12);
-  for (const key of keys) assert.match(cli.STOCK_HANDOFF_5_3_1[key], /^[0-9a-f]{64}$/, key);
-});
-
-// Set NITM_531_PACKAGE to an unpacked nitm-ai-dev-toolkit@5.3.1 package to re-derive the table from it.
-test('handoff: the shipped 5.3.1 table matches the published 5.3.1 package', {
-  skip: !process.env.NITM_531_PACKAGE && 'set NITM_531_PACKAGE to an unpacked 5.3.1 package',
-}, () => {
-  const pkg = process.env.NITM_531_PACKAGE;
-  const old = require(path.join(pkg, 'bin', 'cli.js'));
-  for (const type of ['repo', 'monorepo']) {
-    for (const env of [undefined, 'claude', 'codex', 'copilot', 'cursor', 'opencode']) {
-      const body = fs.readFileSync(path.join(pkg, 'src', type, '.claude', 'prompt-snippets', 'bootstrap.md'), 'utf8');
-      const layout = `${type}:${env || 'all'}`;
-      assert.equal(cli.STOCK_HANDOFF_5_3_1[layout], shaText(old.envHeader(type, env) + '\n\n' + body), layout);
-    }
-  }
+  assert.equal(fs.readFileSync(path.join(d, HANDOFF), 'utf8'), 'an earlier handoff\n');
+  assert.equal(cli.STOCK_HANDOFF_5_3_1, undefined, 'no release-specific handoff table');
 });
 
 // ---- skip paths and flags ----
@@ -422,13 +379,14 @@ test('conflicts: a symbolic link on an approved path blocks the whole run before
 test('conflicts: a hard-linked file that a write would change is refused; a skip of it is allowed', (t) => {
   const d = installedRepo(t);
   const shared = path.join(tmp(t), 'shared.md');
-  fs.writeFileSync(shared, 'old\n');
+  const shipped = fs.readFileSync(path.join(__dirname, '..', 'src', 'monorepo', 'AGENTS.md'), 'utf8');
+  fs.writeFileSync(shared, shipped);
   const agents = path.join(d, 'AGENTS.md');
   fs.rmSync(agents);
   fs.linkSync(shared, agents);
   const manifestPath = path.join(d, '.nitm', 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.files['AGENTS.md'] = shaText('old\n'); // the toolkit wrote these bytes, so the file is an update target
+  delete manifest.files['AGENTS.md']; // Only the shipped bytes make this an update target.
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
   const before = snapshot(d);
   const dry = run(() => cli.cmdPatch(d, { repo: true, dryRun: true }));
@@ -436,12 +394,12 @@ test('conflicts: a hard-linked file that a write would change is refused; a skip
   assert.match(dry.out, /AGENTS\.md \(hard-linked \(2 names\)/);
   assert.equal(run(() => cli.cmdPatch(d, { repo: true })).exitCode, 1);
   assert.deepEqual(snapshot(d), before);
-  assert.equal(fs.readFileSync(shared, 'utf8'), 'old\n', 'the other name is untouched');
+  assert.equal(fs.readFileSync(shared, 'utf8'), shipped, 'the other name is untouched');
 
   const flags = { repo: true, skipPath: ['AGENTS.md'] };
   const token = tokenIn(run(() => cli.cmdPatch(d, { ...flags, dryRun: true })).out);
   assert.equal(run(() => cli.cmdPatch(d, { ...flags, expect: token })).exitCode, 0);
-  assert.equal(fs.readFileSync(shared, 'utf8'), 'old\n');
+  assert.equal(fs.readFileSync(shared, 'utf8'), shipped);
 });
 
 // ---- metadata ordering and write-time guards ----
@@ -581,7 +539,7 @@ test('guard: a protected file that changes mid-run stops before the marker advan
     if (p.endsWith('AGENTS.md')) fs.writeFileSync(manifestPath, manifestText + '\n'); // a concurrent edit, after the first write
     return r;
   }, () => {
-    assert.throws(() => run(() => cli.cmdPatch(d, { repo: true })), /manifest\.json changed during the writes[\s\S]*version marker was not advanced/);
+    assert.throws(() => run(() => cli.cmdPatch(d, { repo: true })), /manifest\.json changed (?:during the writes|after review)[\s\S]*version marker was not advanced/);
   });
   assert.equal(fs.readFileSync(path.join(d, '.toolkit-version'), 'utf8'), '5.3.1\n');
   assert.equal(fs.readFileSync(path.join(d, 'AGENTS.md'), 'utf8'), fs.readFileSync(path.join(SRC, 'repo', 'AGENTS.md'), 'utf8'));
@@ -616,10 +574,10 @@ test('wrapper audit: a skipped symbolic link is neither read nor reported; its t
   const d = installedRepo(t);
   const outside = path.join(tmp(t), 'factory.md');
   fs.writeFileSync(outside, 'First policy line that is not a link to anything.\n\nSecond policy line, also no link.\n\nThird policy line.\n');
-  const wrapper = path.join(d, '.claude', 'commands', 'factory.md');
+  const wrapper = path.join(d, '.claude', 'commands', 'nitm', 'factory.md');
   fs.rmSync(wrapper);
   fs.symlinkSync(outside, wrapper);
-  const flags = { repo: true, skipPath: ['.claude/commands/factory.md'] };
+  const flags = { repo: true, skipPath: ['.claude/commands/nitm/factory.md'] };
   const dry = run(() => cli.cmdPatch(d, { ...flags, dryRun: true }));
   assert.equal(dry.exitCode, 0);
   assert.doesNotMatch(dry.out, /factory\.md \((inlined|diverged): /); // wrapper report lines only
@@ -636,21 +594,11 @@ const NO_NPM = () => { throw new Error('npm must not be queried'); };
 
 test('upgrade: forwards --skip-path, --expect and the layout to a supported target', () => {
   assert.deepEqual(cli.upgradeArgs({ skipPath: ['AGENTS.md', 'factory'], expect: ZERO_TOKEN }, '5.4.4'),
-    ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch', '--skip-path', 'AGENTS.md', '--skip-path', 'factory', '--expect', ZERO_TOKEN]);
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@5.4.4', 'patch', '--skip-path', 'AGENTS.md', '--skip-path', 'factory', '--expect', ZERO_TOKEN]);
   assert.deepEqual(cli.upgradeArgs({ monorepo: true, dryRun: true }, '5.4.4'),
-    ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch', '--monorepo', '--dry-run']);
-  assert.deepEqual(cli.upgradeArgs({ repo: true }, '5.4.4'), ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch', '--repo']);
-  assert.deepEqual(cli.upgradeArgs({}, '5.4.4'), ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch']);
-});
-
-test('upgrade: a target below 5.4.4 is refused before it runs when the review flags are used', (t) => {
-  const calls = [];
-  const spawn = (...a) => { calls.push(a); return { status: 0 }; };
-  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.3'], skipPath: ['AGENTS.md'], dryRun: true },
-    { npmView: () => '5.4.3\n', spawn })), /predates --skip-path\/--expect/);
-  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.3'], expect: ZERO_TOKEN },
-    { npmView: () => '5.4.3\n', spawn })), /would ignore them/);
-  assert.equal(calls.length, 0);
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@5.4.4', 'patch', '--monorepo', '--dry-run']);
+  assert.deepEqual(cli.upgradeArgs({ repo: true }, '5.4.4'), ['--yes', 'nitm-ai-assisted-dev-toolkit@5.4.4', 'patch', '--repo']);
+  assert.deepEqual(cli.upgradeArgs({}, '5.4.4'), ['--yes', 'nitm-ai-assisted-dev-toolkit@5.4.4', 'patch']);
 });
 
 test('upgrade: review flags need an exact pin; a latest lookup is refused before npm is queried', (t) => {
@@ -663,16 +611,16 @@ test('upgrade: review flags need an exact pin; a latest lookup is refused before
 test('upgrade: review flags are forwarded to a supported target and refused with --force or --exclude', (t) => {
   const calls = [];
   const spawn = (cmd, args) => { calls.push(args); return { status: 0 }; };
-  const deps = { npmView: () => '5.4.4\n', spawn };
-  run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.4'], dryRun: true, skipPath: ['AGENTS.md'] }, deps));
-  run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.4'], skipPath: ['AGENTS.md'], expect: ZERO_TOKEN }, deps));
+  const deps = { npmView: () => '7.0.0\n', spawn };
+  run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], dryRun: true, skipPath: ['AGENTS.md'] }, deps));
+  run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], skipPath: ['AGENTS.md'], expect: ZERO_TOKEN }, deps));
   assert.deepEqual(calls, [
-    ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch', '--dry-run', '--skip-path', 'AGENTS.md'],
-    ['--yes', 'nitm-ai-dev-toolkit@5.4.4', 'patch', '--skip-path', 'AGENTS.md', '--expect', ZERO_TOKEN],
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch', '--dry-run', '--skip-path', 'AGENTS.md'],
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch', '--skip-path', 'AGENTS.md', '--expect', ZERO_TOKEN],
   ]);
-  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.4'], skipPath: ['AGENTS.md'], expect: ZERO_TOKEN, force: true }, deps)),
+  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], skipPath: ['AGENTS.md'], expect: ZERO_TOKEN, force: true }, deps)),
     /cannot be combined with --force/);
-  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.4'], skipPath: ['AGENTS.md'], exclude: [], expect: ZERO_TOKEN }, deps)),
+  assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], skipPath: ['AGENTS.md'], exclude: [], expect: ZERO_TOKEN }, deps)),
     /cannot be combined with --exclude\/--only/);
   assert.equal(calls.length, 2, 'refused runs never spawn');
 });
@@ -688,6 +636,6 @@ test('upgrade: flags upgrade does not take, mixed layouts, unknown envs and typo
     [{ _: ['upgrade', '--skip-paths', 'AGENTS.md'] }, /Unknown option for upgrade: --skip-paths/],
   ];
   for (const [extra, pattern] of refused) {
-    assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '5.4.4'], ...extra }, deps)), pattern, JSON.stringify(extra));
+    assert.throws(() => run(() => cli.cmdUpgrade(upgradeDir(t), { _: ['upgrade', '7.0.0'], ...extra }, deps)), pattern, JSON.stringify(extra));
   }
 });

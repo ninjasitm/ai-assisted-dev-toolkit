@@ -1,31 +1,31 @@
 ---
 name: grill-me
-description: Use to resolve blocking ambiguity in a request before a spec, plan, or build relies on it. Asks only the unresolved decisions that would change the outcome, in rounds with a recommended answer each, and stops once they are settled. Use when a request is genuinely ambiguous or the user asks to be grilled. Not a general stress-test of ideas.
+description: Assess new or materially changed intake and resolve consequential ambiguity before a spec, plan, or build relies on it. Ask only unresolved decisions that change the outcome; no questions are needed for clear requests.
 ---
 
 # Grill Me
 
-Interview the user until the decisions that change the outcome are settled. This skill only gathers answers. It changes nothing else.
+Settle the decisions that change the outcome. This skill only gathers answers.
 
-_Attribution: the design-tree, frontier, and round format are adapted from mattpocock/skills (MIT), `skills/productivity/grilling/SKILL.md` at commit `d65391149dbb5fe76478e76fa8d5122b2aa5a70e`. This skill is self-contained: no text is copied and it needs no other skill._
+_Attribution: the design-tree, frontier, and round format are adapted from mattpocock/skills (MIT), `skills/productivity/grilling/SKILL.md` at commit `d65391149dbb5fe76478e76fa8d5122b2aa5a70e`. No text is copied._
 
 ## When to Use
 
-- A caller (`/specify`, `/plan`, or the user) finds real ambiguity: scope, acceptance criteria, or a choice that changes what gets built.
-- Not for clear requests. Do not interview for its own sake.
+- Assess each new or materially changed `/nitm:plan` or Factory intake; reuse unchanged confirmed intake on resume. Other callers may request assessment.
+- Ask only on real ambiguity in scope, acceptance criteria, or what gets built; not on clear requests.
 
 ## Rules
 
-- **Read-only.** No file, tracker, git, or other side-effecting writes. Reading the repo and running read-only lookups is allowed.
-- **Facts are yours.** Before asking, check the request, the repo, and the docs. Anything that needs exploration goes to a read-only sub-agent or a direct read. Ask the user only for decisions.
-- **Decisions are the user's.** Put each one to the user. Do not assume an answer.
-- **Batch the frontier.** Ask every question whose prerequisites are already settled in one round. A question that depends on an unanswered one waits for a later round.
-- **Recommend and trade off.** Give each question numbered options with a short pro/con, and one recommended option. Word the question so a "yes" accepts the recommendation.
-- **Never auto-confirm.** Silence, a recommendation, or a partial answer is not acceptance. Record it as open.
-- **Blocking only.** Ask only decisions that block the next step. Record a non-blocking preference as open; do not ask it.
-- **Stop when enough.** Stop when the blocking decisions are settled, or the frontier is empty. A round cap set by the caller (for example, Factory) wins over the default. Without one, if more than three rounds seem necessary, say the request needs scoping and stop.
-- **Existing approvals stand.** Never override or reopen an approval the caller or user already gave.
-- **Not a gate.** This skill does not replace independent fit review, artifact acceptance, or human approval.
+- **Read-only.** No file, tracker, git, or other writes.
+- **Facts are yours.** Look them up first; ask the user only for decisions.
+- **Decisions are the user's.** Put each one to the user; never assume an answer.
+- **Blocking only.** Ask what blocks the next step; record a non-blocking preference as open.
+- **Batch.** Ask every question whose prerequisites are settled in one round; dependent ones wait.
+- **Recommend and trade off.** Numbered options with a short pro/con and one recommendation, worded so "yes" accepts it.
+- **Never auto-confirm.** Silence, a recommendation, or a partial answer is not acceptance; record it as open.
+- **Stop when enough.** Stop when nothing blocking is left. A round cap set by the caller (for example, Factory) wins over the default. Without one, if more than three rounds seem necessary, say the request needs scoping and stop.
+- **Existing approvals stand.** Never override or reopen an approval already given.
+- **Not a gate.** It does not replace independent fit review, artifact acceptance, or human approval.
 
 ## Round Format
 
@@ -34,12 +34,10 @@ _Attribution: the design-tree, frontier, and round format are adapted from mattp
 Recommended: <option> — <one-line reason>
 ```
 
-Separate questions with a blank line. Stop after the round and wait for answers.
+Then stop and wait.
 
 ## Done Report
 
-Return to the caller:
-
-- **Settled**: each decision and the user's answer, quoted.
+- **Settled**: each decision with the user's answer, quoted.
 - **Open**: unanswered decisions, each marked blocking or not.
 - **Not accepted**: recommendations or assumptions the caller must not treat as given.

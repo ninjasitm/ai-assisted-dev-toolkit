@@ -12,6 +12,7 @@ This repository serves as a **template source** for AI development instructions 
 - **GitHub prompts** (`.github/prompts/`) for reusable prompt templates
 - **AGENTS.md** files for AI agent context
 - **Native Codex setup** using `AGENTS.md`, `.agents/skills/`, and an optional comment-only `.codex/config.toml`
+- **Commands** in `.claude/commands/nitm/`, `.cursor/commands/nitm-*.md`, `.github/prompts/nitm-*.prompt.md` and `.codex/skills/nitm-*/`: typed `/nitm:<name>` in Claude Code, OpenCode and Copilot, `/nitm-<name>` in Cursor and `$nitm-<name>` in Codex
 - **Agent Skills format guidance** and a trust gate for reviewing any skill before use
 
 ## Quick start: paste into your AI tool
@@ -28,6 +29,32 @@ If you cannot access that file, ask me to paste its contents before proceeding.
 Full instructions, prerequisites, and hosted-tool limitations: [INSTALL.md](INSTALL.md).
 
 For manual copying instead, see [Usage](#usage). For installer options and existing installations, see [CLI (npx)](#cli-npx).
+
+## Toolkit v7: engine and upgrade
+
+The npm installer requires Node 18 or newer. The standalone `nitm` engine runs without Node or Go. Release packages contain Linux, macOS (13 or newer) and Windows (10 or newer, Server 2016 or newer) builds for amd64 and arm64; WSL needs version 2. Native validation is pending outside Linux amd64.
+
+Install, patch and upgrade place the verified engine outside the project and print its absolute path and SHA-256. Project installs use `~/.nitm/engines/`; global OpenCode installs use `~/.config/opencode/nitm/engines/`. Each version, target and digest has its own directory. In the examples, substitute that verified path for `nitm` (`nitm.exe` on Windows). Setup leaves `PATH` unchanged.
+
+Automatic installation requires hard links so setup can publish a verified executable without overwriting an existing file. On Linux and macOS, your home and the directories down to the engine must belong to you and deny group and public writes. For a fresh global install, use a private umask such as `077` before running OpenCode or the installer. If setup reports an unsafe path or digest mismatch, inspect the reported location before retrying. Setup leaves conflicting files and permissions intact.
+
+`nitm-ai-assisted-dev-toolkit engine verify` reports the packaged artifact and digest. Use `engine run -- roadmap validate` for a single invocation or `engine extract --dest /absolute/operator/bin` for an additional standalone copy. Choose an existing operator-controlled directory outside the project. Extraction refuses to overwrite files. Verify the reported digest before reuse.
+
+One upgrade command: preview `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --dry-run`, then apply with `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --expect '<review-token>'` (`--expect` needs the exact version). It works from any release before 7.0.0 and never takes a project back to an older one.
+
+To upgrade a project from any release before 7.0.0, or a global OpenCode install (global installs exist from 6.0.0), back up custom settings and run `npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --dry-run` from the project root (or from a clean directory for a global-only upgrade). Read the plan, then run the same command with `--expect <token>` in place of `--dry-run`. It updates or removes exact copies from published releases before 7.0.0, keeps customized files, and leaves `~/.local/state/nitm-ai-dev-toolkit` untouched. If interrupted, use the same flags to get a fresh recovery token. Earlier releases upgrade directly.
+
+Old Factory jobs aren't converted or resumed; they stay in `factory/jobs/` and `factory/archive/`. Kept files are reviewed in groups (rules, commands, agents, entry files, other), and nothing is written before you approve a group. If `.nitm/UPGRADE-REVIEW.md` lists skills that stayed, your agent can offer shorter versions using the packaged `.claude/prompt-snippets/bootstrap-skill-compression.md`. Rewriting still needs your approval per skill. To undo OpenCode command changes, run `npx nitm-ai-assisted-dev-toolkit undo-config <backup-directory> --dry-run`, review the output, then repeat with `--expect <token>`. An unchanged config gets its original bytes back; an edited one keeps your edits and loses only the exact toolkit command entries. For other files, follow `restore.json` in the printed backup directory. Reconcile external actions with their provider before retrying.
+
+For manual copies, obtain the matching release bundle and its independently reviewed manifest SHA-256. Verify `bin/nitm-engine/manifest.json` against that digest, then check the selected file's SHA-256 against its manifest entry. Install that verified file as `nitm` (`nitm.exe` on Windows) in an operator-controlled directory. Use its absolute path. Stop if verification fails or the file changes. Never trust a digest supplied by the target project.
+
+The installer sets up one root roadmap for the whole repository. Bootstrap resolves outstanding steps from the installer report. Edit `docs/roadmap.json`; writable sessions refresh missing or verifiably stale `docs/roadmap.md` automatically. Preserve conflicting Markdown for review. `nitm roadmap validate` checks without writing. Use `nitm roadmap status` to see pending work. Bootstrap can read through a configured, authorized CLI or MCP adapter; `nitm tracker preview` compares the resulting snapshot offline. The tracker owns native hierarchy and operational status. The roadmap owns initiative links. Keep unmatched supplied features pending for later reconciliation without holding up authorized delivery.
+
+Use `nitm tracker sync --local` to save pending features in private state and compare a supplied snapshot offline. It leaves the roadmap, tracker and unresolved associations unchanged. See [tracker input examples](internal/engine/tracker.md#local-sync-and-preview-inputs) for the JSON format and GitHub Issues and milestones support.
+
+Standalone `nitm tracker sync` refuses with exit 4. In protected CI, `nitm host tracker preview` discovers work read-only and `nitm host tracker sync` reconciles authorized changes. `nitm host ci validate` checks a continuation request and `nitm host ci resume` runs authorized actions. The operator supplies a checksum-pinned external command, protected records and private persistent state. The package includes the adapter only.
+
+See [target CI continuation](src/repo/docs/guides/ci-continuation.md) for protected hosts, retries and exit codes. The standalone CLI never approves work; it publishes an approved job only with the consent described under Remote publication in Factory. Keep native compaction enabled.
 
 ## Repository Structure
 
@@ -108,9 +135,9 @@ The `.agents/skills/` folder contains pre-installed universal skills that are re
 
 Open your project in Cursor IDE or VS Code with GitHub Copilot, then run:
 
-- **Cursor IDE**: Use the `/bootstrap` command
-- **GitHub Copilot**: Use the `bootstrap.prompt.md` prompt (`/bootstrap`)
-- **Codex**: Ask it to read and follow `.claude/prompt-snippets/bootstrap.md` as a task document (manual copies have no `.nitm/BOOTSTRAP.md`). Do not use `/bootstrap` as a native Codex command.
+- **Cursor IDE**: Use the `/nitm-bootstrap` command
+- **GitHub Copilot**: Use the `nitm-bootstrap.prompt.md` prompt (`/nitm:bootstrap`)
+- **Codex**: Ask it to read and follow `.claude/prompt-snippets/bootstrap.md` as a task document (manual copies have no `.nitm/BOOTSTRAP.md`). In Codex you can also type `$nitm-bootstrap`.
 
 The bootstrap process will:
 
@@ -118,6 +145,8 @@ The bootstrap process will:
 2. Infer template variables (framework, language, package manager, etc.)
 3. Prompt you for any values it couldn't detect
 4. Automatically update all `{{PLACEHOLDER}}` values in your AI instruction files
+
+`bootstrap.md` is a short procedure. Its routing table says which other `bootstrap-*.md` file to read and when, so keep the complete set of `bootstrap*.md` files from the same release together.
 
 **Step 3: Review and Customize**
 
@@ -145,9 +174,9 @@ The `.agents/skills/` folder contains pre-installed universal skills that are re
 
 Open your project in Cursor IDE or VS Code with GitHub Copilot, then run:
 
-- **Cursor IDE**: Use the `/bootstrap` command
-- **GitHub Copilot**: Use the `bootstrap.prompt.md` prompt (`/bootstrap`)
-- **Codex**: Ask it to read and follow `.claude/prompt-snippets/bootstrap.md` as a task document (manual copies have no `.nitm/BOOTSTRAP.md`). Do not use `/bootstrap` as a native Codex command.
+- **Cursor IDE**: Use the `/nitm-bootstrap` command
+- **GitHub Copilot**: Use the `nitm-bootstrap.prompt.md` prompt (`/nitm:bootstrap`)
+- **Codex**: Ask it to read and follow `.claude/prompt-snippets/bootstrap.md` as a task document (manual copies have no `.nitm/BOOTSTRAP.md`). In Codex you can also type `$nitm-bootstrap`.
 
 The bootstrap process will:
 
@@ -173,80 +202,125 @@ Scaffold AI agent config into any repo, then hand off to your AI agent to finish
 ```bash
 # Scaffold AI config into the current repo (auto-detects repo vs monorepo)
 # Aborts if files already exist — use --force to overwrite, or `patch` to add missing
-npx nitm-ai-dev-toolkit install
+npx nitm-ai-assisted-dev-toolkit install
 
 # Force a template type
-npx nitm-ai-dev-toolkit install --monorepo
-npx nitm-ai-dev-toolkit install --repo
+npx nitm-ai-assisted-dev-toolkit install --monorepo
+npx nitm-ai-assisted-dev-toolkit install --repo
 
 # Optional: scaffold only one harness (e.g. you only use Cursor)
-npx nitm-ai-dev-toolkit install --env cursor
-npx nitm-ai-dev-toolkit install --env codex
+npx nitm-ai-assisted-dev-toolkit install --env cursor
+npx nitm-ai-assisted-dev-toolkit install --env codex
 
 # Print the relevance plan, then add files that apply and update unchanged ones (edited files are kept)
-npx nitm-ai-dev-toolkit patch
+npx nitm-ai-assisted-dev-toolkit patch
+
+# Remove toolkit files this project doesn't need: preview, then confirm (or name topics, such as prisma)
+npx nitm-ai-assisted-dev-toolkit remove-unneeded --dry-run
+npx nitm-ai-assisted-dev-toolkit remove-unneeded
 
 # Inspect the install (read-only): missing files, retired paths, files that do not apply, placeholders
-npx nitm-ai-dev-toolkit doctor
+npx nitm-ai-assisted-dev-toolkit doctor
 
 # Upgrade to the latest published version: applies the same plan as patch, keeps your edits
-npx nitm-ai-dev-toolkit upgrade
+npx nitm-ai-assisted-dev-toolkit upgrade
 
 # Also runs `install --force`, which overwrites locally changed files with the latest templates.
 # `patch` keeps customized or ownership-unknown files, including `.nitm/BOOTSTRAP.md`; it adds a missing handoff and refreshes only a toolkit-owned, unchanged one.
-npx nitm-ai-dev-toolkit upgrade --force
+npx nitm-ai-assisted-dev-toolkit upgrade --force
 
 # Preview install/patch/upgrade without writing (exits 1 on conflicts)
-npx nitm-ai-dev-toolkit patch --dry-run
+npx nitm-ai-assisted-dev-toolkit patch --dry-run
 
-# Pin one patch-capable release for an exact-path preview and apply (5.4.4 is illustrative)
-npx nitm-ai-dev-toolkit@5.4.4 patch --monorepo --skip-path .nitm/BOOTSTRAP.md --dry-run
+# Pin one release for an exact-path preview and apply (7.0.0 is illustrative)
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --monorepo --skip-path .nitm/BOOTSTRAP.md --dry-run
 # After reviewing the printed write set, use its token; same release, layout, and omissions:
-npx nitm-ai-dev-toolkit@5.4.4 patch --monorepo --skip-path .nitm/BOOTSTRAP.md --expect '<paste-64-hex-review-token-here>'
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --monorepo --skip-path .nitm/BOOTSTRAP.md --expect '<paste-64-hex-review-token-here>'
 
 # Limit to some harnesses or features (saved to .nitm/toolkit.json; --exclude "" clears it)
-npx nitm-ai-dev-toolkit patch --exclude copilot,cursor
-npx nitm-ai-dev-toolkit patch --only claude,gh-cli
+npx nitm-ai-assisted-dev-toolkit patch --exclude copilot,cursor
+npx nitm-ai-assisted-dev-toolkit patch --only claude,gh-cli
 
 # Pin an exact version (resolved and printed before anything runs)
-npx nitm-ai-dev-toolkit upgrade 5.0.1
-npx nitm-ai-dev-toolkit upgrade nitm-ai-dev-toolkit@5.0.1
-npx nitm-ai-dev-toolkit upgrade --version 5.0.1 --dry-run
+npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0
+npx nitm-ai-assisted-dev-toolkit upgrade nitm-ai-assisted-dev-toolkit@7.0.0
+npx nitm-ai-assisted-dev-toolkit upgrade --version 7.0.0 --dry-run
 
 # Scaffold the oh-my-opencode-slim starter (delegates to `npx nitm-opencode-starter install`)
-npx nitm-ai-dev-toolkit omo-slim-starter install
+npx nitm-ai-assisted-dev-toolkit omo-slim-starter install
 ```
 
-- **`--dry-run`** (install, patch, upgrade) lists the proposed writes, omissions, conflicts, and metadata writes, and writes nothing. Patch-capable releases (5.4.4+, first capable release; version example above is illustrative, not a publication claim) also print a review token. Plain patch detects all conflicts before writing. Apply with the same pinned source and flags, removing `--dry-run` and adding `--expect <token>`. A changed target or protected state stops apply without writes and requires a fresh preview and review. `upgrade --dry-run` uses the pinned release's own dry run; historically this required target 5.0.1+, in addition to any newer patch capability required for token-bound apply.
+- **`--dry-run`** (install, patch, upgrade) lists the proposed writes, omissions, conflicts, and metadata writes, and writes nothing. Patch also prints a review token. Plain patch detects all conflicts before writing. Apply with the same pinned source and flags, removing `--dry-run` and adding `--expect <token>`. A changed target or protected state stops apply without writes and requires a fresh preview and review. `upgrade --dry-run` uses the pinned release's own dry run.
+- **`remove-unneeded [topic…] [--dry-run | --expect <token>]`** deletes toolkit files for things this project doesn't use (Prisma, Playwright, another issue tracker and so on). Only files identical to this release's templates go; an edited, linked or added file keeps its whole skill or rule. It asks first, needs `--expect <token>` without a terminal, and stages and commits nothing. Close files you're editing before removing them: a save at the very moment of deletion can be lost.
 - **`--skip-path <literal-repo-relative-file-or-directory>`** (patch) may be repeated to omit exact files/directories for this run without changing saved category preferences. Review-token flags (`--skip-path` and `--expect`) require an exact target-version pin; unknown paths fail; protected metadata cannot be omitted, and `--skip-path` cannot be combined with `--only` or `--exclude`.
 - **`--exclude` / `--only`** take comma-separated groups. Harnesses: `claude`, `codex`, `copilot`, `cursor`, `opencode`. Features: `factory`, `prisma`, `bkt-cli`, `gh-cli`, `glab-cli`, `acli`, `linear-cli`. Shared files (AGENTS.md, `docs/`, `hooks/`, shared skills and snippets) are never excluded. The selection is saved to `.nitm/toolkit.json` and used by later install, patch and doctor runs; `--exclude ""` clears it.
-- **`upgrade <version>`**, **`upgrade nitm-ai-dev-toolkit@<version>`** and **`--version <version>`** pin an exact version. `latest`, dist-tags and version ranges are refused. Without a version, the latest published release is used. While `.nitm/retired.json` has entries or a `trackers` override, `upgrade` refuses targets older than 5.2.0.
+- **`upgrade <version>`**, **`upgrade nitm-ai-assisted-dev-toolkit@<version>`** and **`--version <version>`** pin an exact version. `latest`, dist-tags and version ranges are refused. Without a version, the latest published release is used. `upgrade` needs 7.0.0 or later and never takes a project back to an older release.
 - **State files:** install, patch and upgrade write `.toolkit-version` (the installed package version), `.nitm/manifest.json` (release hashes for matching files), and `.nitm/BOOTSTRAP.md` (the handoff). When the target supports reviewed patch behavior, normal `upgrade` follows it: adds a missing handoff, refreshes a proven toolkit-owned unchanged handoff, and keeps customized or ownership-unknown handoffs. The CLI writes the version marker last among its writes after successful approved writes; skipped/customized manifest entries are preserved. A new `--only` or `--exclude` selection is saved to `.nitm/toolkit.json`; `--skip-path` does not change saved preferences.
 - **Install handoff:** install generates or refreshes `.nitm/BOOTSTRAP.md`; if an existing handoff differs, install backs up that handoff under `.nitm/backups/` before replacing it. This is not a general backup of forced template writes. `upgrade --force` uses `install --force`, so it overwrites existing files; only the existing handoff has the handoff-specific backup behavior.
 
-After `install`, ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`. Harnesses that supply a toolkit `/bootstrap` wrapper can also use it; **Codex has no native toolkit `/bootstrap` command**. Use `doctor` to verify the result.
+After `install`, ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`. Each harness can also run the toolkit bootstrap command: `/nitm:bootstrap` in Claude Code, OpenCode and Copilot, `/nitm-bootstrap` in Cursor, `$nitm-bootstrap` in Codex. Use `doctor` to verify the result.
+
+### Setup plugin (OpenCode, Claude Code, Codex)
+
+The setup plugin adds only a skill, `nitm-project-setup`, unless this project turns hooks on (see Hooks below); after adding it, say "Use nitm-project-setup here". Workflow skills are installed in each project. Add it with the tool's own command:
+
+```bash
+opencode plugin add nitm-ai-assisted-dev-toolkit@7.0.0
+
+claude plugin marketplace add ninjasitm/ai-assisted-dev-toolkit
+claude plugin install nitm-setup@nitm-tools
+
+codex plugin marketplace add ninjasitm/ai-assisted-dev-toolkit
+codex plugin add nitm-setup@nitm-tools
+```
+
+Or let the installer do it: `install`, `patch` and `upgrade` take `--setup-plugin project|global|none`. `global` adds only a setup skill to all your projects; it is not `--mode global`, which installs the workflow content globally. In a terminal the command shows the preview and asks once (default no). Elsewhere, preview first and apply with the token. The token covers the whole run (release, layout, flags, target and reviewed files), not only the plugin step:
+
+```bash
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --dry-run
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<review-token>'
+```
+
+| Tool | `global` | `project` |
+| --- | --- | --- |
+| OpenCode 2+ | `opencode plugin add` with the installer's exact version | the same entry in the project's OpenCode config |
+| Claude Code | the two commands above, user scope | the same commands with `--scope project` |
+| Codex | the two commands above | skipped: Codex installs plugins per user only; the global command is printed |
+
+- It applies to each selected tool whose CLI is installed, and reports each one. One failing does not undo setup or the others.
+- Project registrations are shared with teammates if the files are committed. Once a project is set up, a project registration adds little.
+- `.nitm/toolkit.json` may be committed, so it records only the project choice and project registrations. A registration for all your projects is read from the tool itself. The toolkit never removes it: `none` and a switch to `project` report it and print the command to run.
+- `none` removes only what this project added. A switch from `project` to `global` removes the project registration first. Marketplaces stay configured. Without the flag nothing is registered or removed; `doctor` reports the current state.
+- `patch` and `upgrade` move the project's own recorded OpenCode entry to the new version only when you confirm it: answer yes in a terminal, or apply the `--dry-run` token with `--expect`. Otherwise the rest of the run goes ahead and the pin stays. For an entry for all your projects they print the `opencode plugin add` command to run.
+- Each file a step would write, to add or to remove, is part of the review. A symlinked global config is followed for every tool: the preview shows the real file, and a change to the link, the content or the file's existence stops the run. Hard-linked config files, and project config that is a link, are refused. `--skip-path` cannot be combined with a plugin step that would write the skipped file.
+- A plugin step never writes a file listed in `.nitm/retired.json`, and `project` stops while the global OpenCode config cannot be read. Both stop before any write.
+
+**Hooks** (OpenCode only) are off by default. `npx nitm-ai-assisted-dev-toolkit hooks on` sets `"hooks": true` in this project's `.nitm/toolkit.json`; `hooks off` sets it to `false` and `hooks status` shows it. When on, they check workflow steps, deliver app answers at once, show notices and context advice, and record local usage only if analytics is on. The setup plugin must be registered for them, project or global; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart OpenCode after a change. The installer never asks; bootstrap does.
+- If a tool's second command fails, the report lists what completed, what did not, and how to retry or undo it.
+- OpenCode downloads the whole package (about 22 MB), runs only the plugin entry and never updates an exact version by itself. Claude Code and Codex install from the GitHub default branch, so their plugin version can differ from the installer's.
+- Before OpenCode rewrites its global config, a private copy is kept under `~/.local/state/nitm-ai-assisted-dev-toolkit/plugin-backups/`.
 
 ### Project and global install modes
 
-Project mode is the default; the selected `--mode project|global` is saved for later runs. Global mode requires OpenCode 2+ and OpenCode in the saved harness selection. Its only global root is `~/.config/opencode`: a different `XDG_CONFIG_HOME` is refused. It installs 37 portable skills plus reusable OpenCode agents, commands and rules globally. `issue-tracker`, `logging`, and `project-documentation` stay project-local, as do project-specific settings, project rule copies and the bootstrap handoff. If the saved scope includes another harness, shared skill copies remain in the project for that harness. The default all-harness selection therefore yields little de-duplication. `--env` does not change the saved scope.
+Project mode is the default; the selected `--mode project|global` is saved for later runs. Global mode requires OpenCode 2+ and OpenCode in the saved harness selection. Its only global root is `~/.config/opencode`: a different `XDG_CONFIG_HOME` is refused. It installs 33 portable skills (of 36; the other 3 are project-only) plus reusable OpenCode agents, commands and rules globally. `issue-tracker`, `logging`, and `project-documentation` stay project-local, as do project-specific settings, project rule copies and the bootstrap handoff. If the saved scope includes another harness, shared skill copies remain in the project for that harness. The default all-harness selection therefore yields little de-duplication. `--env` does not change the saved scope.
 
 For a new global install, or to switch an existing project in either direction, preview and review first, then apply the same command and flags with its token (pin the toolkit release):
 
 ```bash
-npx nitm-ai-dev-toolkit@6.0.0 install --mode global --dry-run
-npx nitm-ai-dev-toolkit@6.0.0 install --mode global --expect '<review-token>'
+npx nitm-ai-assisted-dev-toolkit@7.0.0 install --mode global --dry-run
+npx nitm-ai-assisted-dev-toolkit@7.0.0 install --mode global --expect '<review-token>'
 # Existing project: use patch (or upgrade) for both preview and apply.
-npx nitm-ai-dev-toolkit@6.0.0 patch --mode project --dry-run
-npx nitm-ai-dev-toolkit@6.0.0 patch --mode project --expect '<review-token>'
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --mode project --dry-run
+npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --mode project --expect '<review-token>'
 ```
 
-Switching back leaves global content in place; there is no global remove command. Remove unwanted global content manually after review. Global-mode `patch` or `upgrade` updates global content only with `--global-update`; preview it and apply the same flags with `--expect`. Edited 5.x skills are treated as customized: review them and move project values into project context rather than replacing them silently.
+Switching back leaves global content in place; there is no global remove command. Remove unwanted global content manually after review. Outside an upgrade from before 7.0.0, global-mode `patch` or `upgrade` updates global content only with `--global-update`; preview it and apply the same flags with `--expect`. Edited skills are treated as customized: review them and move project values into project context rather than replacing them silently.
 
 When a global skill uses a project snippet or template, that project copy takes priority over its bundled input even if the project copy is older; update the project copy to use the newer guidance.
 
 When an item is held for review, compare your edits with the incoming version and related incoming plan. Resolve contradictions with the user before applying. Use `global resolve <item> --merge <path>` with a complete approved skill directory or a settings file, or `global resolve <item> --keep-mine`. First add `--dry-run`, review the plan and token, then repeat the same choice with `--expect <token>`. Never copy customized global content into a project or hosted service.
 
-Global writes use an exclusive lock. The toolkit rechecks against the preview before each write and keeps backups, but updates are not atomic against concurrent editors or other tools, which do not honor the lock. If interrupted, check for a running toolkit process and inspect the recovery state and backups under `~/.local/state/nitm-ai-dev-toolkit`; only when no process is running remove a stale lock manually. Run a fresh preview and review its recovery plan and new token before resuming; do not reuse the old token.
+Global writes use an exclusive lock. The toolkit rechecks against the preview before each write and keeps backups, but updates are not atomic against concurrent editors or other tools, which do not honor the lock. If interrupted, check for a running toolkit process and inspect the recovery state and backups under `~/.local/state/nitm-ai-assisted-dev-toolkit`; only when no process is running remove a stale lock manually. Run a fresh preview and review its recovery plan and new token before resuming; do not reuse the old token.
 
 OpenCode controls resolution: see its [skills documentation](https://opencode.ai/docs/skills/) and [configuration documentation](https://opencode.ai/docs/config/). Nested sessions may use the global copy. The optional global rules loader must be approved and added by the agent; it can duplicate guidance from retained project rule copies. Delivery of global rules to the model was not live-tested; accepting the config entry does **not** prove delivery. Denied-skill hiding from the model, LSP function (the existing `lsp: true` is preserved), and live tracker, Factory and merge-review agent behavior have not been tested. Scenario walkthroughs are instruction review, not live behavior proof.
 
@@ -276,17 +350,17 @@ Retire what a project does not use by recording it in `.nitm/retired.json`. Writ
 }
 ```
 
-A directory path retires every file under it. `install` and `patch` never re-add a retired path. `upgrade` does not either, but only when the target ships this support (5.2.0 or later): while the file has entries or a `trackers` override, `upgrade` refuses older targets. `doctor` lists a retired path as retired rather than missing. Matching is exact and case-sensitive (`AGENTS.md` is not `agents.md`). `./`, doubled and inner `/` are normalised, and paths must stay inside the project (`..` and absolute paths are refused). The CLI never writes this file. A malformed file stops the command before anything is written.
+A directory path retires every file under it. `install` and `patch` never re-add a retired path. Neither does `upgrade`, which runs releases from 7.0.0 only and never takes a project back to an older one. `doctor` lists a retired path as retired rather than missing. Matching is exact and case-sensitive (`AGENTS.md` is not `agents.md`). `./`, doubled and inner `/` are normalised, and paths must stay inside the project (`..` and absolute paths are refused). The CLI never writes this file. A malformed file stops the command before anything is written.
 
 Harness wrappers (`.claude/`, `.cursor/`, `.github/`, `.opencode/`) are thin: frontmatter, a title, a link to the snippet in `.claude/*-snippets/`, at most five key points, and optionally one short summary line. Agent-dispatch tables are activation metadata. Policy lives only in the snippets. `doctor` and `patch` list wrappers that inline policy or diverge from their snippet, and propose moving the content into the snippet. They never change those wrappers.
 
 Limits: classification uses file paths and project files only. It does not check whether a skill restates a snippet's policy, and it does not judge the wording inside a wrapper. A pinned `upgrade <version>` runs that version's `patch`, so these rules apply once that version is published.
 
-### Native OpenCode V2 (toolkit 4.0.0)
+### Native OpenCode V2
 
-Toolkit 4.0.0 and later require **OpenCode V2 (major >=2)** for OpenCode use; **oh-my-opencode-slim >=3.0.0** requires **OpenCode >=2.0.7**. All repo/monorepo bootstrap, patch, and upgrade flows run `opencode --version` before changes, accepting an optional leading `v`. V1 must stop before OpenCode customization/migration or marking toolkit 4.0.0: upgrade OpenCode or remain on toolkit 3.x. A missing CLI or unparseable version stops OpenCode steps and version marking until the user confirms/installs a supported version. Confirm harness use from runtime evidence or ask; scaffold directories are not proof. Other-harness-only setup is unaffected.
+The toolkit requires **OpenCode V2 (major >=2)** for OpenCode use; **oh-my-opencode-slim >=3.0.0** requires **OpenCode >=2.0.7**. All repo/monorepo bootstrap, patch, and upgrade flows run `opencode --version` before changes, accepting an optional leading `v`. V1 must stop before OpenCode customization/migration or writing the version marker: upgrade OpenCode to V2. A missing CLI or unparseable version stops OpenCode steps and version marking until the user confirms/installs a supported version. Confirm harness use from runtime evidence or ask; scaffold directories are not proof. Other-harness-only setup is unaffected.
 
-The external `nitm-opencode-starter` is a separate package, not automatically upgraded.
+The external `nitm-opencode-starter` is a separate package, not automatically upgraded. Custom agents you define in oh-my-opencode-slim must set `description` as well as `orchestratorPrompt`: the orchestrator picks a specialist from its description.
 
 With user approval, merge this reproducible registration without replacing user/global plugins:
 
@@ -294,7 +368,7 @@ With user approval, merge this reproducible registration without replacing user/
 { "plugins": ["oh-my-opencode-slim@3.0.0"] }
 ```
 
-The toolkit root deliberately omits `plugins` to inherit user/global registrations. Both target templates register `@tarquinen/opencode-dcp@latest` in their local `plugins` arrays; `opentmux` remains commented as V1-only. The OpenCode Ponytail plugin (`@dietrichgebert/ponytail`) is installed globally by the operator; neither the toolkit root nor the templates register it. The local `ponytail.mjs` files are removed from the toolkit root and both templates; no local API port or bridge replaces them.
+The toolkit root deliberately omits `plugins` to inherit user/global registrations. Target templates leave `plugins` empty. Report inherited DCP registrations to the operator and leave them untouched. `opentmux` remains commented as V1-only. The OpenCode Ponytail plugin (`@dietrichgebert/ponytail`) is installed globally by the operator; neither the toolkit root nor the templates register it. The local `ponytail.mjs` files are removed from the toolkit root and both templates; no local API port or bridge replaces them.
 
 For existing targets, back up and obtain approval before removing only known obsolete toolkit `.opencode/plugins/ponytail.js`, `.mjs`, or `.ts` copies. Preserve unrelated local plugins. Never add the Ponytail plugin to project config; if it is not installed globally, tell the operator to install it globally, without editing or overwriting global plugins. Native local plugins are discovered automatically. Slim's separate strict schema keeps its own `prompt`, `permission`, and `variant`: do not host-migrate plugin-owned fields. The root's no-`plugins` policy is specific to this toolkit repository, not target templates.
 
@@ -318,7 +392,7 @@ Follow official V2 [migration](https://opencode.ai/v2/docs/migrate-v1), [config]
 - `--env codex` includes `.codex/`, `.agents/`, and shared context, plus `.github/instructions/` solely to supply the standards linked from `AGENTS.md`. The shared `.claude/rules-snippets/` standards are installed in every scope, so those standards' wrapper source content is present too. It does not install other harness command, agent, or config directories. These reference files neither establish Copilot/Claude use nor load automatically as Codex rules; other harness scopes are unchanged.
 - Codex reads `AGENTS.md` and discovers `.agents/skills/*/SKILL.md` natively. Monorepos can use more-specific nested `AGENTS.md` files for app/package guidance. Linked standards are references to read as needed, not automatically loaded Claude/Copilot rules.
 - The optional `.codex/config.toml` is deliberately comment-only: it preserves the user's inherited defaults. Codex loads project config only after the user explicitly trusts the project; the toolkit does not grant trust or set model/provider, approval, sandbox, security, or feature overrides.
-- For manual copies without `.nitm/`, provide `.claude/prompt-snippets/bootstrap.md` to Codex directly. For incremental AI-guided merges, provide `.claude/prompt-snippets/bootstrap-patch.md` as a task document, with the `bootstrap.md` from the same copy beside it (the guide stops if that checklist is missing). Patch-capable CLI releases add missing files, update unchanged toolkit-owned files, and preserve customized or ownership-unknown handoffs and templates.
+- For manual copies without `.nitm/`, provide `.claude/prompt-snippets/bootstrap.md` to Codex directly. For incremental AI-guided merges, provide `.claude/prompt-snippets/bootstrap-patch.md` as a task document, with the complete set of `bootstrap*.md` files from the same release beside it (`bootstrap.md`'s routing table says which to read) (the guide stops if the `bootstrap.md` checklist is missing). The CLI adds missing files, update unchanged toolkit-owned files, and preserve customized or ownership-unknown handoffs and templates.
 - Codex MCP configuration uses native `[mcp_servers.name]` TOML in Codex config, **not `.mcp.json`**. No MCP servers are activated by the Codex template. Configure only user-approved servers using the native docs; do not copy credentials or activate other harness hooks automatically.
 - Existing `.claude/agents/`, `.github/agents/`, and `.opencode/agents/` formats are tool-specific, not Codex custom agents. This toolkit does not translate their frontmatter or permissions into Codex configuration. Use only delegation capabilities actually available in your running harness.
 
@@ -402,7 +476,7 @@ Used by the opt-in factory (`.agents/skills/factory/SKILL.md` and `.agents/skill
 | --------------------------- | ------------------------------------------------------------------------------------------- | ------------------------ |
 | `{{DEFAULT_BRANCH}}`        | Branch factory jobs start from and merge into                                               | `main`, `master`         |
 | `{{FACTORY_PORT_BASE}}`     | Base dev-server port. Job `n` uses `base + 10n` for the builder, `+1` for ux, and `+2` for ui | `5100`                   |
-| `{{APPROVAL_MODE}}`         | `human` stops at `awaiting-human`; `auto` runs the publish procedure on approval (see below) | `human`, `auto`          |
+| `{{APPROVAL_MODE}}`         | `human` stops at `awaiting-human`; `auto` requests publication within existing grants | `human`, `auto`          |
 | `{{FACTORY_REVIEW_LENSES}}` | Review lenses to run. `ux` and `ui` need browser tooling                                    | `code, security`         |
 | `{{FACTORY_FEATURE_PATHS}}` | Comma-separated feature documentation paths; repo default is `docs/features`, monorepo default is `apps/*/docs/features, docs/features` | `docs/features` |
 | `{{MERGE_MODE}}`            | `local` merges locally (default); `push-mr` pushes and opens a merge request                | `local`, `push-mr`       |
@@ -425,399 +499,218 @@ The bootstrap command supports the following language ecosystems:
 
 ## File Descriptions
 
-### AGENTS.md
+| Path (in `src/repo/` and `src/monorepo/`) | Contents |
+| --- | --- |
+| `AGENTS.md` | Primary agent context: overview, structure, standards, patterns, testing |
+| `.cursor/rules/*.mdc`, `.github/instructions/*.instructions.md` | Behavior rules: conduct, coding standards, testing, logging, version control, subagent workflow, documentation and more |
+| `.claude/commands/nitm/*.md`, `.cursor/commands/nitm-*.md`, `.github/prompts/nitm-*.prompt.md`, `.codex/skills/nitm-*/` | Workflows: `/nitm:bootstrap` (**start here**; Cursor `/nitm-bootstrap`, Codex `$nitm-bootstrap`), specify, plan, tasks, implement, review, commit, release notes and more |
+| `.github/agents/`, `.cursor/agents/`, `.claude/agents/`, `.opencode/agents/` | [Custom agents](#custom-agents--subagents) |
+| `docs/` | `features/` (spec and plan per feature), `fixes/` (monthly logs, folders for complex fixes), `architecture/` (ADRs), `api/` |
+| `templates/` | Documentation templates |
+| `DEPLOY.md` | How the project deploys, per environment: what merging deploys, the approvals, and proof of a deploy. Agents read it before any deploy. If it is missing or incomplete, they offer to set it up, and you decide whether to deploy without it. |
 
-The primary context file for AI agents. Contains:
-
-- Project overview and tech stack
-- Directory structure
-- Coding standards and patterns
-- API patterns and examples
-- Testing guidelines
-
-### .cursor/rules/\*.mdc
-
-Cursor IDE behavior rules:
-
-- `agent-conduct.mdc` - Agent behavior and conduct guidelines
-- `coding-standards.mdc` - Language and framework standards
-- `project-context.mdc` - Project documentation requirements
-- `version-control.mdc` - Git and commit conventions
-- `what-to-avoid.mdc` - Anti-patterns and deprecated practices
-- `api-server.mdc` - API server patterns
-- `component-structure.mdc` - Vue Composition API patterns
-- `core-libraries.mdc` - Core library usage
-- `environment-tooling.mdc` - Environment and tooling configuration
-- `logging.mdc` - Structured logging standards
-- `logging-comments.mdc` - Logging and code comment conventions
-- `prisma-migrations.mdc` - Prisma database migrations
-- `server-client-separation.mdc` - Server/client code separation
-- `subagent-workflow.mdc` - Subagent orchestration patterns
-- `testing-quality.mdc` - Testing standards and quality
-- `ui-accessibility.mdc` - UI and accessibility guidelines
-
-### .cursor/commands/\*.md
-
-Custom Cursor commands for workflows:
-
-- `bootstrap.md` - **Start here!** Analyze project and customize templates
-- `specify.md` - Create feature specifications
-- `plan.md` - Generate implementation plans
-- `implement.md` - Execute implementation tasks
-- `implement-feature.md` - Feature implementation workflow
-- `implement-fixes.md` - Bug fix implementation workflow
-- `review.md` - Code review workflow
-- `review-pr.md` - Pull request review workflow
-- `commit-push.md` - Git commit and push workflow
-- `constitution.md` - Project constitution and principles
-- `tasks.md` - Task management workflow
-- `assign-tasks.md` - Task assignment workflow
-- `create-skill.md` - Create custom AI skills
-- `playwright-test.md` - Playwright test generation
-- `release-notes.md` - Release notes generation
-
-### .github/prompts/\*.prompt.md
-
-Reusable prompts for GitHub Copilot:
-
-- `bootstrap.prompt.md` - **Start here!** Analyze project and customize templates
-- `commit-push.prompt.md` - Conventional commit workflow
-- `review.prompt.md` - Code review checklist
-- `review-pr.prompt.md` - Pull request review
-- `review-staged.prompt.md` - Review staged changes
-- `implement-feature.prompt.md` - Feature implementation
-- `implement-fixes.prompt.md` - Bug fix implementation
-- `specify.prompt.md` - Feature specification
-- `plan.prompt.md` - Implementation planning
-- `tasks.prompt.md` - Task management
-- `assign-tasks.prompt.md` - Task assignment workflow
-- `create-skill.prompt.md` - Create custom AI skills
-- `playwright-test.prompt.md` - Playwright test generation
-- `release-notes.prompt.md` - Release notes generation
-
-### .github/instructions/\*.instructions.md
-
-GitHub Copilot instruction files:
-
-- `project-context.instructions.md` - Architecture overview
-- `patterns.instructions.md` - Coding patterns
-- `workflows.instructions.md` - Development workflows
-- `documentation.instructions.md` - Documentation standards for features and fixes
-- `agent-conduct.instructions.md` - Agent behavior and conduct guidelines
-- `coding-standards.instructions.md` - Language and framework coding standards
-- `deployment.instructions.md` - Deployment patterns and configuration
-- `logging.instructions.md` - Structured logging standards
-- `subagent-workflow.instructions.md` - Subagent orchestration patterns
-- `testing.instructions.md` - Testing standards and quality
-
-### .github/agents/\*.agent.md & .cursor/agents/\*.agent.md
-
-Custom agent templates for subagent orchestration (identical files in both directories):
-
-- `feature-builder.agent.md` - **Coordinator** — Orchestrates end-to-end feature development
-- `tdd.agent.md` - **Coordinator** — Test-driven development with red-green-refactor cycle
-- `planner.agent.md` - **Worker** — Breaks features into implementation tasks
-- `implementer.agent.md` - **Worker** — Writes production code with TDD
-- `reviewer.agent.md` - **Worker** — Multi-perspective code review
-- `researcher.agent.md` - **Worker** — Read-only codebase analysis
-- `red.agent.md` - **Worker** — Writes failing tests (TDD red phase)
-- `green.agent.md` - **Worker** — Writes minimal code to pass tests (TDD green phase)
-- `refactor.agent.md` - **Worker** — Improves code quality while keeping tests green
-- `admin-portal.agent.md` - **Domain** — Admin portals with RBAC, dashboards, and reporting
-- `api-specialist.agent.md` - **Domain** — API architecture, documentation, and developer experience
-- `backend-architect.agent.md` - **Domain** — APIs, databases, and server-side architecture
-- `documenter.agent.md` - **Domain** — Codebase analysis and comprehensive documentation
-- `frontend-developer.agent.md` - **Domain** — User interfaces, components, and frontend performance
-
-> See [Custom Agents & Subagents](#custom-agents--subagents) for detailed usage.
-
-### docs/\* (Documentation Structure)
-
-Documentation folders for tracking features and fixes:
-
-- `docs/features/` - Feature documentation with specs and plans
-- `docs/fixes/` - Fix documentation with monthly logs and complex fix folders
-- `docs/architecture/` - Architecture Decision Records (ADRs)
-- `docs/api/` - API specifications
-- `templates/` - Reusable documentation templates
-
-**Monorepo Note**: In monorepos, app-specific docs live in `apps/{app}/docs/` and root `docs/` is only for monorepo-wide concerns. See [monorepo documentation.instructions.md](src/monorepo/.github/instructions/documentation.instructions.md) for details.
-
-#### Documentation Best Practices
-
-**Feature Documentation:**
-
-- Create folder: `docs/features/{{ISSUE_ID}}-FEATURE-NAME/`
-- Include `spec.md` (functional specification) and `plan.md` (implementation plan)
-- Use `/spec` and `/plan` commands for automatic generation
-
-**Fix Documentation:**
-
-- **Simple fixes**: Add to monthly log `docs/fixes/{YYYY-MM}.md`
-- **Complex fixes**: Create folder `docs/fixes/{{ISSUE_ID}}-FIX-NAME/` with spec and plan
-- Use [Keep a Changelog](https://keepachangelog.com/) format
-
-**Decision Tree**: Is fix complex (multi-file, architectural)? → Folder. Otherwise → Monthly log.
-
-See [documentation.instructions.md](src/repo/.github/instructions/documentation.instructions.md) for comprehensive guidelines.
+Simple fixes go in the monthly log `docs/fixes/{YYYY-MM}.md`; complex (multi-file or architectural) fixes get a folder with `spec.md` and `plan.md`. In monorepos, app-specific docs live in `apps/{app}/docs/` and root `docs/` holds only monorepo-wide concerns. See [documentation.instructions.md](src/repo/.github/instructions/documentation.instructions.md) ([monorepo](src/monorepo/.github/instructions/documentation.instructions.md)).
 
 ## Custom Agents & Subagents
 
-This toolkit includes **14 custom agent templates** that enable subagent-based workflows — a coordinator agent delegates subtasks to specialized worker agents, each with isolated context and specific tools.
-
-Subagents are supported by both **VS Code (GitHub Copilot)** and **Cursor IDE**. Agent files are placed in:
-
-- `.github/agents/` — GitHub Copilot custom agents
-- `.cursor/agents/` — Cursor custom agents
-
-Both directories contain identical agent files. The toolkit ships both so agents work regardless of your IDE.
-
-> **Official Docs:** [VS Code Subagents](https://code.visualstudio.com/docs/copilot/agents/subagents) · [Cursor Subagents](https://cursor.com/docs/subagents)
-
-### How Subagents Work
-
-Subagents provide **context isolation** — each subagent runs independently, sees only what the coordinator passes, and returns a focused result. This prevents context pollution and keeps each agent focused.
-
-```
-┌─────────────────────────────────┐
-│      Feature Builder            │  ← Coordinator agent
-│      (orchestrates workflow)    │
-├─────────┬───────────┬───────────┤
-│         │           │           │
-▼         ▼           ▼           ▼
-Planner  Implementer  Reviewer   Researcher
-(plan)   (code)       (review)   (read-only)
-         │
-    ┌────┴────┐
-    ▼         ▼
-  Tests    Production
-  first    code
-```
-
-The coordinator decides when to delegate. You don't need to manually invoke subagents — just describe the task:
-
-- _"Use the Feature Builder to implement user authentication"_
-- _"Run the TDD agent for this API endpoint"_
-- _"Use a subagent to research the codebase authentication patterns"_
+A coordinator agent delegates subtasks to worker agents, each with isolated context and its own tools. Describe the task ("Use the Feature Builder to implement user authentication") and the coordinator decides when to delegate. Docs: [VS Code Subagents](https://code.visualstudio.com/docs/copilot/agents/subagents) · [Cursor Subagents](https://cursor.com/docs/subagents)
 
 ### Included Agents
 
-| Agent                  | Type        | Tools                        | `user-invocable` | Purpose                                       |
-| ---------------------- | ----------- | ---------------------------- | ---------------- | --------------------------------------------- |
-| **Feature Builder**    | Coordinator | agent, edit, search, read    | `true`           | Orchestrates end-to-end feature development   |
-| **TDD**                | Coordinator | agent, edit, search, read    | `true`           | Red-green-refactor cycle coordination         |
-| **Planner**            | Worker      | read, search, edit, terminal | `false`          | Break down features into implementation tasks |
-| **Implementer**        | Worker      | read, search, edit, terminal | `false`          | Write production code following TDD           |
-| **Reviewer**           | Worker      | read, search, terminal       | `false`          | Multi-perspective code review                 |
-| **Researcher**         | Worker      | read, search                 | `true`           | Read-only codebase analysis                   |
-| **Red**                | Worker      | read, search, edit, terminal | `false`          | Write failing tests (TDD red phase)           |
-| **Green**              | Worker      | read, search, edit, terminal | `false`          | Write minimal code to pass tests (TDD green)  |
-| **Refactor**           | Worker      | read, search, edit, terminal | `false`          | Improve code quality, keep tests green        |
-| **Admin Portal**       | Domain      | read, search, edit, terminal | `true`           | Admin portals with RBAC and dashboards        |
-| **API Specialist**     | Domain      | read, search, edit, terminal | `true`           | API architecture, docs, and DX                |
-| **Backend Architect**  | Domain      | read, search, edit, terminal | `true`           | APIs, databases, and server architecture      |
-| **Documenter**         | Domain      | read, search, edit, terminal | `true`           | Codebase analysis and documentation           |
-| **Frontend Developer** | Domain      | read, search, edit, terminal | `true`           | UI components and frontend performance        |
+| Agent | Type | Purpose |
+| --- | --- | --- |
+| **Feature Builder** | Coordinator | Research → plan → implement → review → document → verify |
+| **TDD** | Coordinator | Red → Green → Refactor |
+| **Planner** | Worker | Break features into tasks |
+| **Implementer** | Worker | Write production code with TDD |
+| **Reviewer** | Worker | Correctness, quality, security, architecture and test review |
+| **Researcher** | Worker | Read-only codebase analysis |
+| **Red**, **Green**, **Refactor** | Workers | Write failing tests; minimal passing code; improve while green |
+| **Admin Portal** | Domain | Admin portals, RBAC, dashboards, reporting |
+| **API Specialist** | Domain | API architecture and documentation |
+| **Backend Architect** | Domain | APIs, databases, server architecture |
+| **Documenter** | Domain | Codebase analysis and documentation |
+| **Frontend Developer** | Domain | UI components and frontend performance |
 
-**Coordinator agents** (Feature Builder, TDD) appear in the agents dropdown and orchestrate worker agents.
-
-For substantial work, coordinators delegate by default and dispatch ready, independent tasks in parallel batches with exclusive writer scopes. They reconcile results before dependent work and report whether execution is complete, waiting, or blocked, including the next action. Resume checkpoints preserve progress without replacing approved requirements. Background continuation depends on the host; these instructions cannot recover a crashed or disconnected session.
-
-Lightweight swarm-style safeguards reuse the existing agents and delivery loop, including non-trivial ad-hoc code changes. Unknown write scopes run serially. Edits invalidate affected checks and review evidence; acceptance needs current evidence and independent approval, plus applicable project-defined integrated checks on the final tree. These gates are instructions, not runtime enforcement. No Swarm plugin or additional configuration is installed.
-
-**Worker agents** (`user-invocable: false`) are only accessible as subagents — they don't appear in the dropdown.
-**Domain agents** (Admin Portal, API Specialist, Backend Architect, Documenter, Frontend Developer) are user-invocable specialists for specific development domains.
-**Researcher** is both user-invocable and usable as a subagent.
-
-### Orchestration Patterns
-
-#### Coordinator → Worker (Feature Builder)
-
-The Feature Builder agent manages the full lifecycle:
-
-1. **Research** → Researcher subagent analyzes codebase patterns
-2. **Plan** → Planner subagent creates implementation tasks
-3. **Implement** → Implementer subagent writes code (per task)
-4. **Review** → Reviewer subagent checks quality (per task)
-5. **Iterate** → Implementer fixes review issues
-6. **Verify** → Final test run
-
-#### TDD Red-Green-Refactor
-
-The TDD agent coordinates the classic cycle using the `agents` frontmatter to restrict which subagents are available:
-
-```yaml
----
-agents: ["Red", "Green", "Refactor"]
----
-```
-
-1. **Red** → Red subagent writes failing tests
-2. **Green** → Green subagent writes minimal code to pass
-3. **Refactor** → Refactor subagent improves quality
-
-#### Multi-Perspective Review
-
-You can prompt for parallel review:
-
-> _"Review this PR through multiple perspectives simultaneously: correctness, security, code quality, and architecture."_
-
-The main agent will dispatch independent subagents for each perspective, then synthesize findings.
-
-### Agent Frontmatter Reference
-
-Agent files use YAML frontmatter to configure behavior:
-
-```yaml
----
-name: MyAgent # Agent name (required)
-description: "When to use..." # Discovery description (required)
-tools: ["read", "search", "edit"] # Allowed tools
-agents: ["Worker1", "Worker2"] # Restrict which subagents can be used
-user-invocable: true # Show in agents dropdown (default: true)
-disable-model-invocation: false # Prevent use as subagent (default: false)
-model: ["Claude Sonnet 4", "GPT-4o"] # Preferred models (optional)
----
-```
-
-| Property                   | Default | Description                                         |
-| -------------------------- | ------- | --------------------------------------------------- |
-| `name`                     | —       | Agent name used in dropdown and subagent invocation |
-| `description`              | —       | How the agent is discovered and when it's invoked   |
-| `tools`                    | all     | Restrict available tools per agent                  |
-| `agents`                   | `*`     | Restrict which subagents this agent can invoke      |
-| `user-invocable`           | `true`  | Whether it shows in the agents dropdown             |
-| `disable-model-invocation` | `false` | Whether other agents can invoke this as a subagent  |
-| `model`                    | —       | Preferred model(s) for the agent                    |
+Coordinators delegate substantial work by default and dispatch ready, independent tasks in parallel batches with exclusive writer scopes (unknown write scopes run serially). They reconcile results before dependent work and report complete, waiting or blocked with the next action. Edits invalidate affected checks and review evidence; acceptance needs current evidence, independent approval and project-defined checks on the final tree. These gates are instructions, not runtime enforcement. Background continuation depends on the host and cannot recover a crashed session.
 
 ### Creating Custom Agents
 
-To add project-specific agents:
-
-1. Create a `.agent.md` file in `.github/agents/` and/or `.cursor/agents/`
-2. Add YAML frontmatter with `name`, `description`, and `tools`
-3. Write instructions in the markdown body
-4. For worker-only agents, set `user-invocable: false`
-5. For coordinator agents, list allowed subagents in `agents`
-
-**Example — Documentation Writer agent:**
+Each role's instructions live in `.claude/agents-snippets/<name>.md`; the per-tool agent files point to them. For your own agent, add a file such as `.github/agents/doc-writer.agent.md`:
 
 ```markdown
 ---
-name: Doc Writer
-description: "Write and update project documentation. Create READMEs, API docs, and changelogs."
-tools: ["read", "search", "edit"]
-user-invocable: true
+name: Doc Writer # required
+description: "Write and update project documentation." # required; how the agent is discovered
+tools: ["read", "search", "edit"] # default: all
+agents: [] # which subagents it may invoke; default: any
+user-invocable: true # show in the agents dropdown; false = subagent only
 ---
 
-# Documentation Writer
-
-Write clear, accurate project documentation following the project's conventions.
-
-## Process
-
-1. Read existing documentation and code
-2. Identify what needs documenting
-3. Write documentation following project patterns
-4. Cross-reference with code to ensure accuracy
+Instructions...
 ```
 
-### Nested Subagents
+Optional keys: `disable-model-invocation` (block use as a subagent) and `model`. Nested subagents are off in VS Code unless `chat.subagents.allowInvocationsFromSubagents` is set; Cursor allows them to a maximum depth.
 
-By default, subagents cannot spawn further subagents (prevents infinite recursion). To enable nested delegation for divide-and-conquer patterns:
+## Factory (opt-in, v7)
 
-- **VS Code**: Enable `chat.subagents.allowInvocationsFromSubagents` in settings
-- **Cursor**: Supported by default with a maximum nesting depth
+An opt-in pipeline for feature-sized work: intake → spec → plan → build → review → approve → merge. It runs alongside Feature Builder and TDD, nothing runs until you invoke `/nitm:factory`, and quick fixes stay direct. Codex runs the role briefs in `.agents/skills/factory/roles/` directly; the other harnesses use the native `planner`, builder and `reviewer` agents.
 
-### Integration with Skills
-
-The bundled skills complement custom agents:
-
-- **`subagent-driven-development`** — Full workflow for executing plans via subagent dispatch with two-stage review
-- **`dispatching-parallel-agents`** — Patterns for parallel agent coordination on independent problems
-- **`writing-plans`** — Creating the plans that Feature Builder and TDD agents execute
-- **`test-driven-development`** — The TDD methodology that Red/Green/Refactor agents implement
-
-## Factory (opt-in, v5)
-
-The factory is an opt-in pipeline for feature-sized work. One orchestrator takes a feature through spec → plan gate → build → review → approve → merge. Each job belongs to a feature folder, `docs/features/<KEY>-<slug>/` (or `docs/features/<slug>/` before a ticket exists), which holds `spec.md` and, for large work, a slim `tasks.md`. Job state lives under `factory/jobs/<NNN-slug>/`, and each job builds in its own git worktree on branch `factory/<id>` (or in place on the job's branch, when you ask for `--in-place`).
-
-It runs alongside Feature Builder and TDD and does not replace them. Nothing runs until you invoke `/factory`. Quick fixes stay direct.
-
-- **Agents:** `planner` (spec and plan), a builder selected by the Factory dispatch table (`implementer` for initial builds and code-only or security repairs; an edit-enabled `designer` or `frontend-developer` for UI work as specified there; mixed UI/code repairs go wholly to `frontend-developer`, falling back to `implementer`), and `reviewer` (the code, security, ux, and ui lenses, and approval, each in the mode its dispatch names). The native agents ship for Claude Code, GitHub Copilot, Cursor, and OpenCode. Each role's Factory rules are in `.agents/skills/factory/roles/`. Codex runs those briefs directly.
-- **Setup and reference:** [`src/repo/factory/README.md`](src/repo/factory/README.md) (the monorepo copy is in `src/monorepo/factory/`). The installer copies `factory/` into your project.
+The installer copies `factory/` into your project. The **[Factory README](src/repo/factory/README.md)** (monorepo copy in `src/monorepo/factory/`) is the reference for setup, commands, routing, settings, merge modes, local preview, QA and publication.
 
 | Command | What it does |
 | --- | --- |
-| `/factory <feature request>` | Intake: reads the project and the features it touches, asks only the glaring questions, then asks you to continue or change the answers. Nothing is created before you continue |
-| `/factory start <KEY \| slug \| job-id>` | Pick up an existing feature folder by ticket key or slug, or resume its open job (for example one waiting at a gate). Add `--in-place` only for a new job |
-| `/factory approve <job-id> [QA answer]` | At preview `ready`, use only after testing the displayed commit: the bare command means every listed check passed. It accepts the existing merge; it does not merge again. Outside preview, publish an eligible job (merge locally, or push and open an MR under `push-mr`); after the forge merges the MR, run it again to finish. On a `merged` job, reconcile its tickets to Done. |
-| `/factory rework <job-id> <note>` | Restart the builder with your note and a fresh retry budget |
-| `/factory status [--all]` | Summarize open jobs (read-only). Closed jobs are hidden unless `--all` |
-| `/factory watch [--all]` | Show the status table here, then print the command to run the live view in your terminal (read-only). Closed jobs are hidden unless `--all` |
-| `/factory archive [--all] [--dry-run]` | Move closed jobs (`merged` or `abandoned`) from `factory/jobs/` to `factory/archive/`. By default only jobs not updated for 7 days move. `--dry-run` moves nothing. Open jobs never move |
-| `/factory prune [--all] [--abandoned] [--dry-run]` | Permanently delete closed jobs from `factory/jobs/` and `factory/archive/`, after one confirmation. By default only `merged` jobs (same 7-day age rule as archive; `--all` drops the age limit). `--abandoned` also deletes `abandoned` jobs. Open jobs and `docs/features/` are never touched |
+| `/nitm:factory <feature request>` | Assess the outcome, resolve blocking uncertainty and confirm the route |
+| `/nitm:factory start <KEY \| slug \| job-id>` | Start or resume a feature's job; `--in-place` for a new job |
+| `/nitm:factory approve`, `rework`, `status`, `watch`, `archive`, `prune` | See [Invocations](src/repo/factory/README.md#invocations) |
 
-**The plan gate always applies; the spec gate applies on the spec route.** At the spec gate you confirm the spec or request changes. At the plan gate you review the tasks, the size, the tracking proposal, and the build mode, then confirm or request changes. Only when the configured Factory workflow supports plan-only may intake propose it for a new, small, clearly defined job whose relevant context is comfortably within 100K tokens; you confirm the route at intake. Otherwise use the spec route. Ambiguous work and existing feature folders/specs default to the normal spec route. Independent plan-fit review and your plan approval are still required. See the [Factory README](src/repo/factory/README.md#spec-route) for the full route criteria. Leave either gate for later with `/factory start <job-id>`. Nothing is ticketed or built before you confirm the plan.
+What it guarantees:
 
-The `grill-me` skill can clarify blocking uncertainty before an existing approval; it does not add an approval gate. The `code-review` skill checks changes against requirements and project standards for local, range, or PR reviews without adding a Factory gate. Factory `--retro` is opt-in and advisory at persisted acceptance decisions, before routing; it is not a gate. `to-spec` and `to-tickets` are not bundled: use their module/interface clarification or approved-breakdown concepts only when useful, and approve a breakdown before creating external tracker issues.
+- **Gates.** Spec (on the spec route) and plan need your confirmation in every mode. A small, clearly defined new job may take the [plan-only route](src/repo/factory/README.md#spec-route). Supplied-only tasks and bounded fixes leave Factory at intake.
+- **Goal-fit checks and reviews.** An independent read-only Oracle or reviewer checks the spec (**A**) and plan (**B**) before approval; Plan goal-fit check (B) covers a written execution plan or a multi-task plan. A reviewer checks the proposed approach before implementation (**C**) and the result after the build (**D**); **R** classifies rework notes. Only an explicit `PASS` releases the next step, a reviewer finding alone never adds scope, and a single session switching roles cannot satisfy independent review.
+- **Optional reports.** `--retro` runs only after the operator's explicit acceptance is recorded, never after an approver decision; `--learn` runs after a verified merge and proposes a memory entry, a small diff or no change, applied only with approval. `nitm analytics summary` reports review rounds, recurring findings, verification failures and rework (`--job <id>` to narrow); keep prompts, source and credentials out of analytics.
 
-Before these approvals, an independent, read-only Oracle (when available) or reviewer assesses goal fit, scope, unnecessary complexity, and proportional SOLID/SRP concerns. `/plan` and `/specify` use the same assessment. Changed or resumed artifacts are reassessed; unresolved findings or unavailable independent review block acceptance, not discussion with the user. Review never substitutes for your approval or authorizes extra scope.
-
-Single-session role switching, including the Codex fallback, cannot satisfy independent goal-fit review: those gates stay blocked until an independent reviewer is available.
-
-**Goal-fit checks and reviews** apply only to workflows whose configured instructions include them; they are not a universal Factory capability. Where configured, they use the same brief as the Factory gates. The letters are **A** spec goal-fit check, **B** plan goal-fit check, **C** approach goal-fit check, **D** implementation review (C and D apply only with an accepted spec or plan), and **R** user rework classification. Oracle runs A, B, and C when it is available read-only and steers; a fresh reviewer runs D, code review, and the post-build fit check. Factory runs A, B, and the post-build fit check, and R for rework notes; `/implement` and `/implement-feature` use C where a spec or plan is accepted, and `/implement-feature` also uses D. Only an explicit `PASS` releases the next step. A reviewer finding alone never adds scope. Oracle advice may identify a potentially justified in-goal expansion, but is not permission to widen scope: the planner must revise it, an independent reviewer must check it, and the existing human confirmation gate must approve it. A goal, spec, or plan change goes through the existing gates. Plan goal-fit check (B) covers a written execution plan or a multi-task plan. Plan and spec changes go through the planner, the matching goal-fit check (B for a plan, A for a spec), and applicable confirmation. These are prompt instructions, not host enforcement.
-
-**The builder also writes `qa.md`.** It lists how to run the feature, numbered manual checks tied to the acceptance criteria, and what the automated tests do not cover. Automated evidence is required, and any designated human checks must pass before acceptance. Only the suggested checks are optional. In local preview, the displayed per-job QA answer covers the required human rows on the running commit.
-
-**The approval gate is on by default.** Outside active local preview, `human` waits at `awaiting-human` after agent approval. With eligible local preview, both modes merge and deploy locally first, then wait at `needs-human / preview` for your QA answer. Set `{{APPROVAL_MODE}}` to `auto` to run the publish procedure on approval instead. It removes only the human step before publishing, after an agent `APPROVE`; spec and plan gates still run, and the approver still escalates changes to auth, payments, migrations, and similar high-risk areas. Each approved job then ends in one of three outcomes:
+**Completion means implemented and tested.** Acceptance requires your explicit confirmation. A protected host may publish completed work under current scoped grants without asking again. This includes PRs, merges and deployments when authorized. Repository preferences can only narrow those grants. The following settings describe local and request-opening preferences:
 
 - **Local merge** (`{{MERGE_MODE}}` `local`, no preview): the job merges into `{{DEFAULT_BRANCH}}` locally. Nothing is pushed.
 - **Local preview** (`{{PREVIEW_MERGE}}` active): the job merges with `--no-ff` locally, is verified in a clean checkout, and is deployed to your local stack. It waits in `needs-human` (`preview`) until you answer the one QA prompt, showing the URLs, pages, steps, pass criteria, and commit. Nothing is pushed, migrated, or changed in data.
-- **Remote publication** (`push-mr`): the job branch is pushed and a merge or pull request is opened. A person merges it on the forge; the factory never merges there.
+- **Remote publication** (`push-mr`): push the job branch and open a merge or pull request. A forge merge requires its own authorization and provider checks.
 
-Under `local`, the factory never pushes. Under `push-mr`, it pushes only the job branch and opens the request.
+Under `local`, the engine refuses to push or open a request. In an interactive `push-mr` session, Factory first shows the repository, reviewed commit SHA, job branch, base and proposed actions. Type `/nitm:factory approve <id>` in that session to let the agent use your existing login for one non-force push of that SHA to that branch and one pull or merge request. Factory checks for an existing request before creating one. After rework it can push a newly approved revision to the same branch.
 
-Check jobs from a terminal:
+This permission relies on harness controls and instructions. It lapses on a scope change, withdrawal, interruption or session end. A stored approval, `auto` mode or CI run cannot reuse it. It never covers a forge merge, deployment, tracker write or acceptance. If you prefer to run the commands yourself, Factory can prepare them and verify the result when you resume.
+
+For unattended `push-mr` runs, say so in chat: your agent then runs `nitm factory auto-pr on` for the project, and approved jobs of this project are published without asking again. The agent turns it on only when you ask it to, or when you start an autonomous run.
+
+The same job commands work from a terminal; they read `factory/jobs/*/job.json` and never touch open jobs or `docs/features/`. `archive` and `prune` act only on jobs the toolkit 7 engine recorded and name every other folder. They leave a job in place when it is, holds or sits inside another Git checkout, a link or a mounted folder. `prune` permanently deletes closed jobs, after you confirm. Close programs that have a job's files open first: what such a program writes while the file is being deleted is lost.
+
+Files inside Factory's private store are trusted to be Factory's own; another program running as you that swaps them during an interrupted delete can have its replacement removed.
 
 ```bash
-npx nitm-ai-dev-toolkit factory status [--all]        # one-shot table of open jobs (--all: closed too)
-npx nitm-ai-dev-toolkit factory watch [--all]         # live view: ↑/↓ to select, Enter to open, q to quit
-npx nitm-ai-dev-toolkit factory archive [--all] [--dry-run]   # move closed jobs to factory/archive/
-npx nitm-ai-dev-toolkit factory prune [--all] [--abandoned] [--dry-run]   # list merged jobs to delete; add --yes to delete them
+npx nitm-ai-assisted-dev-toolkit factory status [--all]        # one-shot table of open jobs (--all: closed too)
+npx nitm-ai-assisted-dev-toolkit factory panel           # OpenChamber panel as a zip to add in Settings > Extensions
+npx nitm-ai-assisted-dev-toolkit factory watch [--all]         # live view: ↑/↓ to select, Enter to open, q to quit
+npx nitm-ai-assisted-dev-toolkit factory archive [--all] [--dry-run]   # move closed jobs to factory/archive/
+npx nitm-ai-assisted-dev-toolkit factory prune [--all] [--abandoned] [--dry-run]   # list merged jobs to delete; add --yes to delete them
 ```
 
-`status` and `watch` read `factory/jobs/*/job.json`, write nothing, and hide closed jobs unless `--all` is passed. `archive` moves closed jobs and touches no git state. `prune` permanently deletes merged jobs from both folders, after you confirm. Pass `--abandoned` to delete abandoned jobs too. Neither touches open jobs or `docs/features/`. The factory's placeholders are listed under [Factory Placeholders](#factory-placeholders).
+The factory's placeholders are listed under [Factory Placeholders](#factory-placeholders).
+
+`factory panel` writes the Factory panel for [OpenChamber](https://openchamber.dev) as one zip, with the engine for this computer only, so run it on the computer that runs the OpenChamber server. Add the zip in Settings > Extensions > Add (`--link` prints an install link for chat instead) and approve it; it asks for full account access, to send a message to your chat when you confirm it, and to see your chats. OpenChamber’s permission for that last one would also allow opening and creating chats and worktrees; the panel only lists chats. To update, run the command with the new version, add the new zip and choose Reinstall. OpenChamber keeps its own copy, so delete the zip afterwards.
+
+### Autonomous runs: `/nitm:autonomously`
+
+`/nitm:autonomously` lets your agent keep working while you are away. Its instructions are in [run.md](src/repo/.agents/skills/autonomous-mode/run.md) (monorepo copy in `src/monorepo/`).
+
+**Start a run.** Type the command with what to work on and when to stop:
+
+- `/nitm:autonomously finish 012 and 014 until the morning`: those two jobs, until the next 08:00 local time.
+- `/nitm:autonomously work for 2 hours`: default work, for two hours.
+- `/nitm:autonomously`: default work, until nothing is left, 24 hours at most.
+
+**Before you start:** a run also turns on automatic PRs where the project publishes them. They stay on after the run, for every approved job of this project. `nitm factory auto-pr off` turns them off; stopping the run does not.
+
+The agent says the exact end time in its first message. The engine accepts only an exact time, at most seven days ahead. Typing the command is your consent for that run. A new chat does not continue a run: type the command again.
+
+Default work, in this order: work already under way in this chat with its to-do list, open Factory jobs you did not leave stopped, then unticked tasks of plans you confirmed. It takes nothing from the tracker, the roadmap, code TODOs or review findings unless you name that source.
+
+**Stop a run.** Type `/nitm:autonomously off`. The run ends at once, the agent removes its wake-up and reports. The run also ends by itself at its end time. `nitm factory autonomous status` shows the state at any time. Automatic PRs stay on; `nitm factory auto-pr off` turns them off.
+
+**What it does by itself**
+
+- Answers questions with a fresh Oracle: a separate, read-only agent that did not write the work. Each answer is recorded as Oracle's, with its reason, and shows in the app and in the end report. If Oracle says the answer needs you, the question stays open under Needs you with Oracle's advice, and other work goes on.
+- Runs the normal checks, reviews and approver. No agent judges its own work.
+- Opens pull requests for approved jobs, with automatic PRs turned on for the project.
+- Merges an approved job's pull request when it is ready, and deploys only where you decided beforehand (see below). Merges use your existing `gh` or `glab` sign-in, with whatever that login may do; the toolkit does not narrow it. For less, sign in with a token limited to the project. Right after a merge, GitHub can take up to a minute to connect the commit to its request; the engine reports that as waiting, and the agent tries again.
+- Repairs a failed deploy within limits: at most three more deploys without asking, and restoring the last healthy version first when users are affected.
+
+**What stays yours**
+
+- Acceptance of any work, and every human QA check ("I looked and it's right"). Oracle never answers these. Under `push-mr` the PR still opens, with those checks listed as not done.
+- Merging or deploying, unless your command names it or the project's `DEPLOY.md` says `yes` for it.
+- Real data, spending, accounts and secrets, releases or messages outside the tracker, and any change to your goals or scope.
+
+**What it asks you first**
+
+- A deploy whose environment is not set up in `DEPLOY.md`: set it up, or deploy this time without it.
+- A merge or deploy you did not name, or an environment marked `never`.
+- A database change that could delete data or can't be undone, a change to how an environment deploys, and another person's unreleased work reaching production.
+
+Questions arrive in your first message or under Needs you. Answer them there. Answers given in the app reach the agent during a run: in OpenCode with hooks on at once (see Setup plugin), elsewhere at the next check.
+
+**Known limits**
+
+- Consent is recorded by your agent from what you type. Another program running as you could record consent or a confirmation without you, as it could for publishing.
+- Outside OpenCode, only the instructions enforce the deploy log. Nothing stops a deploy that skips it except the platform.
+- The engine can't check which environment a command really reaches. A wrong "Starts when" line can deploy to the wrong place. Protect production on the platform: separate logins and environment approvals.
+- Merging on Bitbucket is not automatic, and nothing merges through a merge queue or merge train. Those jobs open their PR, and you merge them yourself.
+- The run needs this computer and its agent to stay awake. If the computer or host stops, nothing reports; `nitm factory autonomous status` shows the state later.
+
+## Using the Factory app
+
+The Factory app shows the feature work your agent does here. Each piece of feature work is a **job**. A job goes through these steps: Spec (what to build), Plan (how), review the approach, build, review the result, final check, and merge. At some steps it waits for you.
+
+**Open the app.** In a terminal in your project, run `npx nitm-ai-assisted-dev-toolkit factory ui`. It prints a link that works only on this computer. No browser opens, so paste the link into one, and keep the terminal open. In OpenChamber, use the panel from `factory panel` (see above).
+
+The app has four tabs. Analytics and Evals appear only when the server offers them.
+
+| Tab | What it shows |
+| --- | --- |
+| Needs you | Decisions waiting for you |
+| Jobs | Every job and its current step |
+| Analytics | Counts and timings for a period |
+| Evals | Setup checks, practice exercises and results |
+
+### Needs you
+
+Each card is one decision: a question, a Spec or Plan to confirm, work to approve, or a stopped job. Picking an option doesn't send it. Press **Send**.
+
+The app saves your answer, and the agent picks it up on its next run. If a card says "Saved. Not picked up yet", copy `/nitm:factory start <job-id>` into your agent.
+
+**Approve** under `local` allows one thing: the agent merges that exact work into the base branch on this computer. Nothing is pushed, published or deployed. Under `push-mr`, Approve can also lead to a push and a request, but only where consent already stands (`auto-pr` on, or `/nitm:factory approve` in chat); the card says which. Neither covers a forge merge or a deploy. If the work changes while you read it, your choice is cleared.
+
+### Jobs
+
+Closed jobs (merged or abandoned) stay hidden until you choose **Show closed**. Search by title or job name.
+
+A stopped job offers two choices:
+
+- **Try again**: the agent picks up where it stopped. No approval is skipped.
+- **Leave it stopped**: nothing runs. The work and files are kept.
+
+The **Actions** menu, beside the Jobs title, handles closed jobs:
+
+| Action | Effect |
+| --- | --- |
+| Archive closed jobs | Moves them to the archive. Nothing is deleted. |
+| Delete closed jobs | Permanently deletes them and their records. Can't be undone. Code and branches stay. |
+
+Both show the list first. Skipped jobs are listed with a reason. A stopped delete is finished by running it again. It removes only entries whose path, kind and content (for folders, identity) match the confirmed list; a file replaced by a byte-identical one counts as the confirmed file. If Git doesn't answer in time, archive and delete stop and ask you to try again.
+
+### Analytics
+
+Analytics counts steps reached, merges, stops, answers, review rounds, findings, failed checks and rework. Records hold counts, timings and short names, not free text. It all stays on this computer.
+
+- **When it's on:** the first install in a project turns it on and says so. Later installs, `patch` and `upgrade` never change your choice. The choice is per project, so a new project starts with it on even if you turned it off elsewhere.
+- **How much it keeps:** two years, with a 64 MiB storage budget per repository. A batch that doesn't fit is dropped and its days are marked partial. Maintenance makes room by dropping the oldest days first; the report gives the first day with complete data. Two days after a day ends, token, cost and skill records are added up per job, and the exact time of each step is no longer kept.
+- **Turn it off:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics off`. Nothing is counted until you run the same command with `on`.
+- **Erase it:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics erase`. This turns counting off and starts a fresh record, so earlier history no longer appears. Use `on` to resume. If something in the folder isn't an Analytics file, it stays: the command fails and lists it under `left`. Look at it, then erase again.
+
+### Evals
+
+| Tab | What it's for |
+| --- | --- |
+| Status | Setup checks. They read your files and change nothing. Under Not needed here, **Remove** deletes unedited toolkit files you don't need, after asking. |
+| Exercises | Practice tasks by level. Starting one isn't available yet. |
+| Results | Earlier setup checks and exercise runs. |
+
+A setup check shows whether your files look set up correctly. It doesn't test whether your agent follows the rules. Copying a fix prompt changes nothing; your agent proposes the change for you to review.
+
+**Problems?** Report them at https://github.com/ninjasitm/ai-assisted-dev-toolkit/issues
 
 ## AI Agent Skills
 
-Enhance your AI agents with specialized capabilities using the **Agent Skills** open format. Skills are folders of instructions, scripts, and resources that agents can discover and use to perform tasks more accurately and efficiently.
-
-### Skills Resources
-
-| Resource                                       | Description                                                                               |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [agentskills.io](https://agentskills.io/home) | Official specification, documentation, and integration guides for the Agent Skills format |
-
-### How Skills Work
-
-Skills use **progressive disclosure** to manage context efficiently:
-
-1. **Discovery**: Agents load only the name and description of each skill
-2. **Activation**: When a task matches a skill's description, the agent reads full instructions
-3. **Execution**: The agent follows instructions, loading referenced files or code as needed
-
-### Skill Structure
-
-At its core, a skill is a folder containing a `SKILL.md` file:
-
-```
-my-skill/
-├── SKILL.md        # Required: instructions + metadata
-├── scripts/        # Optional: executable code
-├── references/     # Optional: documentation
-└── assets/         # Optional: templates, resources
-```
+Skills use the [Agent Skills](https://agentskills.io/home) format: a folder with `SKILL.md` (plus optional `scripts/`, `references/`, `assets/`). Agents see each skill's name and description and load the rest only when a task matches.
 
 ### Skill Trust and Integrity
 
@@ -837,17 +730,16 @@ node bin/skill-integrity.js diff "$candidate"
 
 ### Bundled Universal Skills
 
-This toolkit includes **40 pre-installed universal skills** in the `.agents/skills/` folder. These skills are copied automatically when you set up your project and require **no additional installation**.
+This toolkit includes **36 pre-installed universal skills** in the `.agents/skills/` folder. These skills are copied automatically when you set up your project and require **no additional installation**.
 
 | Skill                              | Description                                                                                          |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **test-driven-development**        | TDD practices with red-green-refactor workflow. Write failing test first, then minimal code to pass. |
-| **systematic-debugging**           | Structured debugging methodology. Find root cause before attempting fixes—no guessing.               |
+| **systematic-debugging**           | Structured debugging methodology and debug dispatch. Find root cause before attempting fixes—no guessing.               |
 | **verification-before-completion** | Quality checks before claiming work is done. Evidence before assertions, always.                     |
 | **writing-plans**                  | Creating clear implementation plans before coding.                                                   |
 | **executing-plans**                | Following through on implementation plans systematically.                                            |
 | **factory**                        | Opt-in spec-to-merge feature pipeline with review lenses and an approval gate.                       |
-| **requesting-code-review**         | Best practices for requesting code reviews from teammates.                                           |
 | **receiving-code-review**          | Responding constructively to review feedback.                                                        |
 | **brainstorming**                  | Structured ideation and problem-solving sessions.                                                    |
 | **writing-skills**                 | Creating effective SKILL.md files for custom skills.                                                 |
@@ -861,16 +753,13 @@ This toolkit includes **40 pre-installed universal skills** in the `.agents/skil
 | **ponytail**                       | Forces the laziest solution that actually works — YAGNI, stdlib, native, one-line, minimum.          |
 | **ponytail-audit**                 | Whole-repo audit for over-engineering. Scans entire codebase for what to delete, simplify, replace.  |
 | **ponytail-debt**                  | Harvests `ponytail:` comments into a tracked debt ledger so shortcuts don't rot into neglect.        |
-| **ponytail-gain**                  | Displays ponytail's benchmarked impact scoreboard: less code, less cost, more speed.                 |
-| **ponytail-help**                  | Quick-reference card for all ponytail modes, skills, commands, and deactivation.                     |
 | **ponytail-review**                | Code review focused exclusively on over-engineering: finds what to delete in a diff.                 |
 | **orient-to-recent-work**          | Build a compact mental model of recent project activity (CHANGELOG, recent commits) before any non-trivial task. Auto-loaded at session start. |
 | **acli**                           | Atlassian CLI wrapper for Jira and Confluence operations from the terminal.                                               |
 | **code-simplifier**                | Simplifies code for clarity without changing behavior. Use for readability and maintainability.                            |
 | **autonomous-mode**                | After an approved plan, progress unblocked work and reserve human-only items for the developer.                              |
-| **code-review**                    | Reviews local changes, ranges, or PRs against requirements and project standards.                                             |
+| **code-review**                    | Requests and does reviews of local changes, ranges, or PRs against requirements and project standards.                                             |
 | **design-system**                  | UI-only guidance to find and follow authoritative project/app UI patterns; relevant patching and UI setup are conditional.      |
-| **debugger**                       | Structured debugging methodology with systematic root cause analysis.                                                      |
 | **gh-cli**                         | GitHub CLI reference for issues, PRs, repos, and workflow management.                                                     |
 | **issue-tracker**                  | Issue tracker integration patterns for Jira, Linear, and GitHub Issues.                                                   |
 | **learn**                          | Opt-in post-verified-merge improvement proposals for project memory, docs/skills, or no change.                            |
@@ -886,9 +775,9 @@ The toolkit-bundled skills are present after copying the templates; this does no
 
 The generic initial template copy may include `design-system` even in a non-UI project; relevance-based patching and UI setup are conditional on an app having a UI. The skill follows existing project and app patterns rather than introducing a root coding-standards or style-guide file. `autonomous-mode` applies after a proper plan and tasks are approved: it can continue unblocked work and seek read-only Oracle input on technical blockers, while reserving genuinely human-only work for the developer and preserving mandatory approvals.
 
-Both Factory skills are artifact-based and advisory, with different timing: `--retro` runs at an acceptance decision before routing; `--learn` runs after verified merge and proposes project-local memory, a narrow documentation/skills change, or no change. Learn reads job artifacts, not raw transcripts or global memory; it requires explicit approval before edits, and later relevant jobs consult only approved project memory.
+Both Factory skills are artifact-based and advisory, with different timing: `--retro` runs only after the operator's explicit acceptance is recorded, never after an approver decision; `--learn` runs after verified merge and proposes project-local memory, a narrow documentation/skills change, or no change. Learn reads job artifacts, not raw transcripts or global memory; it requires explicit approval before edits, and later relevant jobs consult only approved project memory.
 
-The **ponytail** skill bundle is an integrated optional skill set from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) that adds YAGNI/stdlib/native/one-line/minimum discipline to your AI agents. It includes 6 skills, 6 commands, 7 activation hooks, and ambient agent rules. OpenCode uses the author's upstream `@dietrichgebert/ponytail` package, installed globally by the operator, not a bundled local plugin. See [native setup](#native-opencode-v2-toolkit-400); scaffolding alone does not establish activation. The Claude Code hooks in `hooks/*.json` use `${CLAUDE_PLUGIN_ROOT}` and are plugin-only: they fire only when installed through the Ponytail plugin, not from project settings.
+The **ponytail** skill bundle is an integrated optional skill set from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) that adds YAGNI/stdlib/native/one-line/minimum discipline to your AI agents. It includes 4 skills, 4 commands, 7 activation hooks, and ambient agent rules. OpenCode uses the author's upstream `@dietrichgebert/ponytail` package, installed globally by the operator, not a bundled local plugin. See [native setup](#native-opencode-v2); scaffolding alone does not establish activation. The Claude Code hooks in `hooks/*.json` use `${CLAUDE_PLUGIN_ROOT}` and are plugin-only: they fire only when installed through the Ponytail plugin, not from project settings.
 
 ### Adapted from Matt Pocock's skills
 
@@ -906,88 +795,25 @@ The following skills and patterns are adapted from [Matt Pocock's skills](https:
 - [`.claude/prompt-snippets/specify.md`](src/repo/.claude/prompt-snippets/specify.md) — [engineering/to-spec](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/to-spec/SKILL.md) interface rule.
 - [`.claude/prompt-snippets/assign-tasks.md`](src/repo/.claude/prompt-snippets/assign-tasks.md) — [engineering/to-tickets](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/to-tickets/SKILL.md) preview pattern.
 - [`.agents/skills/factory/SKILL.md`](src/repo/.agents/skills/factory/SKILL.md): [engineering/pr](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/pr/SKILL.md) informs Factory PR template priority, evidence, blast radius, and rollback guidance.
-- [Factory](#factory-opt-in-v5), [specify](src/repo/.claude/prompt-snippets/specify.md), and [plan](src/repo/.claude/prompt-snippets/plan.md): [engineering/prototype](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/prototype/SKILL.md) supports a disposable prototype only when a runnable question blocks the spec or plan.
-- [Factory](#factory-opt-in-v5), [specify](src/repo/.claude/prompt-snippets/specify.md), and [plan](src/repo/.claude/prompt-snippets/plan.md): [engineering/domain-modeling](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/domain-modeling/SKILL.md) helps when domain terms block requirements.
-- [Factory](#factory-opt-in-v5): [productivity/handoff](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/productivity/handoff/SKILL.md) informs real cross-person or cross-tool transfer, not routine resume.
+- [Factory](#factory-opt-in-v7), [specify](src/repo/.claude/prompt-snippets/specify.md), and [plan](src/repo/.claude/prompt-snippets/plan.md): [engineering/prototype](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/prototype/SKILL.md) supports a disposable prototype only when a runnable question blocks the spec or plan.
+- [Factory](#factory-opt-in-v7), [specify](src/repo/.claude/prompt-snippets/specify.md), and [plan](src/repo/.claude/prompt-snippets/plan.md): [engineering/domain-modeling](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/engineering/domain-modeling/SKILL.md) helps when domain terms block requirements.
+- [Factory](#factory-opt-in-v7): [productivity/handoff](https://github.com/mattpocock/skills/blob/d65391149dbb5fe76478e76fa8d5122b2aa5a70e/skills/productivity/handoff/SKILL.md) informs real cross-person or cross-tool transfer, not routine resume.
 
 ### Adding Skills to Your Project
 
-For an external skill, identify the source repository and exact revision as a candidate, then follow the review and approval process in [Skill Trust and Integrity](#skill-trust-and-integrity). Do not use mutable installer commands as approval. Create custom skills in private staging and place only exact reviewed bytes into a discoverable directory after approval.
+For an external skill, identify the source repository and exact revision as a candidate, then follow [Skill Trust and Integrity](#skill-trust-and-integrity). Do not use mutable installer commands as approval. Create custom skills in private staging and place only exact reviewed bytes into a discoverable directory after approval.
+
+Bundled skills live in `.agents/skills/`; harness-specific ones you approve go in that harness's directory (such as `.cursor/skills/` or `.github/skills/`), one folder per skill. Only use directories for harnesses you run, without extra copies or symlinks. A harness may discover a skill once it is there; discovery is not approval to invoke it.
 
 ### Creating Custom Skills
 
-You can create project-specific skills following:
-
-- **[Official Specification](https://agentskills.io/specification)** - Complete format specification for SKILL.md files
-- **[Authoring Best Practices](https://agentskills.io/what-are-skills)** - Guidelines for writing effective skills
-
-A minimal `SKILL.md` requires only name and description in YAML frontmatter:
-
-```markdown
----
-name: my-custom-skill
-description: When to use this skill and what it does.
----
-
-# My Custom Skill
-
-## When to use this skill
-
-Use this skill when the user needs to...
-
-## Instructions
-
-1. Step one...
-2. Step two...
-```
-
-Custom skills are useful for:
-
-- Organization-specific coding standards
-- Internal library documentation
-- Domain-specific patterns
-- Team workflow procedures
-
-### Skill Directory Structure
-
-After copying templates and adding any explicitly approved, reviewed skills, your project may have:
-
-```
-.agents/                  # Bundled universal skills (from this toolkit)
-└── skills/
-    ├── test-driven-development/
-    │   └── SKILL.md
-    ├── systematic-debugging/
-    │   └── SKILL.md
-    ├── verification-before-completion/
-    │   └── SKILL.md
-    └── ... (39 skills total)
-
-.cursor/                  # or .github/ for GitHub Copilot
-├── rules/                # IDE behavior rules (from this toolkit)
-├── commands/             # Custom commands (from this toolkit)
-└── skills/               # Explicitly approved, reviewed skills
-    ├── approved-skill/   # An explicitly reviewed skill
-    │   └── SKILL.md
-    └── {skill-name}/     # Each installed skill gets its own folder
-        └── SKILL.md
-```
-
-**Skill Locations:**
-
-| Location          | Contents                                                   | Source                                                                                              |
-| ----------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `.agents/skills/` | Universal workflow skills (TDD, debugging, planning, etc.) | Bundled with this toolkit                                                                           |
-| `.cursor/skills/` | Skills explicitly approved for Cursor                      | Add only after exact-content review and approval                                                  |
-| `.github/skills/` | Skills explicitly approved for GitHub Copilot               | Add only after exact-content review and approval                                                  |
-
-External skills may be discovered by a harness once placed in its skill directory. Discovery is not approval to invoke; follow the trust gate before use.
-
-Choose only a target directory for a harness you actually use. Do not create unnecessary skill copies or symlinks.
-
-**Note:** Skills complement the templates in this toolkit. The templates provide project structure and conventions, while skills provide procedural knowledge for specific technologies.
+See the [specification](https://agentskills.io/specification) and [authoring practices](https://agentskills.io/what-are-skills). `SKILL.md` needs only `name` and `description` frontmatter, then instructions.
 
 ## Contributing
+
+For v7 checks, use Node ≥18 and Go 1.27.5 on `PATH`. Install test prerequisites with `npm install --no-save --no-package-lock --no-audit --no-fund`. Run `npm test`, `npm run skills:check`, `bash scripts/check-parity.sh`, `go test ./...`, `go test -race ./...` on supported runners and `go vet ./...`.
+
+Finalize the package version and changelog before testing the release commit. Two isolated CI jobs build the same revision and compare manifests. `npm pack` checks `bin/nitm-engine.sha256`, the manifest and all six artifacts. Retain the verified tarball for qualification and promotion. A new revision requires a fresh build. Publication remains disabled pending authenticated runtime qualification. Keep generated artifacts out of source control.
 
 1. Fork this repository
 2. Create a feature branch

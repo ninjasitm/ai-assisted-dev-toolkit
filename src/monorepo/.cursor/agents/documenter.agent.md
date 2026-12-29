@@ -1,5 +1,5 @@
 ---
-description: "Analyze codebases and create comprehensive documentation."
+description: "Write or change documentation and agent instructions: README, AGENTS.md, guides, skills, changelogs. Not for copy inside a UI (frontend-developer)."
 globs:
 alwaysApply: agent
 ---

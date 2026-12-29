@@ -1,0 +1,54 @@
+{
+  "comment": "One `nitm factory gate` exchange per case, read by internal/engine/hooks_test.go and the plugin's tests. `state` names what the engine side must set up; `request` is sent on stdin with the job's real incarnation in place of \"i1\", `response` is the whole stdout line and `exit` the exit code.",
+  "cases": [
+    {
+      "name": "write allowed with confirmed Plan and approach review",
+      "state": "ready",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "write", "paths": ["src/main.go"] },
+      "response": { "schemaVersion": 1, "decision": "allow" },
+      "exit": 0
+    },
+    {
+      "name": "planning document write before the Plan",
+      "state": "spec-confirmed",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "write", "paths": ["docs/f/plan.md"] },
+      "response": { "schemaVersion": 1, "decision": "allow" },
+      "exit": 0
+    },
+    {
+      "name": "implementation write before the Plan",
+      "state": "spec-confirmed",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "write", "paths": ["src/main.go"] },
+      "response": { "schemaVersion": 1, "decision": "refuse", "next": "Confirm the current Plan: set stage awaiting-plan, publish plan_confirmation and record the user's answer. The engine read docs/f/plan.md in the main checkout." },
+      "exit": 0
+    },
+    {
+      "name": "raw push by a bound job",
+      "state": "ready",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "push", "paths": [] },
+      "response": { "schemaVersion": 1, "decision": "refuse", "next": "A bound job does not push or open requests directly: use `nitm factory publish`, or the user does it in their terminal." },
+      "exit": 0
+    },
+    {
+      "name": "forge merge of a request that cannot be resolved offline",
+      "state": "ready",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "merge", "paths": [], "target": "pr:current", "revision": "0000000000000000000000000000000000000000" },
+      "response": { "schemaVersion": 1, "decision": "refuse", "next": "Merging a pull or merge request is the user's step on the forge." },
+      "exit": 0
+    },
+    {
+      "name": "released by the user",
+      "state": "unbound",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "write", "paths": ["src/main.go"] },
+      "response": { "schemaVersion": 1, "decision": "unbound" },
+      "exit": 0
+    },
+    {
+      "name": "bound job record is lost",
+      "state": "lost",
+      "request": { "schemaVersion": 1, "sessionID": "ses_1", "job": "001-demo", "incarnation": "i1", "action": "write", "paths": ["src/main.go"] },
+      "response": { "schemaVersion": 1, "decision": "error", "next": "Restore the private job record, or ask the user to run `nitm factory unbind` for this job in their terminal." },
+      "exit": 1
+    }
+  ]
+}

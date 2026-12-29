@@ -12,9 +12,9 @@
     {
       "id": "approach-C-check",
       "file": ".claude/prompt-snippets/implement.md",
-      "must": ["\\*\\*Approach goal-fit check C \\(before the first build of a task, where C applies", "Run goal-fit check C with its brief", "Oracle when it is available read-only, otherwise a fresh reviewer\\. The planner's self-review does not count\\."],
+      "must": ["\\*\\*Approach goal-fit check C \\(before a task's first build\\)\\.\\*\\*", "Run goal-fit check C with its brief", "Oracle when it is available read-only, otherwise a fresh reviewer\\. The planner's self-review does not count\\."],
       "must_not": ["Dispatch the independent read-only reviewer with the checkpoint C brief"],
-      "after": [["Approach goal-fit check C (before the first build of a task", "**Round 1 (build):**"]]
+      "after": [["Approach goal-fit check C (before", "**Round 1 (build):**"]]
     },
     {
       "id": "round-1-build",
@@ -24,7 +24,7 @@
     {
       "id": "implementation-D",
       "file": ".claude/prompt-snippets/implement-feature.md",
-      "must": ["\\*\\*Implementation review D\\*\\* \\(before aggregate verification and review, where D applies", "Dispatch a fresh independent reviewer, never Oracle, with", "Only the explicit `VERDICT: PASS` releases aggregate verification and review\\."],
+      "must": ["\\*\\*Implementation review D\\*\\* \\(only with an accepted spec or plan; before aggregate verification and review\\)", "follow \\[fit-review\\]\\([^)]*\\) for D", "Only the explicit `VERDICT: PASS` releases aggregate verification and review\\."],
       "after": [["Implementation review D", "Run implement.md steps 3, 4 and 5"]]
     },
     {

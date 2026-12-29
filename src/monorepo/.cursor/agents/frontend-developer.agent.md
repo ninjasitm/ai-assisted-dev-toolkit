@@ -1,5 +1,5 @@
 ---
-description: "Build user interfaces, implement components, handle state management, and optimize frontend performance."
+description: "Build UI: components, state, accessibility, performance and browser tests, following the project's design system. Not for server work (backend-architect, implementer)."
 globs:
 alwaysApply: agent
 ---

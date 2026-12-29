@@ -1,5 +1,5 @@
 ---
-description: "Implement a feature using test-driven development with red-green-refactor cycle."
+description: "A pinpointed bug, review finding or precisely defined behavior that needs a failing test first, through to the fix. Not for open design (backend-architect)."
 globs:
 alwaysApply: agent
 ---

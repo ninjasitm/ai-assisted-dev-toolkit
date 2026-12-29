@@ -9,5 +9,19 @@
 		".agents/skills",
 		".claude/skills"
 	],
+	"commands": {
+		"nitm:review": {
+			"description": "Review template files for quality and consistency",
+			"template": "Review template files in the AI-Assisted Development Toolkit for quality and consistency.\n\n## Target\n\n$ARGUMENTS\n\nIf no target specified, review all templates in `src/repo/` and `src/monorepo/`.\n\nRead and follow `.claude/prompt-snippets/review.md` before executing this command."
+		},
+		"nitm:review-pr": {
+			"description": "Review pull request for code quality and best practices",
+			"template": "Conduct comprehensive code review for pull requests.\n\n## Target\n\n$ARGUMENTS\n\n## Rules\n\nRead and follow `.claude/prompt-snippets/review-pr.md`."
+		},
+		"nitm:commit-push": {
+			"description": "Commit and push template changes",
+			"template": "Commit and push changes to the AI-Assisted Development Toolkit.\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/commit-push.md` before executing this command."
+		}
+	},
 	"lsp": true
 }

@@ -1,5 +1,5 @@
 ---
-description: "Break down feature requests into clear, actionable implementation tasks."
+description: "Turn an agreed request or spec into an ordered plan with tasks and dependencies. Writes no code."
 globs:
 alwaysApply: agent
 ---

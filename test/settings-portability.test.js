@@ -1,4 +1,7 @@
 'use strict';
+
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +12,7 @@ const relevance = require('../bin/relevance');
 const root = path.join(__dirname, '..');
 const expected = {
   agents: ['api-specialist','documenter','feature-builder','green','implementer','planner','red','refactor','researcher','reviewer','tdd'],
-  commands: ['factory','implement','specify','tasks','review-pr','review-staged','ponytail','ponytail-audit','ponytail-debt','ponytail-gain','ponytail-help','ponytail-review'],
+  commands: ['autonomously','factory','implement','specify','tasks','review-pr','review-staged','ponytail','ponytail-audit','ponytail-debt','ponytail-review'],
   rules: ['agent-conduct','logging-comments','ponytail','subagent-workflow'],
 };
 const project = {
@@ -18,18 +21,28 @@ const project = {
   rules: ['api-server','coding-standards','component-structure','core-libraries','environment-tooling','logging','project-context','server-client-separation','testing-quality','version-control','what-to-avoid','prisma-migrations','ui-accessibility'],
 };
 const sorted = a => [...a].sort();
+const config = tree => JSON.parse(fs.readFileSync(path.join(root, 'src', tree, '.opencode/opencode.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 test('settings inventory exactly matches FR-33 and both trees', () => {
   for (const kind of Object.keys(expected)) {
     assert.deepEqual(sorted(inventory.settings.global[kind]), sorted(expected[kind]));
     assert.deepEqual(sorted(inventory.settings.project[kind]), sorted(project[kind]));
-    for (const tree of ['repo','monorepo']) assert.deepEqual(sorted(fs.readdirSync(path.join(root,'src',tree,'.opencode',kind)).filter(n => n.endsWith('.md')).map(n => n.slice(0,-3))), sorted([...expected[kind], ...project[kind]]));
+    for (const tree of ['repo','monorepo']) {
+      const files = fs.readdirSync(path.join(root,'src',tree,'.opencode',kind)).filter(n => n.endsWith('.md')).map(n => n.slice(0,-3));
+      const commands = kind === 'commands' ? Object.keys(config(tree).commands).map(name => {
+        assert.match(name, /^nitm:/);
+        return name.slice(5);
+      }) : [];
+      assert.deepEqual(sorted([...files, ...commands]), sorted([...expected[kind], ...project[kind]]));
+    }
   }
 });
 for (const kind of Object.keys(expected)) for (const id of expected[kind]) test(`portable ${kind}: ${id}`, () => {
   const file = tree => path.join(root, 'src', tree, '.opencode', kind, `${id}.md`);
-  const a = fs.readFileSync(file('repo')), b = fs.readFileSync(file('monorepo'));
-  assert.ok(a.equals(b), `${kind}/${id}: bytes differ`);
-  const text = a.toString('utf8');
+  const entry = kind === 'commands' && !id.startsWith('ponytail');
+  const body = tree => entry ? config(tree).commands[`nitm:${id}`].template : fs.readFileSync(file(tree), 'utf8');
+  const a = body('repo'), b = body('monorepo');
+  assert.equal(a, b, `${kind}/${id}: bytes differ`);
+  const text = a;
   for (const m of text.matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)) assert.ok(inventory.runtimePlaceholders.includes(m[1]), `${kind}/${id}: placeholder ${m[0]}`);
   // FR-33 / AC-34: the settings file is its own bundled fallback. UX and
   // requirements reviewers check the project-first choice and inline guidance.
@@ -40,7 +53,7 @@ for (const kind of Object.keys(expected)) for (const id of expected[kind]) test(
 
 });
 for (const id of ['specify', 'tasks']) test(`monorepo command: ${id}`, () => {
-  const text = fs.readFileSync(path.join(root, 'src/repo/.opencode/commands', `${id}.md`), 'utf8');
+  const text = config('repo').commands[`nitm:${id}`].template;
   // FR-9 / AC-10: conditional behavior is assessed by UX and requirements review.
   assert.match(text, /(?:apps|packages)\//, `${id}: no app/package path`);
 

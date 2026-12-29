@@ -3,14 +3,8 @@ applyTo:
   - "prisma/**"
   - "**/migrations/**"
   - "**/*.prisma"
-description: "Database migration and schema management."
 ---
 
-# Prisma Migrations
+Read and follow [prisma-migrations](../rules-snippets/prisma-migrations.md) when changing the database schema.
 
-Follow the rules defined in [.claude/rules-snippets/prisma-migrations.md](../rules-snippets/prisma-migrations.md).
-
-Key points:
-- Follow {{DATABASE_SYNC_RULE}} for database synchronization.
-- Create migrations with descriptive names; apply to dev database before committing.
-- Run tests after schema modifications.
+- Follow {{DATABASE_SYNC_RULE}} and apply migrations to the dev database before committing.

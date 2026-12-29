@@ -31,7 +31,7 @@ Three controls are added: `--mode <project|global>`, `--global-update`, and `glo
 
 **Global root (FR-4).** `~/.config/opencode`. If `XDG_CONFIG_HOME` is set and resolves elsewhere, refuse. `opencode --version` must parse to major 2 or higher, using the parser bootstrap already documents.
 
-**State folder (FR-17).** `~/.local/state/nitm-ai-dev-toolkit/` (the `%LOCALAPPDATA%` equivalent on Windows), fixed, mode 0700 with 0600 files. It reuses the path and symlink guards already in `bin/cli.js` (`pathState`, `guardLinks`).
+**State folder (FR-17).** `~/.local/state/nitm-ai-assisted-dev-toolkit/` (the `%LOCALAPPDATA%` equivalent on Windows), fixed, mode 0700 with 0600 files. It reuses the path and symlink guards already in `bin/cli.js` (`pathState`, `guardLinks`).
 
 | Entry | Content |
 | --- | --- |

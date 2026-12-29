@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Static contract checks for the clarification handoffs: the self-contained grill-me skill, its
 // wiring into /specify and /plan on real ambiguity, the to-spec interface-decision rule in /specify,
 // and the to-tickets preview-and-approve gate in /assign-tasks. They read template text only; they do
@@ -34,7 +35,8 @@ test('grill-me is identical in both layouts and is a self-contained skill', () =
   assert.match(repo, /\*\*Read-only\.\*\*/);
   assert.match(repo, /\*\*Never auto-confirm\.\*\*/);
   // Focused on blocking ambiguity; a caller's cap wins over the default; existing approvals stand.
-  assert.match(repo, /^description: Use to resolve blocking ambiguity/m);
+  assert.match(repo, /^description: Assess new or materially changed intake/m);
+  assert.match(repo, /reuse unchanged confirmed intake on resume/);
   assert.doesNotMatch(repo, /stress-test a plan/);
   assert.match(repo, /\*\*Blocking only\.\*\*/);
   assert.match(repo, /A round cap set by the caller \(for example, Factory\) wins over the default/);
@@ -51,29 +53,31 @@ test('grill-me attributes the adapted upstream grilling skill at the pinned comm
 });
 
 for (const layout of LAYOUTS) {
-  test(`${layout}: /specify runs grill-me only on real ambiguity, before the spec is written`, () => {
+  test(`${layout}: /specify assesses intake before writing, asking only on ambiguity`, () => {
     const text = read(layout, SPECIFY);
     const clarify = text.search(/Clarify [Rr]eal [Aa]mbiguity/);
     const spec = text.search(/Generate Specification|Create the specification/);
     assert.notEqual(clarify, -1, 'missing clarify step');
     assert.ok(clarify < spec, 'clarify step must come before spec generation');
-    assert.match(text, /Skip this step when the request is clear/);
-    assert.match(text, /load and follow the `grill-me` skill/);
+    assert.match(text, /assess new or materially changed intake/);
+    assert.match(text, /do not interview clear requests/);
+    assert.match(text, /Load and follow `grill-me`/);
     assert.match(text, /\[NEEDS CLARIFICATION: question\]/);
   });
 
-  test(`${layout}: /plan runs grill-me only when the request is unclear`, () => {
+  test(`${layout}: /plan assesses new intake without repeated questions`, () => {
     const text = read(layout, PLAN);
-    assert.match(text, /Ask targeted questions only when the request is unclear; do not require creating a specification first\./);
-    assert.match(text, /When it is unclear, run a grill-me round/);
+    assert.match(text, /assess every new or materially changed intake/);
+    assert.match(text, /Ask targeted questions only for consequential uncertainty/);
+    assert.match(text, /unchanged compatible resumes reuse their confirmed intake/);
     assert.match(text, /On re-entry from plan-only, remove copied \*\*Requirements Source\*\* and \*\*Acceptance Criteria\*\* text that the approved specification supersedes; keep the original source link and the goal-fit check and plan confirmation records\./);
-    assert.match(text, /load and follow the `grill-me` skill/);
+    assert.match(text, /Load and follow `grill-me`/);
   });
 
   test(`${layout}: /specify borrows only the interface-decision rule from to-spec, with no publication`, () => {
     const text = read(layout, SPECIFY);
     assert.match(text, /Name a module boundary or interface only when it changes accepted behavior/);
-    assert.match(text, /Leave implementation design to `\/plan`/);
+    assert.match(text, /Leave implementation design to `\/nitm:plan`/);
     assert.doesNotMatch(text, /publish|ready-for-agent|issue tracker/i);
     assert.ok(text.includes(`skills/engineering/to-spec/SKILL.md\` at commit \`${SHA}\``));
   });

@@ -6,3 +6,5 @@
 - Reference `.claude/rules-snippets/` for detailed standards (coding, testing, deployment, logging, etc.).
 - Follow agent conduct rules: ask for clarification on ambiguous requirements before proceeding.
 - Check app-specific AGENTS.md files for per-app patterns and conventions.
+- `apps/` holds deployable apps and `packages/` shared packages, imported as `@{{PROJECT_NAME}}/`; inside an app use `@/` or `~/`.
+- Package docs are in `packages/*/README.md`.

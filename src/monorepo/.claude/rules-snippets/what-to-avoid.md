@@ -4,3 +4,4 @@
 - No custom solutions for problems solved by core libraries.
 - No inconsistent naming for events or handlers.
 - No mixing server and client code inappropriately.
+- No logic duplicated across apps: extract it to `{{PACKAGES_DIR}}/`.

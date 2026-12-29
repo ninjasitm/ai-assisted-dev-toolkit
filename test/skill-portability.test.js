@@ -1,4 +1,7 @@
 'use strict';
+
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,10 +14,10 @@ function files(dir, prefix = '') {
     ? files(path.join(dir, e.name), path.join(prefix, e.name)) : [path.join(prefix, e.name)]).sort();
 }
 const sorted = a => [...a].sort();
-test('skill inventory is a closed 37 global / 3 local partition in both trees', () => {
+test('skill inventory is a closed 33 global / 3 local partition in both trees', () => {
   assert.deepEqual(sorted(inventory.skills.project), ['issue-tracker', 'logging', 'project-documentation']);
-  assert.equal(inventory.skills.global.length, 37);
-  assert.equal(new Set([...inventory.skills.global, ...inventory.skills.project]).size, 40);
+  assert.equal(inventory.skills.global.length, 33);
+  assert.equal(new Set([...inventory.skills.global, ...inventory.skills.project]).size, 36);
   for (const tree of ['repo', 'monorepo']) assert.deepEqual(sorted(fs.readdirSync(skills(tree))), sorted([...inventory.skills.global, ...inventory.skills.project]));
   // FR-8 permits APP_NAME either as a runtime placeholder or as an instruction.
   const required = ['FEATURE_NAME', 'ISSUE_ID', 'ISSUE_KEY', 'NAME'];
@@ -95,7 +98,7 @@ for (const [id, resources] of Object.entries(inputs)) test(`input paths: ${id}`,
 
 // AC-10 / FR-9: check the app-scoped path facts; conditional use and scoped
 // tests are prose semantics and are checked by the UX and requirements lenses.
-for (const id of ['brainstorming', 'requesting-code-review', 'subagent-driven-development', 'writing-plans', 'factory']) test(`monorepo paths: ${id}`, () => {
+for (const id of ['brainstorming', 'code-review', 'subagent-driven-development', 'writing-plans', 'factory']) test(`monorepo paths: ${id}`, () => {
   const dir = path.join(skills('repo'), id);
   const text = files(dir).filter(n => /\.md$/.test(n)).map(n => fs.readFileSync(path.join(dir, n), 'utf8')).join('\n');
   assert.match(text, /(?:apps|packages)\//, `${id}: no app/package path`);

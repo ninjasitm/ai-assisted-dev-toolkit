@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Structural checks for the improve-codebase-architecture skill: both layouts are byte-identical, the frontmatter
 // carries only the portable name and description fields with the expected name, and the pinned upstream sources
 // are credited by path and commit. Wording and behavior are not asserted; this is not a runtime test.

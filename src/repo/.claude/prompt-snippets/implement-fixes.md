@@ -1,39 +1,22 @@
 # Implement Fixes
 
-Implement bug fixes and corrections with proper validation and documentation.
+Fix bugs with validation and documentation.
 
 ## Usage
 
 ```
-/implement-fixes {{ISSUE_KEY}}-456
-/implement-fixes "Fix authentication timeout issue"
+/nitm:implement-fixes {{ISSUE_KEY}}-456
+/nitm:implement-fixes "Fix authentication timeout issue"
 ```
 
-## Orchestrator Checkpoint
+> **🛑 First read [implement.md](implement.md): every fix runs its delivery loop.** Only the differences are below. No spec or plan first, and no inline fix.
+> Same bug, same root cause: one builder and one owner for the whole fix. Only genuinely separate defects (their own root cause, disjoint files) run as parallel batches, each with its own builder and loop, per [Split Before Dispatch](../rules-snippets/subagent-workflow.md#split-before-dispatch); no new gate is added.
 
-> **🛑 Every fix runs the delivery loop** in [implement.md](implement.md). Initialize steps 1 and 2 below
-> before any reproduction or build. Then one builder reproduces and fixes the bug, and the orchestrator
-> repeats verify, review and decide until the fix is accepted or a stop condition is reached. Do not
-> fix the bug inline, and do not write a spec or plan first.
-> Same bug, same root cause: one builder and one owner for the whole fix, with no split across owners.
-> Independent, genuinely separate defects (their own root cause, with disjoint files) may run as parallel ready batches, each with its own builder and loop, per [Split Before Dispatch](../rules-snippets/subagent-workflow.md#split-before-dispatch). Each lane keeps the same reproduction, verify, and review requirements; no new gate is added. Use `dispatching-parallel-agents` for such a batch.
+> **📋 Standards**: [Coding Standards](../rules-snippets/coding-standards.md), [Documentation](../rules-snippets/documentation.md).
 
-## Workflow Modes
+1. **Criteria** (step 1): the reported bug and expected behavior are the requirement, for example "the bug no longer occurs" and "behavior it touches still works".
 
-1. **Issue-Based Fixes**: For tracked fixes requiring documentation
-2. **Direct Code Fixes**: For quick fixes without issue tracking
-
-## Process
-
-> **📋 Standards**: Follow [Coding Standards](../rules-snippets/coding-standards.md) and [Documentation](../rules-snippets/documentation.md).
-
-1. **Load Fix Context** (orchestrator, before any build):
-   - Retrieve issue details if applicable
-   - The reported bug and any stated expected behavior are the requirement. Do not require a spec or plan first.
-   - Identify the affected code areas
-   - Turn the requirements into acceptance criteria, one per requirement: for example "the reported behavior no longer occurs" and "existing behavior the bug touches still works". Discover the real checks as in [implement.md](implement.md) step 1.
-
-2. **Create Fix Branch and Capture Baseline** (orchestrator, before any build):
+2. **Branch, then baseline**, before any reproduction or build:
 
    ```bash
    git checkout {{DEFAULT_BRANCH}}
@@ -41,77 +24,29 @@ Implement bug fixes and corrections with proper validation and documentation.
    git checkout -b fix/{{FIX_DESCRIPTION}}
    ```
 
-   Then take the baseline snapshot as in implement.md step 1, before any build.
+3. **Reproduce and Build** (step 2): C and D apply only with an accepted spec or plan ([fit-review Applicability](../rules-snippets/fit-review.md#applicability)). Pass the approach note to the builder only where C ran. Dispatch one builder with the bug report, the AC list, the discovered checks, the base commit, the baseline, for this root cause. It finds the root cause and writes a **failing test that reproduces the bug** first, fixes only that and keeps backward compatibility.
 
-3. **Reproduce and Build** (builder, implement.md step 2):
-   - Determine whether C applies using [fit-review Applicability](../rules-snippets/fit-review.md#applicability). Pass the approach note to the builder only where C ran.
-   - Dispatch one builder with the bug report, the AC list, the discovered checks, the base commit, the baseline, for this root cause. A genuinely separate defect gets its own builder in its own lane.
-   - The builder identifies the root cause and writes a **failing test that reproduces the bug**. It watches the test fail for the right reason, then makes the minimal change that passes it. The reproduction belongs to the builder, not to the orchestrator.
-   - Fix only the reported issue. Maintain backward compatibility. Leave all changes uncommitted, including new files.
+4. **Verify, Review and Decide** (steps 3-5):
+   - Implementation review D: with an accepted spec or plan, run it immediately after the builder declares done, before verification and code review, and again after every repair. A supplied-only fix skips D.
+   - Verify: rerun the reproducing test, every AC check and the full test suite.
+   - Review: the independent read-only reviewer also checks the reproducing test.
 
-4. **Verify, Review and Decide** (repeat implement.md steps 3, 4 and 5 until an exit):
-   - Implementation review D: where D applies (fit-review Applicability), run it immediately after the builder declares done, before verification and code review, and again after every repair. A supplied-only fix skips D.
-   - Verify: rerun the reproducing test and confirm it passes now, run every check that covers an AC, and run the full test suite for regressions.
-   - Review: the independent read-only reviewer checks the fix, the reproducing test, and the untracked files.
-   - Decide: repair goes back to the same builder. Repeat until `ACCEPTED`, `BLOCKED`, or `NOT ACCEPTED: needs decision` (which includes a pending human QA check, reason `awaiting human QA`). There is no round limit. A review PASS alone never accepts.
+5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
 
-5. **Commit and Push** (only after `ACCEPTED`, and only when there are accepted changes): coordinator only; workers never touch the index. Follow the Commit rule in [implement.md](implement.md): the index must be empty before staging, the staged paths must match the accepted paths exactly, and the cached diff must match the accepted changes exactly, with any git error parking the commit. Stage only the fix's paths, never `git add -A` or a foreign change. Skip the commit when nothing is staged.
    ```bash
    git commit -m "fix({{SCOPE}}): {{FIX_DESCRIPTION}}"
-   git push -u origin fix/{{FIX_DESCRIPTION}}
+   git push -u origin fix/{{FIX_DESCRIPTION}}   # only if authorized
    ```
 
-6. **Create Pull Request** (only after `ACCEPTED`):
-   - Target: `{{DEFAULT_BRANCH}}`
-   - Include:
-     - Root cause explanation
-     - Fix approach description
-     - Testing performed, with the reproducing test and its failing-then-passing output
-     - Potential impacts
+6. **Create Pull Request** (only if authorized) to `{{DEFAULT_BRANCH}}`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
 
-7. **Report Status**:
-   - Bug fixed and root cause
-   - Review verdict and `ACCEPTED`, or `BLOCKED` / `NOT ACCEPTED` with the open items
-   - Validation evidence per AC
-   - PR ready for review (only when accepted)
-
-   **Include a Fixes Applied table** summarizing every change:
+7. **Report Status**: root cause, verdict (`ACCEPTED`, or `BLOCKED` / `NOT ACCEPTED: needs decision` with open items), evidence per AC, and one row per file+issue pair, covering every fix:
 
    ```markdown
    ## Fixes Applied
 
    | File | Issue | Fix |
    | ---- | ----- | --- |
-   | `PostsCategory.php` | Missing `BelongsTo` import → fatal runtime error | Added `use Illuminate\Database\Eloquent\Relations\BelongsTo;` |
-   | `PostsCategory.php` | Timestamp constants with no DB columns | Replaced `CREATED_AT`/`UPDATED_AT` constants with `public $timestamps = false` |
-   | `Metadata.php` | `deleted_at` cast with no SoftDeletes/column | Removed spurious `'deleted_at' => 'datetime'` cast |
-   | `Metadata.php` | Two unreachable `break` after `return` | Removed the dead `break` statements |
-   | `Follow.php` | `end_date` missing from `$casts` | Added `'end_date' => 'datetime'` |
-   | `Follow.php` | `end_date` assigned twice in `beforeDelete()` | Removed the redundant first assignment |
-   | `LoginController.php` | `Request` used but not imported → fatal error | Added `use Illuminate\Http\Request;` |
-   | `RegisterController.php` | Unused `Str` import | Removed `use Illuminate\Support\Str;` |
    ```
 
-   Every fix must appear in this table — one row per file+issue pair.
-
-## Fix Guidelines
-
-- **Minimal Scope**: Fix only the reported issue
-- **No Refactoring**: Avoid unrelated code changes
-- **Backward Compatible**: Don't break existing functionality
-- **Test First**: The builder writes a failing test reproducing the bug before writing the fix — no exceptions
-- **Document**: Record the fix in changelog if significant
-
-## Documentation
-
-For significant fixes, document in `docs/fixes/` or `CHANGELOG.md`:
-
-```markdown
-## [{{VERSION}}] - {{DATE}}
-
-### Fixed
-
-- {{FIX_DESCRIPTION}} ({{ISSUE_KEY}})
-  - Root cause: {{ROOT_CAUSE}}
-  - Solution: {{SOLUTION}}
-```
+For significant fixes, add to `CHANGELOG.md` or `docs/fixes/`: `### Fixed` / `- {{FIX_DESCRIPTION}} ({{ISSUE_KEY}})` with root cause and solution. No unrelated refactoring.

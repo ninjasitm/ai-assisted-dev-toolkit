@@ -4,7 +4,7 @@ These instructions are a task document for any AI coding tool, including Claude 
 
 Source: https://github.com/ninjasitm/ai-assisted-dev-toolkit
 
-Package: `nitm-ai-dev-toolkit`
+Package: `nitm-ai-assisted-dev-toolkit`
 
 ## Prerequisites and limitations
 
@@ -26,13 +26,13 @@ Automatic setup requires project file access, a terminal, Node.js 18+ with npm/n
 3. If I use OpenCode, run `opencode --version` before installing anything.
    Require OpenCode V2 (at least 2.0.7 when using oh-my-opencode-slim 3+).
    Stop if the version is missing, unparseable, or unsupported; ask me to
-   upgrade OpenCode or stay on toolkit 3.x. Do not write toolkit files or
+   upgrade OpenCode to V2. Do not write toolkit files or
    version markers until this check passes. For other tools, skip this check.
 
    In the project root, run:
 
    ```bash
-   npx nitm-ai-dev-toolkit install
+   npx nitm-ai-assisted-dev-toolkit install
    ```
 
    Let the installer detect single-repo versus monorepo layout. Do not invent
@@ -41,16 +41,29 @@ Automatic setup requires project file access, a terminal, Node.js 18+ with npm/n
    installed, stop and ask before patching, upgrading, or overwriting anything.
    Never use `--force` or delete existing configuration to bypass a conflict.
 
+   For a project from any release before 7.0.0, or a global OpenCode install, use
+   `npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --dry-run` instead. Show the
+   plan, then apply the same command with `--expect <token>` in place of
+   `--dry-run` only after approval. Earlier releases upgrade directly.
+   Customized files and old Factory jobs stay in place.
+
+   For v7, keep the installer report for bootstrap. Setup places a verified
+   engine under `~/.nitm/engines/` for project installs or
+   `~/.config/opencode/nitm/engines/` for global OpenCode installs.
+   The destination must support hard links. Use the reported absolute path
+   and verify its SHA-256 before use. Leave `PATH` unchanged.
+
 4. After a successful install, read and follow `.nitm/BOOTSTRAP.md` as a task
    document, including the files it tells you to read. Configure for this
-   project and the tools I actually use. Ask only for values you cannot detect
-   and approvals required by bootstrap. Do not assume `/bootstrap` is a native
+   project and the tools I actually use. Skip steps the report confirms are
+   complete. Ask only for values you cannot detect
+   and approvals required by bootstrap. Do not assume `/nitm:bootstrap` is a native
    command or that your tool automatically loads these instruction files.
 
 5. Run:
 
    ```bash
-   npx nitm-ai-dev-toolkit doctor
+   npx nitm-ai-assisted-dev-toolkit doctor
    ```
 
    Report what was installed/configured, checks actually run, unresolved
@@ -58,4 +71,15 @@ Automatic setup requires project file access, a terminal, Node.js 18+ with npm/n
    Distinguish files being installed from instructions actually being loaded.
    Do not commit or push changes.
 
-For manual copying instead, see [Usage](README.md#usage). For installer options and existing installations, see [CLI (npx)](README.md#cli-npx).
+The optional setup plugin can be added directly (`opencode plugin add
+nitm-ai-assisted-dev-toolkit@<version>`, or the Claude Code and Codex commands) or with
+`--setup-plugin project|global|none` (`global` adds only a setup skill to all your
+projects; it is not `--mode global`). Bootstrap asks once; do not add it without
+that answer. The plugin adds only that skill unless the project turns on OpenCode
+hooks with `npx nitm-ai-assisted-dev-toolkit hooks on` (off by default). See [Setup plugin](README.md#setup-plugin-opencode-claude-code-codex).
+
+To undo an install or upgrade, see [undo](README.md#toolkit-v7-engine-and-upgrade). For manual copying instead, see [Usage](README.md#usage). For installer options and existing installations, see [CLI (npx)](README.md#cli-npx).
+
+## OpenChamber Factory panel (optional)
+
+In an OpenChamber session, ask me whether to add the Factory panel, and say that OpenChamber will ask me to approve full account access. On yes, run `npx nitm-ai-assisted-dev-toolkit factory panel --link` and show me the link it prints. Delete the zip only after I say it is installed.

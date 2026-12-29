@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Static checks over every template in src/repo and src/monorepo, including the Factory skill. They read
 // template text only. They show that (1) no sentence, clause, or role-table row gives Oracle review, approval,
 // scope, publication, merge, or D authority, or assigns Oracle to a non-goal-fit role, (2) each letter A, B,
@@ -33,6 +34,10 @@ const TEMPLATES = LAYOUTS.flatMap((layout) =>
   })),
 );
 
+// A sentence or table row that names the user's /autonomously command describes the one run the user started.
+// There Oracle may decide what the user is away for (autonomous-mode/run.md). Every other sentence is still scanned.
+const RUN_SCOPED = /\/(?:nitm:)?autonomously/;
+
 // Sentence-ish units: split after sentence punctuation and at line breaks.
 const sentences = (text) => text.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 
@@ -46,9 +51,9 @@ const AUTHORITY = /\b(approves?|approved|accepts?|authorizes?|grants?|merges?(?!
 // A negation binds to the authority verb only when it sits between Oracle (the subject) and that verb. "without"
 // is not a negation: "Without consultation, Oracle approves" and "Oracle approves without consultation" both grant.
 const NEGATION = /\b(never|not|no|nor|neither|cannot)\b|n't\b/i;
-// Clauses split on semicolons and on "but", "while", and "whereas", so a negation in one clause does not excuse
-// an authority verb in another.
-const CLAUSE = /;|\s+but\s+|\s+while\s+|\s+whereas\s+/i;
+// A cell can contain multiple sentences. Don't carry Oracle into an unrelated sentence, but
+// keep tracking explicit continuations such as "It approves." below.
+const CLAUSE = /;|(?<=[.!?])\s+|\s+but\s+|\s+while\s+|\s+whereas\s+/i;
 // A table cell that starts with `oracle` names Oracle as the agent of that row.
 const ORACLE_AGENT = /^`?oracle`?(?=$|[\s,.;:(])/i;
 // Roles Oracle must never be assigned: review, approval, post-build, rework, build, repair, code, security, UI, D, R.
@@ -118,11 +123,11 @@ function templateHits(text) {
   const hits = [];
   for (const line of text.split('\n')) {
     if (line.trim().startsWith('|')) {
-      hits.push(...rowHits(line));
+      if (!RUN_SCOPED.test(line)) hits.push(...rowHits(line));
       continue;
     }
     for (const s of sentences(line)) {
-      if (LEGACY.test(s)) continue;
+      if (LEGACY.test(s) || RUN_SCOPED.test(s)) continue;
       hits.push(...authorityHits(s));
     }
   }
@@ -145,6 +150,12 @@ for (const name of ['authority.json', 'roles.json']) {
     }
   });
 }
+
+test('detector: a role cell distinguishes human plan confirmation from Oracle approval', () => {
+  const role = '| Approach goal-fit check (C) | The planner writes the note; then `oracle` checks it.';
+  assert.deepEqual(rowHits(`${role} Required before implementation when a plan is approved. | yes |`), []);
+  assert.ok(rowHits(`${role} It approves the plan. | yes |`).length);
+});
 
 test('authority: no template sentence or role-table row gives Oracle review, approval, scope, publication, merge, or D authority', () => {
   const violations = [];
@@ -201,10 +212,11 @@ test('letters: B never means user-directed rework, and rework is classified by R
 });
 
 test('post-build fit record: fit-review names it and its file, and no template saves an alignment-letter record', () => {
-  const brief = TEMPLATES.find((t) => t.rel === 'src/repo/.claude/rules-snippets/fit-review.md');
-  assert.ok(brief, 'fit-review brief exists');
-  assert.match(brief.text, /post-build fit record/);
-  assert.match(brief.text, /round-<U>\/post-build-fit-<j>\.md/);
+  for (const layout of LAYOUTS) {
+    const brief = fs.readFileSync(path.join(ROOT, layout, '.claude/rules-snippets/fit-review.md'), 'utf8');
+    assert.match(brief, /post-build fit record/);
+    assert.match(brief, /round-<U>\/post-build-fit-<j>\.md/);
+  }
   const stale = [];
   for (const t of TEMPLATES) {
     for (const s of sentences(t.text)) {
@@ -220,12 +232,5 @@ test('post-build fit record: the retro skill reads post-build-fit records', () =
   for (const layout of LAYOUTS) {
     const retro = fs.readFileSync(path.join(ROOT, layout, '.agents/skills/retro/SKILL.md'), 'utf8');
     assert.match(retro, /round-<R>\/post-build-fit-\*\.md/, `${layout} retro`);
-  }
-});
-
-test('post-build fit record: the Factory skill names the record in both layouts (factory lane)', () => {
-  for (const layout of LAYOUTS) {
-    const skill = fs.readFileSync(path.join(ROOT, layout, '.agents/skills/factory/SKILL.md'), 'utf8');
-    assert.match(skill, /post-build fit record/, `${layout} factory skill`);
   }
 });

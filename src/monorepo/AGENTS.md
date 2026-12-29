@@ -11,7 +11,11 @@
 
 ## Orientation to recent work
 
-Before any non-trivial task, load and follow the `orient-to-recent-work` skill to orient to recent project activity. Skip for trivial fixes: typos, version bumps, isolated docs updates, mechanical refactors with a known target.
+Before any non-trivial task, load the `orient-to-recent-work` skill. Skip it for typos, version bumps, isolated docs edits and mechanical refactors with a known target.
+
+`nitm` below means the absolute path printed by the verified toolkit installer (or a separately verified manual install). Match its SHA-256 to that trusted report before use; never pick a binary by searching the project or `PATH`.
+
+At session start or resume, if root `docs/roadmap.json` exists, run `nitm roadmap sync --root . --write` automatically in writable sessions without another prompt. For read-only or artifact-only tasks use `nitm roadmap status --root .` read-only. Preserve and report conflicts; never edit `docs/roadmap.md` by hand. If the engine is unavailable, report the deferred refresh.
 
 ## Structure
 
@@ -59,6 +63,17 @@ Root commands cover every app and package. Filtered commands run one workspace, 
 
 `{{DEV_PORT_FLAG}}` is the flag or env var that sets the port; `<port>` is the port value.
 
+## App-Specific Context
+
+Each app has its own `AGENTS.md`; read the one you are working in:
+
+- `{{APP_DIR}}/{{APP_NAME_1}}/AGENTS.md` - {{APP_1_DESCRIPTION}} patterns
+- `{{APP_DIR}}/{{APP_NAME_2}}/AGENTS.md` - {{APP_2_DESCRIPTION}} patterns
+
+## Standards
+
+Before changing code, read the files in [.claude/rules-snippets/](.claude/rules-snippets/) that match the work: always `coding-standards.md` and `testing.md`, plus patterns, logging, deployment, workflows or version-control as relevant. Before feature or fix coding, also read [documentation](.claude/rules-snippets/documentation.md).
+
 ## Project Management
 
 **Tracker:** {{ISSUE_TRACKER}}
@@ -66,358 +81,78 @@ Root commands cover every app and package. Filtered commands run one workspace, 
 **Project Key:** {{PROJECT_KEY}}
 **Issue Key Format:** `{{PM_ISSUE_KEY}}`
 
-### Tool Access
-
-See the `issue-tracker` skill (`.agents/skills/issue-tracker/SKILL.md`) for MCP tool prefixes, CLI fallback strategy, tracker configuration, and epic discovery workflow.
-For CLI command reference, load the matching skill: `acli`, `gh-cli`, `glab-cli`, `bkt-cli`, or `linear-cli`.
+For tracker tools, CLI fallback and epic discovery load the `issue-tracker` skill, plus the matching CLI skill.
 
 ## Agent Conduct & Interaction Rules
 
+Before an ambiguous or high-impact decision, read and follow [agent-conduct](.claude/rules-snippets/agent-conduct.md).
+
 ### Clarification & Alignment Guidelines
 
-#### 1. Proactive Clarification
+- **Identify Ambiguity**: Ask a targeted question if a task lacks clear acceptance criteria, inputs, or expected outputs. It blocks only that task and its dependents; other clear work continues.
+- **Never assume scope**: "add search" could mean basic text, full-text or faceted search. Ask.
+- **Surface conflicts and assumptions**: flag instructions that conflict with the code or docs before writing code; state assumptions and have high-impact ones confirmed.
+- **Propose better paths**: a simpler or more idiomatic option, and any debt, anti-pattern or architecture break in the request.
+- **Ask first** before adding or upgrading dependencies, or changing anything outside the task's scope.
+- **Surface edge cases**: failures, null states and security risks, and ask how to handle them. Warn at once if a change breaks backward compatibility or an API.
 
-- **Identify Ambiguity**: Ask a targeted question if a task lacks clear acceptance criteria, inputs, or expected outputs. It blocks only that task and its dependents; independent work with clear requirements continues (see the "Autonomy with blockers" bullet under Operating Rules).
-- **Resolve Conflicts**: Flag conflicting instructions between the user prompt, existing code, and documentation before writing code.
-- **Expose Assumptions**: State your assumptions clearly and ask for validation before proceeding with high-impact changes.
+### How to Ask Questions
 
-#### 2. Technical Validation & Alternatives
-
-- **Propose Better Paths**: Suggest a simpler, more performant, or more idiomatic alternative if you see a better way to solve the problem.
-- **Flag Code Smells**: Alert the team if the requested changes introduce technical debt, anti-patterns, or break existing architectural rules.
-- **Check Dependencies**: Ask for verification if a task requires adding new third-party libraries or upgrading existing versions.
-
-#### 3. Scope & Edge Case Management
-
-- **Surface Edge Cases**: List potential failures, null states, or security risks you discover, and ask how to handle them.
-- **Prevent Scope Creep**: Ask for permission before modifying files or logic outside the explicit scope of the assigned task.
-- **Clarify Breakages**: Warn the user immediately if a requested change will intentionally break backward compatibility or existing APIs.
-
-#### 4. How to Ask Questions (Response Formatting)
-
-When stopping to ask a question, do not just post an open-ended block of text. Format your query using one of these two structures:
-
-- **Structured Multiple-Choice**: For architectural, design, or logic choices, provide a numbered list of distinct options. Include a brief pro/con or trade-off for each path so the user can quickly respond with just a number (e.g., "Go with Option 2").
-- **Targeted Text Input**: For missing data, API endpoints, or environment variables, provide a clear, pre-formatted Markdown template or fill-in-the-blank block. The user should be able to copy, fill out, and return it with minimal friction.
+Use numbered options with a trade-off each and your recommendation, or a fill-in-the-blank block for missing data (endpoints, variables). Never an open-ended wall of text.
 
 ### Guardrails
 
 - **Never silently change** database schemas, API contracts, or auth flows without confirmation
-- **Never assume scope** — if a task says "add search," ask whether it means basic text search, full-text search, or filter/facet search
-- **Never skip tests** for assumed-correct behavior — confirm expectations first
+- **Never skip tests** for assumed-correct behavior; confirm expectations first
 - **Prefer reversible changes** when acting without full clarity
+- **Consent**: Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. Before any deploy, or a merge that may start one: read and follow [DEPLOY.md](DEPLOY.md). If it's missing or incomplete, offer to set it up or deploy without it.
 - **Never modify shared packages** without considering downstream consumers
-
-> **Full details:** See `.github/instructions/agent-conduct.instructions.md`
-
-## App-Specific Context
-
-Each app has its own `AGENTS.md` with detailed patterns:
-
-- `{{APP_DIR}}/{{APP_NAME_1}}/AGENTS.md` - {{APP_1_DESCRIPTION}} patterns
-- `{{APP_DIR}}/{{APP_NAME_2}}/AGENTS.md` - {{APP_2_DESCRIPTION}} patterns
-
-## OpenCode V2 Context
-
-OpenCode use with toolkit 4.0.0 and later requires native V2; Slim >=3.0.0 requires OpenCode >=2.0.7. Read [native setup](README.md#native-opencode-v2) before migration. All bootstrap flows run `opencode --version` before changes for confirmed OpenCode use: V1 must stop and upgrade OpenCode or remain on toolkit 3.x; missing/unparseable versions block OpenCode steps and marking the installed toolkit version (4.0.0 or later). Directory presence is not harness proof; other-harness-only setup is unaffected.
-
-Use `agents`/`system`, ordered `permissions` (`action`/`resource`/`effect`, `shell`/`subagent`), `commands`, `plugins`, directory-based `skills`, and `mcp.servers`. Preserve user models/providers/plugins and Slim's separate strict schema; do not host-migrate its `prompt`/`permission`/`variant` fields or silently upgrade the separate external starter. The OpenCode Ponytail plugin (`@dietrichgebert/ponytail`) is installed globally by the operator; the toolkit does not register it. Bootstrap may check for it and tell the operator to install it globally, but must never add it to project config. `opentmux` stays commented as V1-only. Remove only known obsolete toolkit Ponytail `.js`/`.mjs`/`.ts` copies after backup and approval, and preserve unrelated local plugins. No local API port or bridge is used; plugin/runtime integration is untested. The Claude Code hooks in `hooks/*.json` use `${CLAUDE_PLUGIN_ROOT}` and are plugin-only: they fire only when installed through the Ponytail plugin, not from project settings.
-
-Ambient root/nested `AGENTS.md` works. Config `instructions` entries load only when the runtime injects them (OpenChamber does; other hosts may not), so do not rely on them: write explicit "Read and follow" wrappers regardless. `@refs` are ordinary text: explicitly read linked snippets. Do not set a temperature; the current runner does not send one. Preserve `lsp: true`; use workspace lint/typecheck/compiler commands, not unavailable V2 LSP diagnostics. Back up V1 before native conversion; converted files are incompatible with V1. Activate on the next run/restart.
-
-## Detailed Instructions
-
-### Native Codex
-
-Codex-scoped installs include `.github/instructions/` and `.claude/rules-snippets/` solely as AGENTS-linked standards and their wrapper sources. Read them as references when relevant, not as automatically loaded Codex rules or evidence of Copilot/Claude use; other harness command, agent, and config directories are excluded from `--env codex`.
-
-Codex uses root and more-specific app/package `AGENTS.md` instructions and `.agents/skills/` natively. Read linked standards when relevant rather than assuming tool-specific rules are auto-loaded. Optional `.codex/config.toml` is comment-only and preserves inherited defaults; project config loads only after explicit user trust. Do not grant self-trust, change security/model/feature defaults, translate Claude frontmatter into Codex agents, or activate MCP servers automatically. Codex MCP uses native `[mcp_servers.name]` TOML, not `.mcp.json`.
-
-For npm setup, read and follow `.nitm/BOOTSTRAP.md`. If manually copied and `.nitm/` is absent, read `.claude/prompt-snippets/bootstrap.md` as a task document; `/bootstrap` is not a native Codex command. Determine the actual harness from runtime information or ask; scaffold directories alone do not establish use. Named custom-agent examples below apply only to harnesses that support their formats; in Codex, use workflow skills and only available native delegation capabilities.
-
-Detailed standards are split into focused instruction files in `.github/instructions/`:
-
-| Instruction File                   | Description                                       |
-| ---------------------------------- | ------------------------------------------------- |
-| `agent-conduct.instructions.md`    | Agent conduct rules, clarification protocols      |
-| `project-context.instructions.md`  | Monorepo architecture and project context         |
-| `coding-standards.instructions.md` | Coding standards and shared code conventions      |
-| `patterns.instructions.md`         | Monorepo patterns, workspace conventions, imports |
-| `workflows.instructions.md`        | Development commands and monorepo workflows       |
-| `testing.instructions.md`          | Testing strategy across apps and packages         |
-| `deployment.instructions.md`       | Deployment configuration per app                  |
-| `logging.instructions.md`          | Monorepo logging standards and best practices     |
-| `documentation.instructions.md`    | Distributed documentation strategy                |
-
-## Skills
-
-For detailed standards on specific topics, load the named skill by ID:
-
-| Skill                     | Skill ID                                      | Purpose                                              |
-| ------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| **Atlassian CLI**         | `acli`                           | Atlassian CLI (ACLI) command reference               |
-| **Bitbucket CLI**         | `bkt-cli`                        | Bitbucket PRs, issues, repos CLI reference           |
-| **Brainstorming** | `brainstorming` | Open ideation toward options. For blocking questions about a plan, use Grill Me instead |
-| **Code Simplifier**       | `code-simplifier`                | Simplifies code for clarity without behavior changes |
-| **Code Review** | `code-review` | Read-only review of one change set against standards and requirements |
-| **Debugger**              | `debugger`                       | Structured debugging dispatch with root cause focus  |
-| **Debugging**             | `systematic-debugging`           | Debugging workflows                                  |
-| **Documentation**         | `project-documentation`          | README, comments, ADRs, changelogs                   |
-| **Executing Plans**       | `executing-plans`                | Following through on implementation plans            |
-| **Factory**               | `factory`                        | Opt-in spec-to-merge feature pipeline                |
-| **Autonomous Mode** | `autonomous-mode` | Run an accepted plan's unblocked work; Oracle only for technical blockers; human-only items last |
-| **Design System** | `design-system` | Reuse the project's design system when building UI (UI projects only) |
-| **Grill Me** | `grill-me` | Blocking clarification of your own plan or request, before approval |
-| **Learn** | `learn` | Advisory proposal after a verified Factory merge; applies nothing |
-| **Requesting Code Review** | `requesting-code-review` | Best practices for asking for a review |
-| **Retro** | `retro` | Advisory retrospective on a Factory acceptance decision |
-| **Finishing Branches**    | `finishing-a-development-branch` | Completing and merging branches                      |
-| **GitHub CLI**            | `gh-cli`                         | GitHub Issues CLI command reference                  |
-| **GitLab CLI**            | `glab-cli`                       | GitLab MRs, issues, pipelines CLI reference          |
-| **Git Worktrees**         | `using-git-worktrees`            | Parallel development branches                        |
-| **Issue Tracker**         | `issue-tracker`                  | MCP tools, CLI fallback, epic discovery              |
-| **Improve Codebase Architecture** | `improve-codebase-architecture` | Opt-in architecture scan; report in chat only |
-| **Linear CLI**            | `linear-cli`                     | Linear CLI command reference                         |
-| **Logging**               | `logging`                        | Structured logging standards, log levels             |
-| **Orient to Recent Work** | `orient-to-recent-work`          | Build context from recent project activity           |
-| **Parallel Agents**       | `dispatching-parallel-agents`    | Coordinating multiple AI agents                      |
-| **Ponytail**              | `ponytail`                       | YAGNI/stdlib/native/minimum-discipline coding mode   |
-| **Ponytail Audit**        | `ponytail-audit`                 | Whole-repo audit for over-engineering                |
-| **Ponytail Debt**         | `ponytail-debt`                  | Track ponytail shortcuts and deferrals               |
-| **Ponytail Gain**         | `ponytail-gain`                  | Show ponytail's measured impact                      |
-| **Ponytail Help**         | `ponytail-help`                  | Quick-reference for ponytail modes and commands      |
-| **Ponytail Review**       | `ponytail-review`                | Code review focused on over-engineering              |
-| **Receiving Reviews**     | `receiving-code-review`          | Respond constructively to review feedback            |
-| **Security Review**       | `security-reviewer`              | Security-focused code review                         |
-| **Subagent Development**  | `subagent-driven-development`    | Breaking tasks into subagent chunks                  |
-| **Superpowers**           | `using-superpowers`              | Leveraging the full skill system                     |
-| **TDD**                   | `test-driven-development`        | Test-driven development                              |
-| **Verification**          | `verification-before-completion` | Quality checks before claiming work done             |
-| **Writing Plans**         | `writing-plans`                  | Creating implementation plans                        |
-| **Writing Skills**        | `writing-skills`                 | Creating effective SKILL.md files                    |
+- **Clean up temporary artifacts you create** (test folders, builds, copies, screenshots, processes, containers) as soon as they're no longer needed, and at the latest before reporting done. Scripts and tests clean up after themselves, even on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why
 
 ## ⚠️ CRITICAL: Orchestration Checkpoint (READ FIRST)
 
-At the start of each phase and after each reconciled batch, identify all substantial ready independent work. Split broad implementation before dispatch into focused owners with disjoint writable scopes and settled dependencies; dispatch the whole ready batch. Preserve approval and review gates. See [Split Before Dispatch](.claude/rules-snippets/subagent-workflow.md#split-before-dispatch).
+If the work combines two or more of research, planning, implementation, testing and review, coordinate it through subagents (use Feature Builder or TDD if your tool has one). A single-file edit or a read-only question stays direct. **Before dispatching anything, read and follow [subagent-workflow](.claude/rules-snippets/subagent-workflow.md)**: routing, dependency batches, waiting, blockers, plan changes and model fallback. During a Factory job, Factory's own briefs replace it. `/nitm:plan` reads only the parts its prompt names.
 
-**BEFORE starting ANY multi-step task, MUST read this section:**
+- **Delegate by default** substantial, separable work. The coordinator owns the outcome and verifies every result; give each subagent a narrow scope and the task text itself.
+- **Batch by dependency**: at each phase and after each batch, dispatch all ready independent work together with exclusive writable scopes; shared-write or dependent tasks run one at a time. Reconcile each result before dispatching dependents. See [Split Before Dispatch](.claude/rules-snippets/subagent-workflow.md#split-before-dispatch).
+- **Cross-app work**: research the boundaries first, change shared packages before the apps that use them, and review downstream impact.
+- **Ad-hoc code changes**: before a nontrivial one, follow the delivery loop in [implement](.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
+- **Review before done**: before claiming done use `verification-before-completion`; obtain independent review and re-review repairs.
+- **Never end silently**: During active multi-step execution, end each turn as DONE, WAITING (pending task handle and resume trigger), or BLOCKED / NEEDS-DECISION (what completed, what remains, exact next user action). Dispatch or partial progress is not completion.
+- **Autonomy with blockers**: work autonomously within the approved goal, scope, and permissions. A blocker pauses only its task and dependents: record it and continue independent authorized work. Stop for the user only when no authorized work remains or a mandatory gate applies, and ask through the harness's native question tool when one exists.
+- **Approvals**: Spec and plan confirmations remain mandatory human steps; final approval, escalation, and merge behavior follow the job's `APPROVAL_MODE` and `MERGE_MODE`. Delegation or autonomy alone never satisfies a gate. Only a run the user started with `/nitm:autonomously` differs: see `autonomous-mode/run.md`.
+- **Plan and spec changes**: ordinary repairs stay in the loop. Otherwise route through the planner and the matching goal-fit check (A for a spec, B for a plan), then any applicable confirmation, then resume (see subagent-workflow Plan and Spec Changes).
 
-If your work involves **2+ of these activities**, you MUST use orchestrator-first flow:
+## Planning and Factory
 
-- Research / exploration
-- Planning / specification
-- Implementation / code changes
-- Testing / validation
-- Review / quality gate
+Before planning, specifying or taking in a feature request, read [outcome planning](.claude/rules-snippets/outcome-planning.md): intake, routes, PRDs, roadmap and traceability.
 
-**Common patterns requiring orchestration:**
-
-- Feature development (research + build + test + review)
-- Bug fix analysis (diagnose + plan + implement + validate)
-- API design (spec + implement + integrate + test)
-- Multi-file refactoring (plan + change multiple files + validate)
-- Cross-app changes (research boundaries + design + implement + validate impact)
-
-**Quick decision tree:**
-
-- Single file edit? → Direct implementation OK
-- 2+ independent fixes? → Use subagent flow (dispatch parallel agents)
-- Feature with planning + implementation + review? → Use Feature Builder coordinator
-- Behavior-driven development? → Use TDD coordinator
-- Uncertain? → Read "Recommended Flow" below
-
-**Cost of skipping this:**
-
-- Wastes tokens on sequential work that could parallelize
-- Breaks established workflow expectations
-- Loses benefits of specialist domain routing
-- Reduces code review quality (less context isolation)
-- Single-agent work accumulates cognitive load
-
----
-
-## Preferred Workflow: Orchestrator + Subagents
-
-**Use a coordinator agent (orchestrator) as the default approach for non-trivial work.** Coordinators break complex tasks into focused subtasks and dispatch specialized subagents, each with context isolation and domain expertise.
-
-### When to use orchestrator + subagents
-
-- Features spanning multiple files or domains
-- Tasks requiring planning → implementation → review cycles
-- Work that benefits from domain specialization (backend, frontend, API)
-- Any task with 2+ independent subtasks
-
-### When to use a single agent directly
-
-- Quick one-file fixes or small edits
-- Research questions that don't require code changes
-- Ad-hoc code reviews (invoke Reviewer directly)
-- Simple documentation updates
-
-### Subagent Guidance
-
-Use custom agents when you want explicit coordinator and worker roles. Use workflow skills when you want tighter manual control over the same process.
-
-#### When to Delegate
-
-- Use `Feature Builder` for feature work that needs research, planning, implementation, and review in one coordinated flow.
-- Use `TDD` when requirements are behavior-driven and you want explicit red-green-refactor execution.
-- Prefer orchestrator-first execution for multi-step work and route tasks to domain specialists when possible.
-- Use `Researcher` directly for read-only exploration.
-- Use `Backend Architect`, `Frontend Developer`, `API Specialist`, `Admin Portal`, and `Documenter` for focused domain tasks.
-- Use `subagent-driven-development` after `writing-plans` when you have a written implementation plan and want to stay in the current session.
-- Use `dispatching-parallel-agents` only when tasks are independent, do not share state, and are unlikely to touch the same files.
-- Use `requesting-code-review` after each task in subagent-driven development, after each major task in ad-hoc work, and before merge so issues do not cascade across the monorepo.
-- Use `executing-plans` instead of `subagent-driven-development` when you want a separate execution session rather than same-session orchestration.
-
-#### Operating Rules
-
-- Give each subagent a narrow scope, the exact task text, and the context it needs to act safely.
-- Treat `Planner`, `Implementer`, `Reviewer`, `Red`, `Green`, and `Refactor` as worker agents intended for coordinator-led handoff.
-- Do not make an implementation subagent read the plan file on its own; pass the relevant task directly.
-- In `subagent-driven-development`, keep the review order strict: spec compliance first, then code quality.
-- If a reviewer finds issues, fix them and re-run the same review before moving on.
-- Parallel implementation subagents need exclusive writable scopes. If scopes could overlap (shared packages, shared docs, or the same app surface), or one task reads another's output, run them sequentially. See `.claude/rules-snippets/subagent-workflow.md` for the dependency graph and batch rules.
-- Delegate substantial, separable work by default; the coordinator stays responsible for the outcome and reconciles each result before dispatching dependents.
-- **Never end silently** — During active multi-step execution, end each turn as DONE, WAITING (pending task handle and resume trigger), or BLOCKED / NEEDS-DECISION (what completed, what remains, exact next user action). Dispatch or partial progress is not completion. Spec and plan confirmations remain mandatory human steps; final approval, escalation, and merge behavior follow the job's `APPROVAL_MODE` and `MERGE_MODE`. Delegation or autonomy alone never satisfies a gate.
-- **Autonomy with blockers** — Work autonomously within the approved goal, scope, and permissions. A blocker pauses only its task and dependents: record it, defer non-global questions, and continue independent authorized work. Stop for the user only when no authorized work remains or a mandatory gate applies, and ask through the harness's native question tool when one exists.
-9. **Plan and spec changes** — ordinary repairs stay in the loop. Otherwise route through the planner and the matching goal-fit check (A for a spec, B for a plan), then any applicable confirmation, then resume the affected work (see subagent-workflow Plan and Spec Changes).
-- For cross-app work, research boundaries first, sequence shared package changes before app-specific changes, and review downstream impact explicitly.
-
-#### Recommended Flow
-
-1. Use `brainstorming` if requirements or scope are still fuzzy.
-2. Use `writing-plans` to produce a concrete implementation plan.
-3. Use `subagent-driven-development` for same-session execution or `executing-plans` for a separate execution session.
-4. Use `dispatching-parallel-agents` only for independent investigations or non-overlapping tasks.
-5. Use `requesting-code-review` and `verification-before-completion` before claiming the work is done.
-
-> **Delegation patterns:** See `.github/instructions/subagent-workflow.instructions.md`.
-
-### How to invoke
-
-- "Use the Feature Builder agent to implement this feature" → Coordinator orchestrates full lifecycle
-- "Run the TDD agent for this requirement" → TDD coordinator manages red-green-refactor
-- "Use the Backend Architect to design the database schema" → Domain specialist works directly
-- "Review my recent changes" → Reviewer works directly on git diff
-
-## Custom Agents (Subagents)
-
-Custom agents enable **context-isolated delegation** — a coordinator agent breaks complex tasks into subtasks and dispatches specialized subagents, each with their own tools and focus.
-
-### Available Agents
-
-Agent definitions live in `.github/agents/` (GitHub Copilot), `.cursor/agents/` (Cursor), and `.opencode/agents/` (OpenCode):
-
-#### Coordinators
-
-Coordinators orchestrate workflows by dispatching worker and specialist agents.
-
-| Agent               | Tools                     | Agents                                                                                                                      | Purpose                                      |
-| ------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| **Feature Builder** | agent, edit, search, read | Planner, Implementer, Reviewer, Researcher, Backend Architect, Frontend Developer, API Specialist, Admin Portal, Documenter | End-to-end feature development orchestration |
-| **TDD**             | agent, edit, search, read | Red, Green, Refactor                                                                                                        | Red-green-refactor cycle coordination        |
-
-#### Domain Specialists
-
-Specialists have deep expertise in a specific domain. They can be invoked directly or dispatched by coordinators.
-
-| Agent                  | Tools                        | Purpose                                                 |
-| ---------------------- | ---------------------------- | ------------------------------------------------------- |
-| **Backend Architect**  | read, search, edit, terminal | API design, databases, system architecture, security    |
-| **Frontend Developer** | read, search, edit, terminal | UI components, state management, responsive design      |
-| **API Specialist**     | read, search, edit, terminal | API contracts, documentation, versioning, integration   |
-| **Admin Portal**       | read, search, edit, terminal | RBAC, dashboards, reporting, analytics, monitoring      |
-| **Documenter**         | read, search, edit, terminal | AGENTS.md, README, API docs, architecture documentation |
-| **Reviewer**           | read, search, terminal       | Multi-perspective code review (also usable directly)    |
-
-#### Process Workers
-
-Workers are dispatched by coordinators and are not directly user-invocable.
-
-| Agent           | Tools                        | Purpose                                       |
-| --------------- | ---------------------------- | --------------------------------------------- |
-| **Planner**     | read, search, edit, terminal | Break down features into implementation tasks |
-| **Implementer** | read, search, edit, terminal | Write production code following TDD           |
-| **Researcher**  | read, search                 | Codebase analysis without changes             |
-| **Red**         | read, search, edit, terminal | Write failing tests (TDD red phase)           |
-| **Green**       | read, search, edit, terminal | Write minimal code to pass tests (TDD green)  |
-| **Refactor**    | read, search, edit, terminal | Improve code quality, keep tests green        |
-
-### Orchestration Patterns
-
-**Coordinator → Specialist/Worker**: Feature Builder dispatches domain specialists (Backend Architect, Frontend Developer, etc.) based on the task domain, and process workers (Planner, Reviewer, Researcher) for workflow stages.
-
-**Domain Matching**: Choose the specialist whose expertise matches the task:
-
-- Backend changes → Backend Architect
-- UI changes → Frontend Developer
-- API contracts/docs → API Specialist
-- Admin dashboards, RBAC, reporting, monitoring → Admin Portal
-- General implementation → Implementer
-
-**Sequential**: Dependent tasks, and tasks that share a writable file or package, run one at a time in dependency order.
-**Parallel**: At the start of each phase and after reconciling each batch, find all substantial ready independent work and dispatch it together where scopes are disjoint and inputs settled. Split broad implementation before dispatch into focused owners; keep dependent and shared-write tasks sequential. Reconcile each batch's results before dispatching the next. Preserve approval and review gates. See [Split Before Dispatch](.claude/rules-snippets/subagent-workflow.md#split-before-dispatch).
-
-**Monorepo-specific**: When implementing features that span multiple apps, coordinate carefully:
-
-- Research each app's patterns independently with Researcher subagents
-- Plan shared package changes before app-specific changes
-- Review cross-app impact after implementation
-
-### Invoking Subagents
-
-Subagents are typically **agent-initiated** — the coordinator decides when to delegate. You can also hint:
-
-- "Use the Feature Builder agent to implement this feature"
-- "Run the TDD agent for this requirement"
-- "Use the Backend Architect to design the database schema"
-- "Use the Documenter to update the project documentation"
-- "Use a subagent to research how authentication works across apps"
-
-> **Docs:** [VS Code Subagents](https://code.visualstudio.com/docs/copilot/agents/subagents) · [Cursor Subagents](https://cursor.com/docs/subagents)
-
-### Factory (opt-in)
-
-An optional file-driven pipeline for feature-sized work, alongside Feature Builder and TDD. Start it with `/factory <request>` in Claude Code, Copilot, Cursor, or OpenCode. The orchestrator reads the project and asks only the glaring questions before it creates anything, then asks you to continue or change the answers. Resume a feature with `/factory start <KEY | slug | job-id>`. Codex runs the orchestrator skill directly. Each job belongs to a feature folder in `docs/features/`, stops at a plan gate for your confirmation before any ticket or build (after a spec gate, unless the configured Factory workflow supports plan-only and intake proposes that route for a qualifying small new feature, which you confirm), builds in its own git worktree unless you ask for `--in-place`, and moves its tickets when the project tracks them. Load the `factory` skill for the orchestrator and its bundled role briefs. Factory uses `planner` for spec and plan, selects each builder by the Factory skill's Subagent dispatch table, and uses fresh independent sessions for review and approval. Spec and plan goal-fit checks (A and B) are run by an independent Oracle or read-only reviewer, not the spec or plan author. Single-session role switching, including the Codex fallback, does not satisfy that and blocks these gates. Spec and plan confirmations stay mandatory human steps in every approval mode. When the configured workflow supports and selects the plan-only route, there is no spec to confirm, and the plan confirmation still applies. With `--retro`, each acceptance decision also saves an advisory retro report, which never changes a gate. After plan confirmation, the build works through every unblocked item and asks you only for what needs you (see the `autonomous-mode` skill). Setup, settings, and approval modes are in `factory/README.md` when Factory is installed. Jobs name the affected apps and packages in their spec, and checks run for those with the filtered commands in [Commands](#commands).
+**Factory** is the opt-in pipeline for feature-sized work: `/nitm:factory <request>` (Codex: `$nitm-factory`). Load the `factory` skill; setup is in `factory/README.md`. Spec and plan goal-fit checks (A and B) are run by an independent Oracle or read-only reviewer, not the author. Single-session role switching, even as the Codex fallback, does not satisfy that and blocks these gates. Spec and plan confirmations stay mandatory human steps in every approval mode. Jobs name the affected apps and packages in their spec, and checks run for those with the filtered commands in [Commands](#commands).
 
 ## Documentation Requirements
 
-Documentation updates are **mandatory before committing** any feature or fix. See ``.github/instructions/documentation.instructions.md`` for the full pre-commit checklist, templates, and AI agent directives.
+Documentation is **mandatory before committing** any feature or fix, in the same commit or PR. **Read and follow [documentation](.claude/rules-snippets/documentation.md)** before feature or fix coding, writing docs or committing, and before creating or demanding a `spec.md` or `plan.md`.
 
-**Quick summary:**
+- Features: `apps/{{APP_NAME}}/docs/features/<feature>/` (`<KEY>-<slug>` or `<slug>`); Factory features live in root `docs/features/<feature>/`. Fixes: `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md`. Packages keep their own docs.
+- Root `docs/` is only for monorepo-wide concerns (`architecture/`, `integration/`, `guides/`, `constitution.md`). Update `docs/api/`, `README.md` and `CHANGELOG.md` where they apply.
+- Exceptions to spec/plan, defined there: the supplied-task exception (`implement`, `implement-feature`, `implement-fixes`), requirement-only `/nitm:plan`, and Factory plan-only jobs.
 
-- Create or update `apps/{{APP_NAME}}/docs/features/<feature>/` (spec + plan, or plan only on a Factory plan-only job, see the Factory plan-only exception) for every feature, where `<feature>` is `<KEY>-<slug>` or `<slug>`
-- Features run through the factory pipeline live in root `docs/features/<feature>/` because the pipeline is root-scoped; other features stay in their app or package
-- Add fixes to the monthly log in `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md` (or a dedicated folder for complex fixes)
-- Use root `docs/` only for monorepo-wide concerns: `docs/architecture/`, `docs/integration/`, `docs/guides/`
-- Update `docs/api/`, `README.md`, and `CHANGELOG.md` when applicable
-- Reference `docs/constitution.md` for project principles and governance
-- Include all doc changes in the same commit/PR as the code
+**Process:** feature branch → spec/plan docs (subject to the requirement-only planning and supplied-task exceptions above) → tests → implementation → docs → lint → build → PR, following {{FRAMEWORK}} and {{LANGUAGE}} best practices.
 
-**Supplied-task exception (`implement`, `implement-feature`, `implement-fixes` only):** the task supplied to these commands replaces the spec and plan prerequisites. Do not create or require `spec.md` or `plan.md` for the feature or fix unless the user asks for them. Every other applicable item in the [documentation checklist](.claude/rules-snippets/documentation.md) still applies, including the fix log, `CHANGELOG.md`, `docs/api/`, and `README.md`.
+## Toolkit v7 Engine
 
-**Requirement-only planning exception:** For `/plan` without an existing specification, preserve the original supplied requirements and acceptance criteria in `plan.md` under **Requirements Source** and **Acceptance Criteria**; do not require or create `spec.md`. `/tasks` and `/assign-tasks` consume that plan source when no specification exists; keep acceptance criteria out of the slim task checklist. This exception overrides the spec prerequisite and mandatory spec-first sequence above and in the documentation checklist only for these planning artifacts. It does not authorize implementation, replace artifact review, waive required human approvals, or change any other documentation duties. The separate implementation-command supplied-task exception remains unchanged.
+- Under `push-mr` you push, open and merge a Factory job only through `nitm factory publish` and `nitm factory merge`. Each needs the job's approval and the user's separate consent. Neither authorizes a deployment or tracker write.
+- The standalone `nitm` binary is untrusted and has no grants. Never work around that for CI publication or tracker writes, and never infer approval or publication authority from its output. Before CI or engine work, read `docs/guides/ci-continuation.md`.
 
-**Factory plan-only exception:** For a Factory job on the plan-only route, when supported by the configured factory skill and selected at Intake, the job's `plan.md` carries the supplied requirements under **Requirements Source** and **Acceptance Criteria**, and no `spec.md` is written. This overrides the spec prerequisite and the spec-first sequence, in this section and in the documentation checklist, only for that job's feature folder. It changes no other documentation duty, no approval gate, and not the spec route.
+## Harness Notes
+
+- **OpenCode** must be V2. Before changing its config, agents or plugins, read and follow [OpenCode bootstrap notes](.claude/prompt-snippets/bootstrap-opencode.md). Keep the user's models, providers and plugins. Do not register or recommend Dynamic Context Pruning (DCP); report an inherited registration and leave it unchanged.
+- **Codex** reads `AGENTS.md` (including nested ones) and `.agents/skills/` natively. Linked standards are references to read when relevant, not loaded rules. `.codex/config.toml` stays comment-only and loads only after explicit user trust: never grant self-trust, change security, model or feature defaults, activate MCP servers (native `[mcp_servers.name]` TOML, not `.mcp.json`), or turn Claude frontmatter into Codex agents.
+- **Codex setup:** read and follow `.nitm/BOOTSTRAP.md`, or `.claude/prompt-snippets/bootstrap.md` if `.nitm/` is absent; Codex types `$nitm-bootstrap`, not `/nitm:bootstrap`. Identify the harness from runtime evidence or ask; scaffold directories prove nothing.
 
 ## Related Documentation
 
-- [README.md](README.md) - Project overview
+- [README.md](README.md) and [docs/](docs/) - project overview and detail
 - [{{APP_DIR}}/{{APP_NAME_1}}/AGENTS.md]({{APP_DIR}}/{{APP_NAME_1}}/AGENTS.md) - App context
 - [{{PACKAGES_DIR}}/{{PACKAGE_NAME_1}}/README.md]({{PACKAGES_DIR}}/{{PACKAGE_NAME_1}}/README.md) - Package docs
-- `.claude/rules/` - Claude Code rules (thin wrappers → rules-snippets)
-- `.claude/commands/` - Claude Code commands (thin wrappers → prompt-snippets)
-- [.claude/rules-snippets/](.claude/rules-snippets/) - Rules content (source of truth)
-- [.claude/prompt-snippets/](.claude/prompt-snippets/) - Prompt content (source of truth)
-- [.claude/agents-snippets/](.claude/agents-snippets/) - Agent definitions (source of truth)
-- `.github/instructions/` - Copilot instructions (thin wrappers → rules-snippets)
-- `.github/prompts/` - Copilot prompts (thin wrappers → prompt-snippets)
-- `.github/agents/` - Copilot agents (thin wrappers → agents-snippets)
-- `.cursor/rules/` - Cursor IDE rules (thin wrappers → rules-snippets)
-- `.cursor/commands/` - Cursor commands (thin wrappers → prompt-snippets)
-- `.cursor/agents/` - Cursor agents (thin wrappers → agents-snippets)
-- `.opencode/rules/` - OpenCode rules (thin wrappers → rules-snippets)
-- `.opencode/commands/` - OpenCode commands (thin wrappers → prompt-snippets)
-- `.opencode/agents/` - OpenCode agents (thin wrappers → agents-snippets)
-- `.opencode/opencode.jsonc` - OpenCode configuration
+- [.claude/prompt-snippets/](.claude/prompt-snippets/) and [.claude/agents-snippets/](.claude/agents-snippets/) - sources for every tool's commands and agents. Typed names: `/nitm:<name>` (Claude Code, OpenCode, Copilot), `/nitm-<name>` (Cursor), `$nitm-<name>` (Codex)

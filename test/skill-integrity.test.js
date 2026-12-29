@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Tests for bin/skill-integrity.js. Most cases build a temporary fixture package (src/<type>/.<x>/skills
 // plus a manifest snapshot), so they do not depend on the real reviewed manifest. The fixtures are inert:
 // names with control or bidi characters are only created inside temp dirs and never executed or read as code.
@@ -10,6 +13,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const symlink = require('./helpers/symlink.js');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
@@ -134,29 +138,29 @@ test('missing visible and missing hidden ancillary files fail closed', () => {
   ]);
 });
 
-test('symlink inside a skill root is a problem, even when it points inside the root', () => {
+test('symlink inside a skill root is a problem, even when it points inside the root', (t) => {
   const root = makePkg();
   pin(root);
-  fs.symlinkSync(path.join(root, 'src/repo/.agents/skills/alpha/ref.md'), path.join(root, 'src/repo/.agents/skills/alpha/link.md'));
+  if (!symlink(t, path.join(root, 'src/repo/.agents/skills/alpha/ref.md'), path.join(root, 'src/repo/.agents/skills/alpha/link.md'))) return;
   const r = si.check(root);
   assert.ok(r.problems.some((p) => p === 'src/repo/.agents/skills/alpha/link.md: symlink (not allowed in skill roots)'), r.problems.join('\n'));
   assert.equal(r.ok, false);
 });
 
-test('symlink escaping the package is a problem and its target is not read', () => {
+test('symlink escaping the package is a problem and its target is not read', (t) => {
   const root = makePkg();
   const outside = tempDir('skill-integrity-outside-');
   write(outside, 'SKILL.md', '---\nname: x\ndescription: y\n---\n');
-  fs.symlinkSync(outside, path.join(root, 'src/repo/.agents/skills/escape'));
+  if (!symlink(t, outside, path.join(root, 'src/repo/.agents/skills/escape'), 'dir')) return;
   const { problems, files } = si.collect(root);
   assert.ok(problems.some((p) => p === 'src/repo/.agents/skills/escape: symlink (not allowed in skill roots)'), problems.join('\n'));
   assert.ok(!Object.keys(files).some((k) => k.includes('escape')));
 });
 
-test('symlinked skill root or symlinked harness dir in a template is a problem', () => {
+test('symlinked skill root or symlinked harness dir in a template is a problem', (t) => {
   const root = makePkg();
   fs.rmSync(path.join(root, 'src/repo/.claude'), { recursive: true });
-  fs.symlinkSync(path.join(root, 'src/repo/.agents'), path.join(root, 'src/repo/.claude'));
+  if (!symlink(t, path.join(root, 'src/repo/.agents'), path.join(root, 'src/repo/.claude'), 'dir')) return;
   const { problems } = si.collect(root);
   assert.ok(problems.some((p) => p === 'src/repo/.claude: symlink in template tree (not allowed)'), problems.join('\n'));
 });
@@ -192,7 +196,7 @@ test('a new harness dir with a skills subdirectory is discovered as a root and h
   assert.deepEqual(r.changes, [{ kind: 'added', path: 'src/repo/.codex/skills/rogue/SKILL.md' }]);
 });
 
-test('case-folded aliases of reserved names and harness dirs are rejected (wrong case, trailing dot, dot-dir case)', () => {
+test('case-folded aliases of reserved names and harness dirs are rejected (wrong case, trailing dot, dot-dir case)', async (t) => {
   const cases = [
     ['src/repo/.agents/Skills/alpha/SKILL.md', /Skills: wrong-case or alias of reserved name/],
     ['src/repo/.agents/skills/alpha/skill.md', /wrong-case or alias of reserved name.*SKILL\.md/],
@@ -201,14 +205,16 @@ test('case-folded aliases of reserved names and harness dirs are rejected (wrong
     ['src/repo/.AGENTS/skills/alpha/ref.md', /non-canonical dot-directory name/],
   ];
   for (const [rel, expected] of cases) {
-    const root = makePkg();
-    write(root, rel, '---\nname: x\ndescription: y\n---\n');
-    const { problems } = si.collect(root);
-    assert.ok(problems.some((p) => expected.test(p)), `expected rejection of ${rel}:\n${problems.join('\n')}`);
+    await t.test(rel, { skip: process.platform === 'win32' && rel !== 'src/repo/Skill.md' && 'Windows aliases existing names or strips trailing dots' }, () => {
+      const root = makePkg();
+      write(root, rel, '---\nname: x\ndescription: y\n---\n');
+      const { problems } = si.collect(root);
+      assert.ok(problems.some((p) => expected.test(p)), `expected rejection of ${rel}:\n${problems.join('\n')}`);
+    });
   }
 });
 
-test('case-folded collisions in a directory that holds or sits inside a skill root are rejected', () => {
+test('case-folded collisions in a directory that holds or sits inside a skill root are rejected', async (t) => {
   const cases = [
     ['alpha file collision', (root) => write(root, 'src/repo/.agents/skills/alpha/REF.md', 'x'), /alpha: case-folded name collision/],
     ['sibling dir collision', (root) => fs.mkdirSync(path.join(root, 'src/repo/.agents/Skills'), { recursive: true }), /case-folded name collision/],
@@ -218,10 +224,12 @@ test('case-folded collisions in a directory that holds or sits inside a skill ro
     }, /alpha: case-folded name collision/],
   ];
   for (const [label, mutate, expected] of cases) {
-    const root = makePkg();
-    mutate(root);
-    const { problems } = si.collect(root);
-    assert.ok(problems.some((p) => expected.test(p)), `expected ${label}:\n${problems.join('\n')}`);
+    await t.test(label, { skip: process.platform === 'win32' && label !== 'NFC vs NFD' && 'Windows filesystem folds filename case' }, () => {
+      const root = makePkg();
+      mutate(root);
+      const { problems } = si.collect(root);
+      assert.ok(problems.some((p) => expected.test(p)), `expected ${label}:\n${problems.join('\n')}`);
+    });
   }
   // Outside the roots the collision rule does not apply (only the installed-and-verified scope is policed).
   const root = makePkg();
@@ -239,7 +247,7 @@ test('nested ancillary-only harness skills dir (no SKILL.md) fails closed, not s
   assert.ok(r.problems.some((p) => p === 'src/monorepo/apps/web/.agents/skills: skills directory outside the discovered skill roots (not verified)'), r.problems.join('\n'));
 });
 
-test('file names with control or bidi characters are rejected and shown escaped, never raw', () => {
+test('file names with control or bidi characters are rejected and shown escaped, never raw', { skip: process.platform === 'win32' && 'Windows does not allow control characters in filenames' }, () => {
   const root = makePkg();
   pin(root);
   write(root, `src/repo/.agents/skills/alpha/evil\n${ESC}[31mX${RLO}.md`, 'x');
@@ -269,6 +277,7 @@ test('ordinary names stay readable in diagnostics', () => {
 });
 
 test('unreadable directories fail closed (EACCES throws) instead of reading as absent', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX directory mode bits are not Windows ACLs');
   if (typeof process.getuid === 'function' && process.getuid() === 0) return t.skip('root ignores directory permissions');
   const root = makePkg();
   pin(root);
@@ -303,7 +312,13 @@ test('.gitattributes keeps LF bytes for skill text (incl. nested) and the manife
     assert.ok(r.stdout.includes(`${p}: eol: lf`), `eol not lf for ${p}:\n${r.stdout}`);
   }
   const unrelated = spawnSync('git', ['-C', repo, 'check-attr', 'eol', '--', 'AGENTS.md'], { encoding: 'utf8' });
-  assert.ok(unrelated.stdout.includes('AGENTS.md: eol: unspecified'), unrelated.stdout);
+  assert.ok(unrelated.stdout.includes('AGENTS.md: eol: lf'), unrelated.stdout);
+  const binary = spawnSync('git', ['-C', repo, 'check-attr', 'text', '--',
+    'internal/factoryui/web/fonts/inter.woff2', 'internal/factoryui/web/vendor/mermaid.tiny.js.gz'], { encoding: 'utf8' });
+  assert.equal(binary.status, 0, binary.stderr);
+  for (const file of ['internal/factoryui/web/fonts/inter.woff2', 'internal/factoryui/web/vendor/mermaid.tiny.js.gz']) {
+    assert.ok(binary.stdout.includes(`${file}: text: unset`), binary.stdout);
+  }
 });
 
 test('.gitattributes: skill text is text=auto (binary helpers are not transformed), manifest is forced text eol=lf', (t) => {
@@ -361,13 +376,13 @@ test('missing reviewed manifest fails closed and names the snapshot procedure', 
   assert.throws(() => si.assertIntact(root), /packaged skill integrity check failed/);
 });
 
-test('manifest that is a symlink is rejected', () => {
+test('manifest that is a symlink is rejected', (t) => {
   const root = makePkg();
   pin(root);
   const real = path.join(tempDir('skill-integrity-real-'), 'm.json');
   fs.copyFileSync(MANIFEST_ABS(root), real);
   fs.rmSync(MANIFEST_ABS(root));
-  fs.symlinkSync(real, MANIFEST_ABS(root));
+  if (!symlink(t, real, MANIFEST_ABS(root))) return;
   const r = si.check(root);
   assert.ok(r.problems.some((p) => /must be a regular file/.test(p)), r.problems.join('\n'));
 });
@@ -447,9 +462,9 @@ test('snapshot refuses the reviewed manifest path and never overwrites an existi
   assert.equal(fs.readFileSync(existing, 'utf8'), 'keep me');
 });
 
-test('snapshot refuses when skill roots have problems and writes nothing', () => {
+test('snapshot refuses when skill roots have problems and writes nothing', (t) => {
   const root = makePkg();
-  fs.symlinkSync(path.join(root, 'src/repo/AGENTS.md'), path.join(root, 'src/repo/.agents/skills/alpha/link.md'));
+  if (!symlink(t, path.join(root, 'src/repo/AGENTS.md'), path.join(root, 'src/repo/.agents/skills/alpha/link.md'))) return;
   const out = path.join(tempDir('skill-integrity-refuse-'), 'c.json');
   assert.throws(() => si.snapshot(out, root), /snapshot refused/);
   assert.equal(fs.existsSync(out), false);

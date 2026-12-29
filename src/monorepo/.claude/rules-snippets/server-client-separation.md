@@ -3,3 +3,4 @@
 - Create shared types for cross-boundary use.
 - Use appropriate data fetching patterns for the framework.
 - Mark server-only modules clearly (e.g., `.server.{{LANGUAGE_EXTENSION}}`).
+- Put cross-boundary types and utilities in `{{PACKAGES_DIR}}/`.

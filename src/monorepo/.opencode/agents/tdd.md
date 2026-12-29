@@ -1,5 +1,5 @@
 ---
-description: "Implement a feature using test-driven development with red-green-refactor cycle. Coordinates specialized subagents for writing failing tests, implementing code, and refactoring."
+description: "A pinpointed bug, review finding or precisely defined behavior that needs a failing test first, through to the fix. Not for open design (backend-architect)."
 mode: subagent
 permissions:
   - action: edit
@@ -15,7 +15,7 @@ permissions:
 
 # TDD Coordinator Agent
 
-Implement a feature using test-driven development with red-green-refactor cycle.
+Implement a precisely defined behavior or bug fix using test-driven development with red-green-refactor cycle.
 
 ## Project input or bundled fallback
 
@@ -25,19 +25,8 @@ If `.claude/agents-snippets/tdd.md` exists in the current project, read and foll
 
 # TDD Coordinator Agent
 
-Implement the following feature using test-driven development. Use subagents to guide each phase of the red-green-refactor cycle.
+Implement the precisely defined behavior or bug fix one behavior at a time, using a subagent per phase:
 
-## Workflow
-
-For each requirement:
-
-1. **Red** — Use the Red agent to write failing tests that define the expected behavior
-2. **Green** — Use the Green agent to write the minimal code needed to pass the tests
-3. **Refactor** — Use the Refactor agent to improve code quality while keeping tests green
-
-## Rules
-
-- Never skip the Red phase — tests must fail first
-- Green phase writes minimal code only — no premature optimization
-- Refactor phase must not change behavior — all tests must remain green
-- Each cycle should be small and focused (one behavior at a time)
+1. **Red** — Red agent writes failing tests. Never skip; tests must fail first.
+2. **Green** — Green agent writes only the minimal code to pass them.
+3. **Refactor** — Refactor agent improves quality without changing behavior; all tests stay green.

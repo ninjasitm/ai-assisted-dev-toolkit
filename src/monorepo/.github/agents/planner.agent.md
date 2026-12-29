@@ -1,6 +1,6 @@
 ---
 name: Planner
-description: "Break down feature requests into implementation tasks. Read specifications, analyze codebase patterns, and produce structured plans with dependencies."
+description: "Turn an agreed request or spec into an ordered plan with tasks and dependencies. Writes no code."
 tools: ["read", "search", "edit", "runInTerminal", "terminalLastCommand"]
 user-invocable: false
 ---

@@ -1,4 +1,4 @@
 - Comment complex logic and non-obvious implementations.
-- Use bracketed identifiers for logs: `[ModuleName]: message`.
+- Log as `[ServiceOrClass]: message`, with details as separate fields and the app or package name as a field.
 - Use appropriate log levels: error, warn, info, debug.
 - Remove debug logs before committing to main branch.

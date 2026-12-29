@@ -1,156 +1,37 @@
-## Overview
+# Documentation Guidelines
 
-This monorepo uses a **distributed documentation strategy** where app-specific documentation lives with each app, and only monorepo-wide concerns are documented at the root level.
+## Where documentation goes
 
-## Documentation Location Rules
+Docs live with the code they describe; root `docs/` is only for monorepo-wide matters.
 
-### CRITICAL: App-Specific vs Root Documentation
+| What | Path |
+| --- | --- |
+| App feature (spec + plan) | `apps/{{APP_NAME}}/docs/features/<feature>/` |
+| App fix log | `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md` |
+| Complex app fix (spec + plan) | `apps/{{APP_NAME}}/docs/fixes/{{ISSUE_ID}}-{{FIX_NAME}}/` |
+| Shared package | `packages/{{PACKAGE_NAME}}/docs/features/` and `docs/fixes/` |
+| Factory features (run from the root) | root `docs/features/<feature>/` |
+| Cross-app: architecture (ADRs), integration, deployment, tooling, guides | root `docs/` (`docs/architecture/`, `docs/integration/`, `docs/guides/`, `docs/constitution.md`) |
+| API | `docs/api/` |
+| Changelog | `apps/{{APP_NAME}}/CHANGELOG.md`; root `CHANGELOG.md` for monorepo-wide changes |
 
-**App-specific documentation** must live in respective app folders:
+`<feature>` is `<KEY>-<slug>`, or `<slug>` when there is no ticket. A change in any app or package triggers its docs, not only feature work. A change a user or another app can see (route, controller, public package API, page, UI, configuration) also updates `apps/{{DOCS_APP}}/content/` in the same commit; refactors with no behavior change, test-only changes, CI changes that leave developer setup unaffected and dependency updates that leave APIs unchanged do not. When you add or change a controller, route handler or anything callable from another app or client, update both `docs/api/` and the docs app. Keep docs-app navigation in sync, update the docs of every affected consumer app, and link related docs rather than duplicating them. Before updating the docs app, read its triggers in [documentation-reference](documentation-reference.md#when-to-update-the-docs-app).
 
-- **{{APP_1}} Features** → `apps/{{APP_1}}/docs/features/<feature>/`
-- **{{APP_2}} Features** → `apps/{{APP_2}}/docs/features/<feature>/`
-- **{{APP_1}} Fixes** → `apps/{{APP_1}}/docs/fixes/`
-- **{{APP_2}} Fixes** → `apps/{{APP_2}}/docs/fixes/`
-- **Shared Package Features** → `packages/{{PACKAGE_NAME}}/docs/features/`
-- **Shared Package Fixes** → `packages/{{PACKAGE_NAME}}/docs/fixes/`
+## Features
 
-**Factory features are root-scoped.** The factory pipeline runs from the monorepo root, so features it runs live at root `docs/features/<feature>/` (for example `docs/features/PROJ-1234-onboarding/`). Other features stay in their app or package folder as listed above. `<feature>` is the per-run feature folder name: `<KEY>-<slug>`, or `<slug>` when there is no ticket.
+Write feature docs for new user-facing features, APIs or major services, reusable modules, significant architectural changes and ticketed work ({{ISSUE_TRACKER}}).
 
-**Root `docs/` folder** is ONLY for monorepo-wide documentation:
+The [requirement-only planning exception](#requirement-only-planning-exception) takes precedence over the spec-first sequence below for `/nitm:plan`, `/nitm:tasks` and `/nitm:assign-tasks` without a specification.
 
-- Architecture decisions affecting multiple apps (`docs/architecture/`)
-- Deployment pipelines and infrastructure
-- Cross-app integration patterns (`docs/integration/`)
-- General project overview and getting started
-- Monorepo-wide tooling and configuration
-- Developer guides and onboarding (`docs/guides/`)
-- Project constitution (`docs/constitution.md`)
+**Required Files** (subject to the [requirement-only planning exception](#requirement-only-planning-exception) and the separate [supplied-task exception](#supplied-task-exception)): `spec.md` and `plan.md` in `apps/{{APP_NAME}}/docs/features/<feature>/` (root for Factory features). Otherwise create them before implementation (`/nitm:specify`, then `/nitm:plan`; templates `templates/feature-spec.template.md` and `templates/feature-plan.template.md`) and keep them current.
 
-### Decision Tree: Where to Document?
+## Fixes
 
-```
-Is this change specific to ONE app or package?
-├── YES → Document in `apps/{{APP_NAME}}/docs/` or `packages/{package}/docs/`
-└── NO → Does it affect multiple apps or the monorepo structure?
-    ├── YES → Document in root `docs/`
-    └── NO → You might be documenting the wrong thing
-```
+A complex fix (multi-file, several components or features, architectural change, migration or data transformation, or needing detailed root-cause analysis or significant testing) gets a folder with `spec.md` and `plan.md`. Every other fix is a section in the monthly log under `apps/{{APP_NAME}}/docs/fixes/`; **never** an individual file.
 
-## Per-App Documentation Obligations
+Update `CHANGELOG.md` for releases, breaking changes, new features and critical fixes.
 
-These rules apply to **every app** in `apps/*` and **every package** in `packages/*`. The trigger for writing docs is a code change in that app or package, not just feature-level work.
-
-| App / Package       | Change type                                                        | Required doc action                                                                                        |
-| ------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `apps/{{APP_1}}`    | New or modified API route / controller                             | Update `docs/api/` endpoint spec **and** add/update the corresponding page in `apps/{{DOCS_APP}}/content/` |
-| `apps/{{APP_1}}`    | New module / service                                               | Add to feature spec (`docs/features/`) and note architectural choices                                      |
-| `apps/{{APP_1}}`    | Breaking change (renamed/removed endpoint, changed response shape) | Update `docs/api/`, `apps/{{DOCS_APP}}/content/`, **and** `CHANGELOG.md`                                   |
-| `apps/{{APP_2}}`    | New page / UI feature                                              | Update feature spec (`docs/features/`) and add/update page in `apps/{{DOCS_APP}}/content/` if user-facing  |
-| `apps/{{APP_2}}`    | New route handler or API route                                     | Update relevant feature spec                                                                               |
-| `apps/{{DOCS_APP}}` | Content-only edits (MDX/MDC, navigation config)                    | No extra docs required — changes here **are** the documentation update                                     |
-| `packages/*`        | New or changed public API                                          | Update `docs/api/` and add/update the relevant page in `apps/{{DOCS_APP}}/content/`                        |
-
-> **Rule of thumb:** If you added or changed a controller, an API route handler, or any function that is callable from another app or external client, you must update both `docs/api/` **and** `apps/{{DOCS_APP}}/content/` before committing.
-
-## Docs App (`apps/{{DOCS_APP}}`) Sync Requirements
-
-If the monorepo includes a documentation app (e.g., Docus, Nuxt Content, Docusaurus, Nextra, Starlight), the site content **must be updated as part of every commit that changes user-facing behavior**.
-
-### When to Update the Docs App
-
-| Trigger                       | Action in `apps/{{DOCS_APP}}/content/`           |
-| ----------------------------- | ------------------------------------------------ |
-| New feature shipped           | Create or update the relevant documentation page |
-| API endpoint added or changed | Update the API reference page                    |
-| Breaking change               | Add migration guide or update affected pages     |
-| Bug fix that changes behavior | Update any page that described the old behavior  |
-| New shared package public API | Add or update the package reference page         |
-| UI component added            | Add usage examples page if user-facing           |
-| Configuration change          | Update setup / configuration pages               |
-
-### What Does NOT Require a Docs App Update
-
-- Internal refactors with no behavior change
-- CI/CD pipeline changes (unless they affect developer setup)
-- Test-only changes
-- Dependency updates with no API changes
-- Content edits within `apps/{{DOCS_APP}}` itself (these are the docs)
-
-## App-Specific Documentation
-
-### Feature Documentation Structure
-
-Each app maintains its own feature documentation:
-
-**Location:** `apps/{{APP_NAME}}/docs/features/<feature>/`
-
-**Required Files** (subject to the [requirement-only planning exception](#requirement-only-planning-exception) and the separate [supplied-task exception](#supplied-task-exception)):
-
-```
-apps/{{APP_1}}/docs/features/<feature>/
-├── spec.md       # Functional specification
-├── plan.md       # Implementation plan
-└── [optional]    # Code examples, component diagrams
-```
-
-### Fix & Bug Documentation
-
-**App-specific fixes follow a tiered structure:**
-
-#### Decision Tree
-
-**Before creating any fix documentation, ask:**
-
-1. **Is this a complex fix?** (multi-file, architectural changes, affects multiple features)
-   - ✅ YES → Create folder `apps/{{APP_NAME}}/docs/fixes/{{ISSUE_ID}}-{{FIX_NAME}}/` with `spec.md` + `plan.md`
-   - ❌ NO → Add entry to `apps/{{APP_NAME}}/docs/fixes/{{YYYY-MM}}.md` (monthly log)
-
-2. **Does the monthly log for this month exist?**
-   - ❌ NO → Create it first using the template below
-   - ✅ YES → Add your fix as a new section
-
-**⚠️ CRITICAL: Do NOT create individual `.md` files for simple fixes!**
-
-## Root-Level Documentation
-
-### When to Use Root `docs/`
-
-Create root-level documentation for:
-
-1. **Architecture Decisions** affecting multiple apps
-2. **Deployment & Infrastructure** (CI/CD, hosting, environments)
-3. **Cross-App Integration** patterns and contracts
-4. **Monorepo Tooling** (Turborepo, workspace management)
-5. **Getting Started** guides for new developers
-6. **Project Overview** and high-level architecture
-
-### Architecture Decision Records (ADRs)
-
-**Location:** `docs/architecture/{{NNNN}}-{{DECISION_TITLE}}.md`
-
-**When to Create Root ADRs:**
-
-- Choosing monorepo structure
-- Selecting build system (Turborepo, Nx, etc.)
-- API gateway vs direct app communication
-- Shared package strategy
-- Cross-app authentication approach
-- Deployment platform decisions
-
-## Changelog Management
-
-### App-Specific Changelogs
-
-Each app maintains its own `CHANGELOG.md`:
-
-**Location:** `apps/{{APP_NAME}}/CHANGELOG.md`
-
-### Root Changelog
-
-**Location:** `CHANGELOG.md` (root)
-
-Tracks monorepo-wide changes.
+Before adding a fix-log or changelog entry, starting a log, writing an ADR or deprecating something, read [documentation-reference](documentation-reference.md).
 
 ## Pre-Commit Documentation Gate
 
@@ -158,11 +39,15 @@ Tracks monorepo-wide changes.
 
 ### Requirement-Only Planning Exception
 
-For `/plan` without an existing specification, preserve the original supplied requirements and acceptance criteria in `plan.md` under **Requirements Source** and **Acceptance Criteria**; do not require or create `spec.md`. `/tasks` and `/assign-tasks` consume that plan source when no specification exists; keep acceptance criteria out of the slim task checklist. This exception overrides the spec prerequisite and mandatory spec-first sequence above and in the documentation checklist only for these planning artifacts. It does not authorize implementation, replace artifact review, waive required human approvals, or change any other documentation duties. The separate implementation-command supplied-task exception remains unchanged.
+For `/nitm:plan` without an existing specification, preserve the original supplied requirements and acceptance criteria in `plan.md` under **Requirements Source** and **Acceptance Criteria**; do not require or create `spec.md`. `/nitm:tasks` and `/nitm:assign-tasks` consume that plan source when no specification exists; keep acceptance criteria out of the slim task checklist. This exception overrides the spec prerequisite and mandatory spec-first sequence above and in the documentation checklist only for these planning artifacts. It does not authorize implementation, replace artifact review, waive required human approvals, or change any other documentation duties. The separate implementation-command supplied-task exception remains unchanged.
+
+### Factory Plan-Only Exception
+
+For a Factory job on the plan-only route, when supported by the configured factory skill and selected at Intake, the job's `plan.md` carries the supplied requirements under **Requirements Source** and **Acceptance Criteria**, and no `spec.md` is written. This overrides the spec prerequisite and the spec-first sequence, here and in the checklist, only for that job's feature folder. It changes no other documentation duty, no approval gate, and not the spec route.
 
 ### Supplied-Task Exception
 
-For changes made by the `implement`, `implement-feature` and `implement-fixes` commands only, the task supplied to the command replaces the spec and plan prerequisites. Do not create or require `spec.md` or `plan.md` (feature folders or complex fix folders) unless the user asks for them. This exception covers only the spec and plan items below and in the decision tree above. Every other applicable item still applies.
+For changes made by the `implement`, `implement-feature` and `implement-fixes` commands only, the task supplied to the command replaces the spec and plan prerequisites. Do not create or require `spec.md` or `plan.md` (feature folders or complex fix folders) unless the user asks for them. This exception covers only the spec and plan items below and in Fixes above. Every other applicable item still applies.
 
 ### Pre-Commit Checklist
 
@@ -185,36 +70,18 @@ Before running `git commit`, verify ALL items that apply to your change:
 
 **Frontend app changes (pages, UI features):**
 
-- [ ] New route handlers documented in the relevant feature spec under `docs/features/`
+- [ ] New pages, UI features and route handlers documented in the relevant feature spec under `docs/features/`
 - [ ] Any public-facing features have a corresponding `apps/{{DOCS_APP}}/content/` page created or updated
 
 **`packages/*` changes:**
 
-- [ ] New or changed public exports documented in `docs/api/` or the relevant feature spec
-- [ ] `apps/{{DOCS_APP}}/content/` updated if the change is developer-facing
+- [ ] New or changed public exports documented in `docs/api/`, with the `apps/{{DOCS_APP}}/content/` page added or updated
 
 If any applicable item is missing, **write the documentation first, then commit**.
 
-## Best Practices
+## Agent duties
 
-### Do
-
-- ✅ Keep app-specific docs with app code
-- ✅ Use root docs only for cross-cutting concerns
-- ✅ Link between related docs across apps
-- ✅ Maintain separate changelogs per app
-- ✅ Document API contracts explicitly
-- ✅ Update all affected app docs for shared changes
-- ✅ Update `apps/{{DOCS_APP}}/content/` with every user-facing change
-- ✅ Keep docs app navigation in sync when adding new pages
-
-### Don't
-
-- ❌ Put app-specific features in root docs
-- ❌ Duplicate documentation across apps
-- ❌ Create individual fix files for simple bugs
-- ❌ Forget to update API contract docs
-- ❌ Mix app-specific and monorepo concerns
-- ❌ Let cross-app integration docs become stale
-- ❌ Commit feature code without updating the docs app
-- ❌ Duplicate internal specs into the docs app verbatim — distill user-facing content instead
+- Read the existing spec before writing code. Unless an exception applies, if no spec exists, create one from `templates/feature-spec.template.md` and confirm scope before proceeding.
+- Keep docs in step with decisions, check them against the final code, and commit them with the code.
+- Never skip for "small" changes: all fixes go in the monthly log at minimum. All features get a spec folder, unless an exception applies.
+- Commits reference the feature folder or fix log. PR descriptions link the docs, note breaking changes and list the docs updated.

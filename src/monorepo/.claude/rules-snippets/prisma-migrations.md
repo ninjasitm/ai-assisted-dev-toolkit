@@ -4,3 +4,4 @@
 - Maintain corresponding model definitions for database entities.
 - Update affected services after schema changes.
 - Run tests after schema modifications.
+- Coordinate schema changes across apps that share a database package.

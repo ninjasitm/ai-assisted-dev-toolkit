@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.0] - Unreleased
+
+### Added
+
+- `remove-unneeded` and a **Remove** action under Not needed here on the Evals page delete toolkit files a project doesn't use, after showing them. Only files identical to the release's templates go; edited, linked or added files keep their whole skill or rule, and nothing is staged or committed. Another host's guide matching the project's Git origin now counts as needed.
+- The Factory app and panel draw ```` ```mermaid ```` blocks in documents as diagrams and charts (vendored `@mermaid-js/tiny` 12.4.1, MIT, no network). Each is drawn in a sandboxed frame and shown as a passive image; a diagram that can't be drawn shows its code. No mind maps or architecture diagrams.
+- Release gate: a pull request into `main` and every promotion need a signed result of the local paid and scripted evals for that exact content, and promotion also needs both commits merged through a pull request. CI runs no evals or their tests (`npm test` leaves out `npm run test:evals`). See `release/qualification/README.md`.
+- Smaller always-loaded context: `AGENTS.md`, `CLAUDE.md` and the Claude and OpenCode rules keep what every session needs and point to snippets and skills for the rest, cutting what a session loads by about two thirds or more.
+- Agents now clean up the temporary files, folders and processes they create before reporting work as done, deleting only what they made and keeping deliverables and cited evidence. The rule is in `AGENTS.md` and the `verification-before-completion` skill.
+- **Renamed npm package:** `nitm-ai-dev-toolkit` is now `nitm-ai-assisted-dev-toolkit`, matching the repository. The command and the user state folder use the new name too. The old package stays at 6.0.0.
+- `nitm-setup` plugin for OpenCode, Claude Code and Codex: only a skill that sets up the toolkit in a project, unless the project turns hooks on. The npm package is the OpenCode plugin (`opencode plugin add nitm-ai-assisted-dev-toolkit@7.0.0`).
+- `hooks on|off|status` turns the OpenCode runtime hooks on or off for one project: `"hooks": true` in `.nitm/toolkit.json`, off by default. When on, they check workflow steps, deliver app answers at once, show notices and context advice, and record local usage only if analytics is on. The nitm-setup plugin must be registered (project or global); `on` prints the command if it is not. Teammates get them if the file is committed. Restart OpenCode after a change. The installer never asks; bootstrap does.
+- `--setup-plugin project|global|none` on install, patch and upgrade registers it through each installed tool's own CLI, after one confirmation in a terminal or a `--dry-run`/`--expect` pair. `global` adds only a setup skill to all your projects and is separate from `--mode global`. Registrations for all your projects are never recorded in the project or removed; the command to remove them is printed. Codex has no project scope. Bootstrap asks once.
+- App answers reach the chat reliably (OpenCode hooks): also when the chat is busy, a subagent asked, or OpenCode was restarted.
+- `patch` and `upgrade` move the project's own pinned OpenCode plugin entry to the new release only when confirmed (terminal answer, or `--dry-run` then `--expect`), and print the update command for a global one.
+- The first install turns local usage statistics (Analytics) on and says so, with the commands to turn them off or erase them. An earlier choice is never changed, and nothing leaves the computer.
+- `package.json` now has `exports` (`./server`, `./package.json`); other subpath imports of the package are no longer resolvable.
+- `/nitm:autonomously [what] [until <time> | for <duration>] | off` starts or ends an autonomous run in Claude Code, OpenCode and Copilot; Cursor types `/nitm-autonomously`, Codex `$nitm-autonomously`. A fresh Oracle answers questions and records each answer as Oracle's with its reason; what only the user decides waits for the end report. `nitm factory autonomous on|off|status` records the run. Known limits: another program running as the user could record consent or a confirmation; outside OpenCode only the instructions enforce the deploy log; Bitbucket and merge queues are never merged automatically; acceptance and human QA always stay with the user. The README's Autonomous runs section explains how to start and stop a run.
+- `nitm factory merge <job> [--yes <commit>] [--anyway <commit>]` merges an approved commit on GitHub or GitLab only when the forge reports it ready, then checks that the landed tree equals the approved one. `nitm factory deploy-log` records each deploy before and after it, asks the user what it needs, and lets only recorded deploys through the gate. `DEPLOY.md` in the project root says how each environment deploys; the agent offers to set it up when it is missing or incomplete.
+
+### Breaking changes
+
+- Twenty commands moved into the `nitm` namespace: `/plan` is now `/nitm:plan` (Cursor `/nitm-plan`, Codex `$nitm-plan`), and likewise `/factory`, `/autonomously`, `/bootstrap` and the rest. Skills, `/ponytail*` and terminal commands keep their names. On upgrade an old command file you did not change is removed; a customized one is kept and listed for review, and the old name still works only where a project kept that file. OpenCode gets `nitm:<name>` entries in `opencode.jsonc`; an entry with another content under that name is never overwritten. To undo the OpenCode command changes, run `npx nitm-ai-assisted-dev-toolkit undo-config <backup-directory> --dry-run`, review the output, then repeat with `--expect <token>`. An unchanged config gets its original bytes back; an edited one keeps your edits and loses only the exact toolkit command entries. For other files, follow `restore.json` in the printed backup directory.
+- Factory uses a standalone Go engine. The reviewed v6 upgrade refreshes project and global templates and leaves old global state and Factory jobs intact. It names open jobs before approval; v7 never resumes them.
+- Removed `ponytail-gain` and `ponytail-help`. `debugger` is merged into `systematic-debugging` and `requesting-code-review` into `code-review`. The v6 upgrade removes exact obsolete copies only; customized ones stay.
+- Installations from any release before 7.0.0 upgrade directly; none must first update to 6.0.0. An unmarked project remains an existing project, not a proven legacy installation.
+- Handoff refresh requires exact packaged bytes or a deterministic packaged rendering, never a manifest claim.
+- `upgrade` runs releases from 7.0.0 only, and `upgrade` and `patch` refuse to take a project back to an older release.
+- Packages require a reviewed manifest digest and six engine binaries for Linux, macOS and Windows on amd64 and arm64. Node remains necessary for the npm installer.
+
+### Changed
+
+- Command prompts are much shorter with the same gates. In a project, the OpenCode `implement`, `review-pr`, `review-staged`, `specify` and `tasks` commands are now pointers to their snippet; a global install inserts the snippet, so it stays self-contained. Review and planning commands no longer suggest `oracle` for review or authoring.
+- The Factory skill no longer ships a `bundled/` folder of fallback instruction files; its role briefs are self-contained.
+- Factory reads a project's own instruction files (such as `implement.md` and `documentation.md`) only when the project has edited them.
+- Bootstrap instructions are a short ordered procedure. Engine, OpenCode and optional-topic detail moved to `bootstrap-engine.md`, `bootstrap-opencode.md` and `bootstrap-extras.md`, read only when they apply; `bootstrap-patch.md` drops the inventory and sample tables the CLI preview already prints.
+- After upgrading from any version before 7.0.0, the agent can offer to shorten the customized and project skills that stay (`bootstrap-skill-compression.md`, read only when `.nitm/UPGRADE-REVIEW.md` exists). All skills are shown in one overview and approved in one answer (held-back skills stay listed), each is backed up and checked for lost rules, and a customized toolkit skill starts from the new release's text, so only the user's own changes carry over. Removed examples and diagrams are listed, and nothing is written before approval.
+- Setup installs a verified standalone engine outside the project. Bootstrap uses the installer report and can preview tracker work through an existing authorized read-only integration.
+- Plan confirmation can include the displayed ticket changes. Checkpoint C independently reviews the planner's current approach note without another drafting step.
+- `nitm factory publish <job>` pushes an approved `push-mr` job's branch and opens its request with your `gh`, `glab` or `bkt` login. Tell your agent in chat to turn automatic publishing on for the project, and it runs `nitm factory auto-pr on`; approved jobs then publish without a question. Otherwise the agent asks in chat for each job. It refuses a moved base, uncommitted changes, forks and rewritten remotes, and never forces a push. An approval now names the base commit.
+- Release preparation compares independent builds of the final commit and retains one tarball. Publication remains disabled pending live qualification.
+- Removed the inactive runtime candidate, the `--runtime` option and `nitm runtime`. A saved `runtime` key in `.nitm/toolkit.json` is ignored and left in place.
+- Added `engine path`: a new session gets the verified engine's absolute path, SHA-256 and version as one JSON line, without a project install.
+- Planning starts with the intended outcome. Full features use a PRD, Spec and Plan. Small eligible features can use a confirmed plan alone. `/plan` stops at artifact approval.
+- Bootstrap establishes one root roadmap. The engine generates Markdown from `docs/roadmap.json` and reports conflicts before overwriting edits.
+- `roadmap sync --write` retires a pending feature once `docs/roadmap.json` links it to an initiative or classifies it as operational.
+- `tracker sync --local` records pending features privately and compares supplied snapshots offline. Tracker preview accepts GitHub Issues and milestones. Network synchronization and automated publication require a separate protected host.
+- `nitm host ci validate|resume` and `nitm host tracker preview|sync` connect protected runners to an operator-supplied command. Scoped standing rules can issue short-lived grants for an exact action and revision. Completion, publication and operator acceptance have independent records.
+- Removed the bundled DCP registration. Operator registrations remain untouched.
+- Consent for publishing and merging is given in chat. `nitm factory publish` and `nitm factory merge` need `--yes <commit>` with the commit the user agreed to. The terminal prompts for `auto-pr on` and for a one-time yes are removed; the agent records consent from what the user types, and a program running as the user could record it too.
+- `DEPLOY.md` says, for each environment, what merging and deploying do, which checks and proof apply, how to bring back the last healthy version, and what is asked first. Autonomous runs ask by default; a `yes` line lets a run deploy without asking. Bootstrap fills it in and asks for what it cannot find.
+
+### Fixed
+
+- The inherited DCP check reads OpenCode V2 `{ "package": ... }` plugin entries.
+
 ## [6.0.0] - 2026-12-01
 
 ### Added

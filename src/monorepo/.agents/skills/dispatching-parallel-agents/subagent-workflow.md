@@ -1,70 +1,10 @@
 # Subagent Workflow
 
+Read and follow before dispatching subagents.
+
 ## 🛑 BEFORE STARTING: Orchestration Checkpoint
 
-**READ THIS SECTION FIRST if you are about to start work.** This instruction file is loaded automatically for multi-step tasks, meaning:
-
-1. **You are likely handling 2+ of:** research, planning, implementation, testing, review, validation
-2. **You MUST answer:** Does this task involve independent subtasks or multiple domains?
-3. **If YES:** Use a coordinator agent (Feature Builder, TDD, or other) instead of single-agent execution
-4. **If NO (single focused task):** Document why you're using a single agent, then proceed
-
-### Signs You Should Use Orchestrator-First
-
-- ✅ Multiple files across different directories
-- ✅ Planning phase + implementation phase
-- ✅ Multiple independent reviewable chunks
-- ✅ Different domain areas (backend + frontend + docs)
-- ✅ Test coverage needed alongside changes
-- ✅ Architecture decisions before coding
-- ✅ Direct code review feedback (no implementation)
-- ✅ Research task (no code changes)
-
-### Signs Single Agent Is OK
-
-- ✅ Single file edit
-- ✅ Quick typo/syntax fix
-- ✅ Small documentation update
-
-**When in doubt, use orchestrator-first.** It is lower-cost than sequential agent work and provides better code review isolation.
-
----
-
-## Orchestrator-First Principle
-
-**Default to using a coordinator agent for non-trivial work.** Coordinators break complex tasks into focused subtasks and dispatch specialized subagents with context isolation.
-
-### Model Availability Fallback (oh-my-opencode-slim)
-
-Only a confirmed **model unavailable, quota/capacity, or rate-limit** failure qualifies; task, tool, and validation errors do not.
-
-1. Confirm the run is terminal and inspect partial work. Preserve the original agent, task, and context.
-2. In the same live OpenCode instance/session and project location, confirm the active Slim preset when runtime access permits. Load the Slim skill, actual user config (`~/.config/opencode/oh-my-opencode-slim.jsonc` or `.json`), and relevant project overrides (known `.opencode/oh-my-opencode-slim.json` or `.jsonc` only). In config, use the ordered `presets.<preset>.<agent>.model` array of `{id, variant}` entries as configured intent; RPC `agentModels` is a map of model strings, not a fallback chain. Do not mistake disk config for merged live state. Resolve conflicting or unknown overrides before proceeding.
-3. Verify the next configured model ID and variant with the models tool, then relaunch that same agent/task in the same session once using the explicit `model#variant`. Do not guess IDs, change config, or silently take over. If the fallback cannot be established, runtime/config sources conflict, or the retry fails, report the blocker.
-
-Runtime discovery/authentication must use the active instance and location; never hardcode a host or credentials. **Slim 3.0.7 limitation:** `POST /api/rpc/oh-my-opencode-slim.session-preset.v1/read` (body `{"input":{"sessionID":"<current-session-id>"}}`, current `location[directory]`) returns `output.presetName` and resolved `output.team.agentModels` / `agentVariants`, not the fallback chain. Use these only to confirm the active preset; they do not prove merged effective state or identify the next fallback.
-
-## When to Use Orchestrator + Subagents
-
-- Features spanning multiple files or domains
-- Tasks requiring planning → implementation → review cycles
-- Work that benefits from domain specialization (backend, frontend, API)
-- Any task with 2+ independent subtasks
-
-## When to Use a Single Agent Directly
-
-- Quick one-file fixes or small edits
-- Research questions that don't require code changes
-- Ad-hoc code reviews (invoke Reviewer directly)
-- Simple documentation updates
-- Domain-specific advice without implementation
-
-## Available Coordinators
-
-| Coordinator         | Purpose                                      | Dispatches                                                                                                                  |
-| ------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **Feature Builder** | End-to-end feature development orchestration | Planner, Implementer, Reviewer, Researcher, Backend Architect, Frontend Developer, API Specialist, Admin Portal, Documenter |
-| **TDD**             | Red-green-refactor cycle coordination        | Red, Green, Refactor                                                                                                        |
+Does the task combine two or more of research, planning, implementation, testing and review, or have independent subtasks or several domains? Then use a coordinator (Feature Builder or TDD) if your tool has one, or coordinate yourself, and say why. A single file, typo, small docs update, research with no code change, ad-hoc review or domain advice is done directly: say why. When in doubt, coordinate.
 
 ## Domain Specialist Selection
 
@@ -81,32 +21,21 @@ When dispatching implementation tasks, match the specialist to the domain. Auton
 
 ### UI Work Routing
 
-Factory's Subagent dispatch table is canonical for UI repairs and rework, and this section states the same rule for any UI dispatch. It overrides the domain table above for UI repairs.
+Factory's Subagent dispatch table is canonical for UI repairs and rework; this states the same rule for any UI dispatch and overrides the table above for repairs.
 
-Agent choice:
-
-- **UI-only fixes** (visual-only fixes, regardless of which lens reported them; no interaction-flow, code-lens, or security finding) go to an edit-enabled `designer`. Fallback: `frontend-developer`, then `implementer`.
-- **Combined UI/UX work, or mixed UI and code,** goes wholly to an edit-enabled `frontend-developer`. Fallback: `implementer`. Never split a mixed task between agents.
-- **Security findings** stay on `implementer`, even when UI is involved.
-- A UI builder never reviews its own round. The ux and ui reviews run on a fresh `reviewer`.
-
-Mockups:
-
-- **Simple UI fixes** (contrast, focus states, spacing, copy, or a small layout fix on an existing screen) are implemented directly by the UI builder above, with no question about mockups.
-- **Work beyond simple** (a new screen, a layout or flow change, or a visual direction) asks the user once, at spec or plan time, whether they want mockups first. Record the answer in the spec or plan; Factory stores it as `mockups` in `job.json` (`true` or `false`). If no answer is recorded when the affected dispatch is due, obtain it before that dispatch: the UI work waits and is not sent to another agent.
-- If mockups are requested, the designer produces them before implementation. The mockup answer does not select the builder. In Factory, use its Subagent dispatch table, including `implementer` for every initial build.
-- When a mockup has more than one state to review (for example empty, loading, error and populated, open and closed, or different roles or breakpoints), the designer adds a small floating control to the mockup that switches between those states, so the reviewer can step through each one in place. Keep the control visually separate from the design, and leave it out of the implementation.
-
-Only the user answers the mockup question. Goal-fit checks and Oracle never decide it.
+- **UI-only fixes** (visual only, whichever lens reported them; no interaction-flow, code or security finding) go to an edit-enabled `designer`, else `frontend-developer`, then `implementer`.
+- **Combined UI/UX, or mixed UI and code,** goes wholly to an edit-enabled `frontend-developer`, else `implementer`. Never split a mixed task.
+- **Security findings** stay on `implementer`. A UI builder never reviews its own round; the ux and ui reviews run on a fresh `reviewer`.
+- **Mockups.** Simple fixes (contrast, focus, spacing, copy, small layout) are built directly, without asking. For more (new screen, layout or flow change, visual direction), ask the user once at spec or plan time whether they want mockups first, and record it (Factory: `mockups` in `job.json`). Only the user answers; unanswered, that UI work waits. Mockups come from the designer before implementation and do not change who builds. For several states (empty, error, roles, breakpoints), add a small floating switcher kept visually separate and left out of the implementation.
 
 ## Orchestration Patterns
 
 ### Delegation Default
 
-- **Delegate by default.** Hand substantial, safely separable discovery, implementation, test, and review work to subagents. Do trivial work directly, as listed under "When to Use a Single Agent Directly". A single builder for substantial coupled work is still delegation; see Split Before Dispatch.
-- **The coordinator keeps outcome responsibility.** It defines each task's scope, reconciles every result, makes sure verification runs, and reports the final outcome. A subagent reporting success is not the outcome.
-- **Work directly only** for trivial changes (one small edit, a quick answer) or when the context is too heavy to hand off cheaply, such as work that depends on large context the coordinator already holds. Say why when you skip delegation.
-- **No delegation capability.** If the host offers no subagent dispatch, say so explicitly in the report. Do permitted direct work where it is safe. Never self-review in place of an independent gate: record the gate as pending and end as BLOCKED or WAITING.
+- **Delegate by default** substantial, safely separable discovery, implementation, test and review work. A single builder for coupled work is still delegation.
+- **The coordinator keeps outcome responsibility**: it scopes each task, reconciles every result, ensures verification runs and reports the outcome. A subagent's success report is not the outcome.
+- **Work directly only** for trivial changes, or when the context is too heavy to hand off cheaply; say why.
+- **No delegation capability.** Say so in the report and do the permitted direct work. Never self-review in place of an independent gate: record it as pending and end BLOCKED or WAITING.
 
 ### Split Before Dispatch
 
@@ -122,6 +51,7 @@ Run this at the start of each authorized phase (discovery, planning, implementat
 **Implementation units.** Examine every broad accepted unit, even one that looks like a single task:
 
 - Record either the split or a one-builder reason (for example, "one file, one owner").
+- Pass the task text in the brief; do not send a builder to read the plan file on its own. Give read-only roles (researcher, reviewer) read-only tools.
 - Give each builder one verifiable outcome and a focused brief with: the applicable requirements, owned files, settled input and output contracts and dependencies, and the exact focused check to run.
 - The brief adds no task, acceptance criterion, or plan approval. The project lead still owns review of the original request as a whole.
 - Independent API and UI work may share a settled contract and run together. A UI unit waits only for unfinished output it consumes, or for a writable file it overlaps with. Shared read-only files create no wait.
@@ -164,11 +94,7 @@ During active multi-step execution, never end a turn silently, and never treat d
 - **WAITING:** name each pending task (handle and agent) and its resume trigger, such as a subagent notification or a user reply at a named gate. List what completed and what remains.
 - **BLOCKED / NEEDS-DECISION:** state the blocker or decision, what completed, what remains, and the exact next user action.
 
-Resume mechanics depend on the host:
-
-- When the host notifies on subagent completion, reconcile the notified result and continue with the next eligible batch. Check each handle once per notification.
-- When the host cannot resume in the background, do not claim that it will. Either run the batch in the foreground and collect the results within the turn, or end as WAITING and say that the user must send a message to resume, naming the exact step.
-- Do not busy-poll. Never loop on status checks.
+Where the host notifies on completion, reconcile the result and continue with the next eligible batch. Where it cannot resume in the background, do not claim that it will: run in the foreground, or end WAITING and name the message the user must send. Do not busy-poll.
 
 ## Autonomous Execution and Blockers
 
@@ -193,7 +119,7 @@ For sessions that span several batches or a context reset:
 
 ## Factory Approvals
 
-Spec and plan confirmations remain mandatory human steps; final approval, escalation, and merge behavior follow the job's `APPROVAL_MODE` and `MERGE_MODE`. Delegation, batching, autonomy, and subagent sign-offs never satisfy spec or plan human confirmation, or human final approval when `APPROVAL_MODE=human`. Mode-defined approver behavior is preserved. Stop at the gate and report it as WAITING or BLOCKED.
+Spec and plan confirmations remain mandatory human steps; final approval, escalation, and merge behavior follow the job's `APPROVAL_MODE` and `MERGE_MODE`. Delegation, batching, autonomy, and subagent sign-offs never satisfy spec or plan human confirmation, or human final approval when `APPROVAL_MODE=human`. Mode-defined approver behavior is preserved. Stop at the gate and report it as WAITING or BLOCKED. Only a run the user started with `/nitm:autonomously` differs: see `autonomous-mode/run.md`.
 
 ## Plan and Spec Changes
 
@@ -213,32 +139,11 @@ Spec and plan confirmations remain mandatory human steps; final approval, escala
 
 ## Model Capacity Fallback
 
-When a subagent stops on a model capacity, quota, session limit, or reset-wait failure (most often Claude), switch its **model** and keep its **agent**. This is automatic for those failures; do not ask first.
+On a confirmed capacity, quota or rate-limit failure, keep the agent and task. Check the partial work, then try each remaining model in its configured chain once, then the tool's default once. Then report BLOCKED. Never edit config, and name the models used.
 
-- **Same agent, same role.** Re-dispatch the same agent with the same task, permissions, and context (and session, where the harness supports it). Do not substitute an equivalent agent.
-- **Model order, one attempt each.** Try the next model in the configured fallback order for that agent. When the order is exhausted, try the harness's known available default, unless it was already tried. Then stop; do not cycle back.
-- **Never** retry the same unavailable model, and never wait blindly for a quota reset.
-- **Only supported switching.** Change the model through per-call selection the runtime supports, using only fallback models and defaults that are already configured or exposed. Do not invent model IDs, and do not edit persistent or global config, accounts, or billing.
-- **Blocker when nothing is left.** If no configured fallback or default is available, or per-call selection is unsupported, the affected task is reported BLOCKED with the question of which model to use. Its dependents stop; independent authorized work continues (see Autonomous Execution and Blockers).
-- **Inspect before resuming.** Check what the failed attempt left in the working tree, then resume from that partial work. Never run two writers on the same files at once.
-- **Keep review independent.** The reviewer stays a separate agent from the builder, even when the builder moves to a fallback model.
-- **Disclose.** The final report names the original model, each fallback attempted, and the model that finished the work.
-
-## Skills Integration
-
-These skills complement subagent workflows:
-
-| Skill                            | When to Use                                      |
-| -------------------------------- | ------------------------------------------------ |
-| `writing-plans`                  | Creating implementation plans before execution   |
-| `subagent-driven-development`    | Executing plans with fresh subagent per task     |
-| `executing-plans`                | Following through on plans in a separate session |
-| `dispatching-parallel-agents`    | Multiple independent problems to solve           |
-| `requesting-code-review`         | Structured review between implementation stages  |
-| `receiving-code-review`          | Responding constructively to review feedback     |
-| `verification-before-completion` | Quality checks before claiming work done         |
-| `finishing-a-development-branch` | Completing work after all tasks pass review      |
-| `orient-to-recent-work`          | Build context from recent project activity       |
-| `brainstorming`                  | Structured ideation when scope is fuzzy          |
-| `systematic-debugging`           | Structured root cause investigation              |
-| `using-superpowers`              | Leveraging the full skill system                 |
+- This is automatic; do not ask first. Task, tool and validation errors do not qualify. A session limit or reset wait does: never wait for the reset.
+- Same agent, same role: do not substitute an equivalent agent. Change the model only per call, and do not invent model IDs. Never retry the unavailable model or cycle back.
+- On a retry, confirm the active session preset when accessible; verify the configured model and variant before retrying. Block on unresolved overrides.
+- Resume from the partial work, never with two writers on the same files. The reviewer stays a separate agent from the builder.
+- BLOCKED asks which model to use; its dependents stop and independent authorized work continues.
+- With oh-my-opencode-slim, the chain is `presets.<preset>.<agent>.model` in `~/.config/opencode/oh-my-opencode-slim.json[c]`, overridden by the project's `.opencode/` copy.

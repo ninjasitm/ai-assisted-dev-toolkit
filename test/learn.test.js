@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Static contract checks for the learn skill. They read template text only: they show that the skill is
 // opt-in and runs only with verified merge evidence (a local commit or a merged, persisted MR identity) and
 // a current APPROVE, that missing-report recovery writes only learn.md, that retro is used only when it

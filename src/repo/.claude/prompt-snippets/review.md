@@ -1,105 +1,35 @@
 # Code Review
 
-Comprehensive code review checklist for quality, security, and maintainability.
-
-> **📋 This is the base review prompt.** [/review-pr](review-pr.md) and [/review-staged](review-staged.md) build on this with scenario-specific guidance. All three share the same review categories and report format defined here.
+Base review prompt: [/nitm:review-pr](review-pr.md) and [/nitm:review-staged](review-staged.md) share its categories and report format.
 
 ## Usage
 
 ```
-/review {{SRC_DIR}}/feature/component.{{FILE_EXTENSION}}
-/review feature-name
-/review
+/nitm:review {{SRC_DIR}}/feature/component.{{FILE_EXTENSION}}
+/nitm:review feature-name
+/nitm:review
 ```
 
-## Orchestrator Checkpoint
-
-> **🛑 For large PRs** (10+ files or 3+ domains): Dispatch specialist reviewers in parallel:
->
-> - **Backend Architect** → architecture, API design, database
-> - **Frontend Developer** → UI, components, accessibility
-> - **Reviewer** → code quality, SOLID, DRY
-> - **Documenter** → documentation completeness
->   Each reviewer returns findings independently; the orchestrator merges results.
->   See `.claude/rules-snippets/subagent-workflow.md` for patterns.
-
-> **🛑 Subagent isolation**: For independent quality reviews (especially after implementation), dispatch the Reviewer as a fresh subagent with NO shared conversation context. Shared context creates anchoring bias and causes reviewers to rubber-stamp work they watched being built.
+> **🛑 Large reviews** (10+ files or 3+ domains): parallel specialists (Backend Architect, Frontend Developer, Reviewer, Documenter), merged by you (`.claude/rules-snippets/subagent-workflow.md`). After implementation, dispatch the Reviewer as a fresh subagent with NO shared context, so it does not anchor on work it watched.
 
 ## Process
 
-> **📋 Standards**: Review against [Coding Standards](../rules-snippets/coding-standards.md) and [Testing](../rules-snippets/testing.md).
+Standards: [Coding Standards](../rules-snippets/coding-standards.md), [Testing](../rules-snippets/testing.md).
 
-1. **Determine Context**:
-   - If file path provided, review that file
-   - If feature name provided, review related files
-   - If no argument, resolve local scope per the `code-review` skill: staged, unstaged, and new relevant files. Skip unrelated dirty files and name them. Use chat history only to judge relevance
-
-2. **Load Context**:
-   - Retrieve file contents and changes
-   - Load `AGENTS.md` for project patterns
-   - Check linked issues if available
-   - **Git context** (when reviewing changes): note the base SHA (before changes) and head SHA (after changes) to scope the diff
-   - Load and follow the `code-review` skill for scope rules and the requirements source rule
-
-3. **Conduct Review**:
-   Apply the review checklist through the project-standards lens. Assess the requirements-fit lens per the code-review skill, or report it as not assessed. Never write a pass for an unassessed lens.
+1. **Scope**: the given file or feature. If no argument, resolve local scope per the `code-review` skill: staged, unstaged, and new relevant files; name unrelated dirty files as skipped. Chat history only judges relevance.
+2. **Context**: the changes, `AGENTS.md`, linked issues, base and head SHA. Load and follow the `code-review` skill for scope rules and the requirements source rule.
+3. **Review** through the project-standards lens. Assess the requirements-fit lens per the code-review skill, or report it as not assessed. Never write a pass for an unassessed lens.
 
 ## Review Categories
 
-### Architecture & Patterns
-
-- [ ] Controllers/handlers are thin (business logic in services/models)
-- [ ] Proper separation of concerns
-- [ ] Appropriate use of design patterns
-- [ ] Follows project architecture from `AGENTS.md`
-
-### Functionality
-
-- [ ] Code does what it's supposed to do
-- [ ] Edge cases are handled
-- [ ] No obvious bugs or logic errors
-
-### Code Quality
-
-- [ ] Code is readable and well-structured
-- [ ] Functions are small and focused
-- [ ] Variable names are descriptive
-- [ ] No code duplication
-- [ ] Follows project conventions from `AGENTS.md`
-
-### Error Handling
-
-- [ ] Errors are handled gracefully
-- [ ] User-facing errors are friendly
-- [ ] Errors are logged appropriately
-
-### Security
-
-- [ ] No security vulnerabilities
-- [ ] Input validation is present
-- [ ] Authorization checks in place
-- [ ] Sensitive data handled properly
-- [ ] No hardcoded secrets or credentials
-
-### Performance
-
-- [ ] No obvious performance issues
-- [ ] Database queries optimized (no N+1)
-- [ ] Appropriate caching where needed
-- [ ] No unnecessary loops or operations
-
-### Testing
-
-- [ ] Tests verify actual behavior (not mocked behavior)
-- [ ] Edge cases covered
-- [ ] Tests are readable and maintainable
-- [ ] No brittle or over-specified tests
-
-### Documentation
-
-- [ ] Complex logic is commented
-- [ ] Public APIs are documented
-- [ ] README updated if needed
+- **Architecture & Patterns**: thin controllers, separation of concerns, fits `AGENTS.md` architecture
+- **Functionality**: does what it should, edge cases, logic errors
+- **Code Quality**: readable, small focused functions, clear names, no duplication, project conventions
+- **Error Handling**: graceful, friendly to users, logged
+- **Security**: input validation, authorization, sensitive data, no hardcoded secrets
+- **Performance**: no N+1, needless work, or missing caching
+- **Testing**: tests real behavior (not mocks), edge cases, not brittle
+- **Documentation**: complex logic commented, public APIs and README current
 
 ## Report Format
 
@@ -108,21 +38,16 @@ Comprehensive code review checklist for quality, security, and maintainability.
 
 ### Strengths
 
-[What was done well — call out good patterns, clean code, solid testing]
-
 ### Findings
 
 #### Critical 🔴
-
-- [Must fix before merge — security issues, data loss risks, broken functionality]
+[Must fix before merge: security, data loss, broken functionality]
 
 #### Important 🟡
-
-- [Should address — performance problems, maintainability concerns, missing error handling]
+[Should fix: performance, maintainability, error handling]
 
 #### Minor 🟢
-
-- [Optional improvements — style inconsistencies, naming suggestions, documentation gaps]
+[Optional]
 
 ### Lenses
 
@@ -139,10 +64,4 @@ Comprehensive code review checklist for quality, security, and maintainability.
 
 ## Review Loop
 
-After findings are reported:
-
-1. **Critical issues**: MUST be fixed before proceeding. Re-review after fixes.
-2. **Important issues**: SHOULD be fixed. Reviewer re-reviews after fixes.
-3. **Minor issues**: Can be deferred or fixed at implementer's discretion.
-
-If fixes are applied, verify them before marking the review complete.
+Critical issues MUST be fixed and re-reviewed. Important ones SHOULD be, then re-reviewed. Minor ones may be deferred. Verify any applied fix before marking the review complete.

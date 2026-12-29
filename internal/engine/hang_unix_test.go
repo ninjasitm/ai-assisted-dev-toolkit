@@ -1,0 +1,269 @@
+//go:build linux || darwin
+
+package engine
+
+// Nothing a repository or the private state holds may make a gate hang.
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+)
+
+// within fails when call has not returned in time.
+func within(t *testing.T, limit time.Duration, call func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); call() }()
+	select {
+	case <-done:
+	case <-time.After(limit):
+		t.Fatal("hung")
+	}
+}
+
+func fifo(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(path)
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Let a reader that is stuck finish, so the test run can.
+	t.Cleanup(func() {
+		if f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			f.Close()
+		}
+	})
+}
+
+func TestGitDoesNotWaitForAGrandchild(t *testing.T) {
+	bin := t.TempDir()
+	// git exits, and something it started keeps the output open.
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 4 &\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	within(t, 2*time.Second, func() {
+		if _, err := (gitRepo{GitDir: bin, Common: bin}).git("rev-parse", "HEAD"); !errors.Is(err, ErrGitUnavailable) {
+			t.Errorf("want unavailable Git, got %v", err)
+		}
+	})
+}
+
+func TestGitHeadUnavailable(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	repo := gitRepo{GitDir: bin, Common: bin}
+	if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) {
+		t.Fatalf("missing Git was reported as missing HEAD: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	within(t, 2*time.Second, func() {
+		if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) {
+			t.Errorf("slow Git was reported as missing HEAD: %v", err)
+		}
+	})
+}
+
+func TestPublishAcceptanceWithSlowGit(t *testing.T) {
+	r := newFactory(t)
+	r.mergedJob()
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case " $* " in
+  *" ls-tree "*" docs/f/qa.md ")
+    if [ "$NITM_GIT_FAULT" = unavailable ]; then exit 126; fi
+    sleep .8 ;;
+esac
+exec "$NITM_REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NITM_REAL_GIT", realGit)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	j := r.job()
+	req := map[string]any{"op": "publish", "incarnation": j.Incarnation, "decision": map[string]any{"kind": "acceptance"}}
+	t.Setenv("NITM_GIT_FAULT", "unavailable")
+	out, code := r.as(r.main, req)
+	if code != contract.ExitWaiting || out.Code != "git_unavailable" || out.Error != ErrGitUnavailable.Error() ||
+		out.Decision != nil || r.job().Revision != j.Revision {
+		t.Fatalf("unavailable Git must leave acceptance unpublished: exit %d %+v", code, out)
+	}
+	t.Setenv("NITM_GIT_FAULT", "")
+	out, code = r.as(r.main, req)
+	if code != contract.ExitOK || out.Decision == nil {
+		t.Fatalf("Git should have time to read the committed QA file: exit %d %+v", code, out)
+	}
+}
+
+func TestReadFactoryRetriesWithoutWaitingForSlowGit(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	r.publish("approval")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	within(t, 2*time.Second, func() {
+		view, err := ReadFactory(r.main, r.storeDir)
+		if !errors.Is(err, ErrGitUnavailable) || len(view.Jobs) != 0 {
+			t.Errorf("view did not return a retryable Git error: %v %+v", err, view)
+		}
+	})
+}
+
+func TestCleanupKeepsJobWhenGitCannotCheckItsBranch(t *testing.T) {
+	r := newFactory(t)
+	r.mergedJob()
+	r.answerFromBrowser("r1", r.publish("acceptance"), answerChanges, "a note")
+	plan := r.preview(pruneAll)
+	if len(plan.Jobs) != 1 {
+		t.Fatalf("expected cleanup to offer the job: %+v", plan)
+	}
+	j := r.job()
+	t.Setenv("PATH", t.TempDir())
+	out, err := RunFactoryCleanup(context.Background(), r.main, r.storeDir, pruneAll, plan.Digest)
+	if !errors.Is(err, ErrGitUnavailable) || len(out.Done) != 0 || r.job().Revision != j.Revision {
+		t.Fatalf("no Git answer must leave the job alone: %+v %v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(r.main, "factory", "jobs", fjob, "job.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCleanupAutoArchiveWithSlowerGit(t *testing.T) {
+	r := newFactory(t)
+	r.jobNamed("merged", "merged")
+	later(t, 8*24*time.Hour)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case " $* " in
+  *" worktree list "*)
+    if [ ! -f "$NITM_GIT_ONCE" ]; then : > "$NITM_GIT_ONCE"; sleep .8; fi ;;
+esac
+exec "$NITM_REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NITM_REAL_GIT", realGit)
+	t.Setenv("NITM_GIT_ONCE", filepath.Join(bin, "once"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	AutoArchive(context.Background(), r.main, r.storeDir)
+	if _, err := os.Stat(filepath.Join(r.main, "factory", "archive", "merged", "job.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGateAndWaitReportSlowGitAsRetryable(t *testing.T) {
+	r := newFactory(t)
+	r.complete()
+	d := r.publish("approval")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 3\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if got := r.gate("complete"); got.Decision != gateError || got.Next != ErrGitUnavailable.Error() {
+		t.Errorf("gate should ask for a retry: %+v", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	out, code, err := waitFor(ctx, r.main, r.storeDir, fjob, d.DecisionID, 0, time.Millisecond)
+	if err != nil || code != contract.ExitWaiting || out.Code != "git_unavailable" || out.DecisionID != d.DecisionID {
+		t.Errorf("wait should keep the same decision pending for retry: exit %d %+v %v", code, out, err)
+	}
+}
+
+func TestPointerFilesMustBeSmallRegularFiles(t *testing.T) {
+	for _, name := range []string{"commondir", "gitdir"} {
+		t.Run(name, func(t *testing.T) {
+			r := newFactory(t)
+			repo, err := findRepo(r.wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fifo(t, filepath.Join(repo.GitDir, name))
+			within(t, 2*time.Second, func() {
+				if _, err := findRepo(r.wt); err == nil {
+					t.Error("a pipe was accepted")
+				}
+			})
+		})
+	}
+	r := newFactory(t)
+	repo, _ := findRepo(r.wt)
+	long := repo.Common + strings.Repeat("\n", 1<<16)
+	write(t, filepath.Join(repo.GitDir, "commondir"), long)
+	if _, err := findRepo(r.wt); err == nil {
+		t.Fatal("an oversized pointer was accepted")
+	}
+}
+
+func TestPrivateStatePipesDoNotHang(t *testing.T) {
+	r := newFactory(t)
+	r.create("awaiting-spec")
+	d := r.publish("spec_confirmation")
+	j := r.job()
+	f := &factoryRun{stateDir: r.storeDir}
+
+	fifo(t, filepath.Join(indexPath(r.storeDir, j.Incarnation)+".sessions", "s"))
+	within(t, 2*time.Second, func() { f.receiver(j) })
+
+	fifo(t, filepath.Join(f.cellDir(j, d.DecisionID), "1"))
+	within(t, 2*time.Second, func() {
+		if _, _, err := f.readCell(j, d.DecisionID); err == nil {
+			t.Error("a pipe was a delivery record")
+		}
+	})
+	if err := os.RemoveAll(f.cellDir(j, d.DecisionID)); err != nil {
+		t.Fatal(err)
+	}
+	fifo(t, f.cellDir(j, d.DecisionID))
+	within(t, 2*time.Second, func() {
+		if _, _, err := f.readCell(j, d.DecisionID); err == nil {
+			t.Error("a pipe was a delivery directory")
+		}
+	})
+
+	// The owner of an incarnation whose job is gone.
+	fifo(t, indexPath(r.storeDir, "lost"))
+	within(t, 2*time.Second, func() {
+		gate(r.main, r.storeDir, []byte(request(map[string]any{"sessionID": "s", "job": "002-lost", "incarnation": "lost",
+			"action": "build", "paths": []string{}})))
+	})
+
+	dir := filepath.Join(t.TempDir(), "job")
+	fifo(t, dir)
+	within(t, 2*time.Second, func() {
+		if waiterState(dir) != lockUnknown {
+			t.Error("a pipe was lockable")
+		}
+		if _, err := holdWaiter(dir); err == nil {
+			t.Error("a pipe was locked for a waiter")
+		}
+	})
+}

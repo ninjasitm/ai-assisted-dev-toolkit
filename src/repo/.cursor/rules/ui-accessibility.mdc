@@ -3,9 +3,4 @@ description: UI accessibility and responsive design principles
 globs:
 alwaysApply: agent
 ---
-
-# UI Accessibility
-
-Follow UI accessibility and responsive design principles.
-
-**CRITICAL: READ:** [.claude/rules-snippets/ui-accessibility.md](../../.claude/rules-snippets/ui-accessibility.md)
+Read and follow [ui-accessibility](../../.claude/rules-snippets/ui-accessibility.md).

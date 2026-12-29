@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: ['main', 'dev', 'v4.x']
+    branches: ['main', 'dev', 'v4.x', 'feature/v7-*']
   pull_request:
 
 permissions:
@@ -13,17 +13,200 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  # A pull request into main needs the signed result of the local evals for its merged content. No model call.
+  release-proof:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [18, 20]
+    env:
+      NITM_REQUIRE_EVAL_ISSUER: '1'
+      EVAL_ISSUER_SHA256: ${{ vars.EVAL_ISSUER_SHA256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - run: node scripts/v7-promote.js proof
+  native-engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-latest, target: linux-amd64}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64}
+          - {runner: macos-15-intel, target: darwin-amd64}
+          - {runner: macos-15, target: darwin-arm64}
+          - {runner: windows-latest, target: windows-amd64}
+          - {runner: windows-11-arm, target: windows-arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Run native engine without Node or Go on PATH
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          EXPECTED: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          [[ "$(go env GOOS)-$(go env GOARCH)" == "$EXPECTED" ]]
+          go build -trimpath -buildvcs=false -ldflags=-buildid= -o nitm.exe ./cmd/nitm
+          mkdir fixture
+          PATH='' ./nitm.exe roadmap bootstrap --root fixture --state fixture/private --write
+          PATH='' ./nitm.exe roadmap validate --root fixture --state fixture/private
+      - name: Install and reuse the native binary in a disposable home
+        shell: bash
+        env:
+          EXPECTED: ${{ matrix.target }}
+        run: |
+          node <<'JS'
+          const fs = require('node:fs'), path = require('node:path');
+          const assert = require('node:assert/strict');
+          const engine = require('./bin/engine');
+          const file = path.resolve('nitm.exe');
+          const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          const artifact = { status: 'verified', target: process.env.EXPECTED, file, sha256 };
+          const home = fs.mkdtempSync(path.join(fs.realpathSync(process.env.RUNNER_TEMP), 'nitm-'));
+          try {
+            const plan = () => engine.installedPlan(artifact, require('./package.json').version, process.cwd(), 'project', home);
+            const installed = engine.installVerified(artifact, plan(), home);
+            assert.equal(engine.inspectInstalled(plan(), home), 'reuse');
+            assert.equal(engine.installVerified(artifact, plan(), home).file, installed.file);
+            require('node:child_process').execFileSync(installed.file, ['roadmap','validate','--root','fixture','--state','fixture/private'], {env: {...process.env, PATH: ''}});
+          } finally { fs.rmSync(home, {recursive:true, force:true}); }
+          JS
+  test:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-latest, node-version: 18}
+          - {runner: ubuntu-latest, node-version: 20}
+          - {runner: macos-15, node-version: 20}
+          - {runner: windows-latest, node-version: 20}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27.5'
+          cache: false
       - run: npm install --no-package-lock
       - run: npm test
+      - if: runner.os == 'Linux'
+        run: npm run skills:check
+      - if: runner.os == 'Linux'
+        run: bash scripts/check-parity.sh
+      - run: go vet ./...
+      - if: runner.os == 'Windows'
+        run: go test ./...
+      # macOS exercise coverage is deferred to issue #53.
+      - if: runner.os == 'macOS'
+        run: go test -skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)' ./...
+      - if: runner.os == 'Linux'
+        run: go test -race ./...
+      - if: runner.os == 'Linux' && matrix.node-version == 20
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/panel-tools" --ignore-scripts --save-exact @openchamber/sdk@2.12.1 bun@1.5.0
+          node scripts/build-factory-panel.js --tools "$RUNNER_TEMP/panel-tools" --check
+  # The in-app exercises run in containers, with a stand-in for OpenCode. No model call.
+  exercise-containers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap ripgrep
+      # Ubuntu 24.04 blocks containers without root: the user must get the right explanation, then the tests need them allowed.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - run: node test/integration/ubuntu-restriction.test.js
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: node test/integration/practice.test.js
+  package-engines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: node scripts/v7-dist.js build . bin/nitm-engine go1.27.5 "$GITHUB_SHA"
+      - name: Pin the generated manifest
+        run: node -e "const fs=require('fs'),c=require('crypto'); fs.writeFileSync('bin/nitm-engine.sha256',c.createHash('sha256').update(fs.readFileSync('bin/nitm-engine/manifest.json')).digest('hex')+'\n')"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-engines
+          path: |
+            bin/nitm-engine/
+            bin/nitm-engine.sha256
+          if-no-files-found: error
+          retention-days: 1
+  packed-install:
+    needs: package-engines
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: test-engines
+          path: bin
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - name: Pack and exercise the installed package
+        shell: bash
+        run: |
+          export PACK_DIR="$(mktemp -d "$RUNNER_TEMP/nitm-pack-XXXXXX")"
+          trap 'rm -rf "$PACK_DIR"' EXIT
+          export NITM_MANIFEST_SHA256="$(node -p "require('fs').readFileSync('bin/nitm-engine.sha256','utf8').trim()")"
+          npm pack --pack-destination "$PACK_DIR"
+          node <<'JS'
+          const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+          const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-packed-'));
+          try {
+            const home = path.join(base, 'home'), tools = path.join(base, 'tools'), project = path.join(base, 'project');
+            for (const dir of [home, tools, project]) fs.mkdirSync(dir, { mode: 0o700 });
+            const tarballs = fs.readdirSync(process.env.PACK_DIR).filter(f => f.endsWith('.tgz'));
+            if (tarballs.length !== 1) throw Error('Expected one tarball');
+            const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'), XDG_STATE_HOME: path.join(home, 'state') };
+            execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', tools, path.join(process.env.PACK_DIR, tarballs[0])], { env, stdio: 'inherit', shell: process.platform === 'win32' });
+            const cli = path.join(tools, 'node_modules', 'nitm-ai-assisted-dev-toolkit', 'bin', 'cli.js');
+            const run = args => execFileSync(process.execPath, [cli, ...args], { cwd: project, env, encoding: 'utf8' });
+            const doctor = run(['doctor']);
+            console.log(doctor);
+            if (!doctor.includes('Engine verified:')) throw Error('Doctor did not verify the engine');
+            const found = JSON.parse(run(['engine', 'path']));
+            console.log(found);
+            execFileSync(found.path, ['roadmap', 'bootstrap', '--root', project, '--state', path.join(home, 'engine-state'), '--write'], { cwd: project, env, stdio: 'inherit' });
+          } finally { fs.rmSync(base, { recursive: true, force: true }); }
+          JS

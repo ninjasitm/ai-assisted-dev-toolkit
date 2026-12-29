@@ -3,9 +3,4 @@ description: {{LANGUAGE}} and {{FRAMEWORK}} development standards
 globs:
 alwaysApply: agent
 ---
-
-# Coding Standards
-
-All code must follow project coding standards and patterns.
-
-**CRITICAL: READ:** [.claude/rules-snippets/coding-standards.md](../../.claude/rules-snippets/coding-standards.md)
+Read and follow [coding-standards](../../.claude/rules-snippets/coding-standards.md).

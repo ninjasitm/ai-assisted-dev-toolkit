@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Validates the YAML frontmatter of every owned SKILL.md: the root `.agents/skills` tree and both
 // template trees (`src/repo`, `src/monorepo`). Discovery walks those directories on disk (no fixed
 // count, no git, so it also works from a tarball or build context). Hidden directories such as
@@ -13,6 +14,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const symlink = require('./helpers/symlink.js');
 const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
@@ -224,7 +226,7 @@ test('negative fixtures: legitimate frontmatter is accepted', () => {
   }
 });
 
-test('negative fixtures: discovery skips hidden dirs and rejects symlink escapes', () => {
+test('negative fixtures: discovery skips hidden dirs and rejects symlink escapes', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-yaml-'));
   tempDirs.push(base);
   const skillsRoot = path.join(base, 'skills');
@@ -235,7 +237,7 @@ test('negative fixtures: discovery skips hidden dirs and rejects symlink escapes
   fs.writeFileSync(path.join(skillsRoot, 'real', SKILL_FILE), '---\nname: x\ndescription: y\n---\n');
   fs.writeFileSync(path.join(skillsRoot, '.git', SKILL_FILE), 'hidden, must be skipped');
   fs.writeFileSync(path.join(outside, 'leak', SKILL_FILE), '---\nname: x\ndescription: y\n---\n');
-  fs.symlinkSync(path.join(outside, 'leak'), path.join(skillsRoot, 'leak'));
+  if (!symlink(t, path.join(outside, 'leak'), path.join(skillsRoot, 'leak'), 'dir')) return;
 
   const { files, errors } = discoverSkillFiles(skillsRoot);
   assert.deepEqual(files, [path.join(skillsRoot, 'real', SKILL_FILE)]);

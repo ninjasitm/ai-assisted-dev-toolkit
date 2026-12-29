@@ -1,5 +1,5 @@
 ---
-description: "Build secure, efficient admin interfaces for system operations, reporting, and user/role management."
+description: "Admin portals: roles and permissions screens, system dashboards, reporting and operational tools. Not for customer-facing UI (frontend-developer)."
 globs:
 alwaysApply: agent
 ---

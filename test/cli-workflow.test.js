@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Focused tests for the install/patch/upgrade workflow: dry runs, group selection,
 // persisted selection, handoff, version, manifest and stale-file safety.
 // Run with: npm test  (node --test). No network: upgrade tests inject npm and spawn stubs.
@@ -30,6 +33,49 @@ function globalFixture(t) {
   const apply = (...args) => invoke({}, ...args, '--expect', token(invoke({}, ...args, '--dry-run')));
   return { d, home, project, invoke, token, apply };
 }
+
+test('project patch refusals explain recovery even with options before the command', (t) => {
+  const f = globalFixture(t), globalInstall = require('../bin/global.js');
+  const options = { home: f.home, xdg: null, version: PKG_VERSION, units: {}, globalPlan: 'none',
+    context: { checkout: f.project, migration: { project: { version: '6.0.0' } } },
+    project: { root: f.project, writes: [] } };
+  const plan = globalInstall.preview(options);
+  assert.throws(() => globalInstall.apply({ ...options, expect: plan.token,
+    projectStep() { throw Error('interrupted'); } }), /interrupted/);
+  const state = globalInstall.locations(options).state;
+  const refused = f.invoke({}, '--dry-run', 'patch', '--bogus');
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(refused.stdout + refused.stderr, /To undo the interrupted upgrade/);
+
+  fs.writeFileSync(path.join(state, 'pending.json'), '{');
+  for (const args of [['--dry-run', 'patch'], ['--mode', 'bogus', 'patch']]) {
+    const damaged = f.invoke({}, ...args);
+    const output = damaged.stdout + damaged.stderr;
+    assert.equal(damaged.status, 1, output);
+    assert.match(output, /Damaged or unsupported pending\.json/);
+    assert.ok(output.includes(`Upgrade backups: ${path.join(state, 'upgrade-backups')}`), output);
+    assert.match(output, /copy.*aside[\s\S]*move .*pending\.json aside/i);
+  }
+});
+
+test('DEPLOY.md is project-local across harnesses and an existing copy stays for review', (t) => {
+  for (const layout of ['repo', 'monorepo']) {
+    const f = globalFixture(t), key = path.join(f.project, 'DEPLOY.md');
+    const result = f.invoke({}, 'install', `--${layout}`, '--env', 'cursor', '--only', 'cursor');
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(fs.existsSync(key), `${layout}: environment selection omitted DEPLOY.md`);
+    fs.writeFileSync(key, 'operator deployment settings\n');
+    const forced = f.invoke({}, 'install', `--${layout}`, '--env', 'cursor', '--force');
+    assert.equal(forced.status, 0, forced.stdout + forced.stderr);
+    assert.match(forced.stdout, /DEPLOY\.md.*kept/);
+    const patch = f.invoke({}, 'patch', `--${layout}`, '--env', 'cursor', '--dry-run');
+    assert.match(patch.stdout, /DEPLOY\.md.*kept/);
+    assert.equal(fs.readFileSync(key, 'utf8'), 'operator deployment settings\n');
+  }
+  const f = globalFixture(t);
+  assert.equal(f.apply('install', '--mode', 'global', '--only', 'opencode').status, 0);
+  assert.equal(fs.existsSync(path.join(f.home, '.config/opencode/DEPLOY.md')), false);
+});
 
 test('initial global install --force preserves and reports unowned project files without toolkit metadata', (t) => {
   const f = globalFixture(t);
@@ -76,16 +122,21 @@ test('global install --force keeps customized project-owned and unowned files', 
   assert.match(result.stdout, /logging\/SKILL\.md: review required/);
 });
 
-for (const type of ['repo', 'monorepo']) test(`switches preserve OpenCode config bytes: ${type}`, (t) => {
+for (const type of ['repo', 'monorepo']) test(`switches edit only OpenCode command entries: ${type}`, (t) => {
   const f = globalFixture(t);
   const init = f.invoke({}, 'install', `--${type}`, '--only', 'opencode');
   assert.equal(init.status, 0, init.stdout + init.stderr);
   const file = path.join(f.project, '.opencode', 'opencode.jsonc');
-  const before = fs.readFileSync(file);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('{\n', '{\n  // keep\n  "model":"mine",\n'));
+  const before = require('../bin/opencode-commands.js').values(fs.readFileSync(file, 'utf8'));
   for (const mode of ['global', 'project']) {
     const result = f.apply('patch', `--${type}`, '--mode', mode);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.deepEqual(fs.readFileSync(file), before);
+    const config = fs.readFileSync(file, 'utf8');
+    const after = require('../bin/opencode-commands.js').values(config);
+    assert.match(config, /{\n  \/\/ keep\n  "model":"mine",\n/);
+    assert.equal(after['nitm:plan'], before['nitm:plan']);
+    assert.equal(Object.hasOwn(after, 'nitm:factory'), mode === 'project');
   }
 });
 
@@ -104,7 +155,100 @@ test('switch skip-path retains the whole matching skill unit', (t) => {
   assert.match(result.stdout, /Keep skipped project copy/);
 });
 
-test('project staging crash leaves journaled paths at before or after hashes and recovers', (t) => {
+test('switch keeps clean files inside a nested repository and names them', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const nested = path.join(f.project, '.opencode', 'agents');
+  assert.equal(spawnSync('git', ['init', nested], { env: { ...process.env, HOME: f.home }, encoding: 'utf8' }).status, 0);
+  const file = path.join(nested, 'planner.md');
+  const before = fs.readFileSync(file);
+  const preview = f.invoke({}, 'patch', '--mode', 'global', '--dry-run');
+  const token = f.token(preview);
+  assert.match(preview.stdout, /Keep .*\.opencode\/agents\/planner\.md.*nested repository/i);
+  const applied = f.invoke({}, 'patch', '--mode', 'global', '--expect', token);
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('a project manifest cannot vouch for a customized agent during patch or switch', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const key = '.opencode/agents/planner.md';
+  const file = path.join(f.project, key);
+  fs.writeFileSync(file, 'operator planner\n');
+  const manifestPath = path.join(f.project, '.nitm/manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  manifest.files[key] = sha(file);
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  const switchArgs = ['patch', '--mode', 'global'];
+  const preview = f.invoke({}, ...switchArgs, '--dry-run');
+  const token = f.token(preview);
+  assert.match(preview.stdout, /Keep customized or unowned project copy: \.opencode\/agents\/planner\.md/);
+  assert.equal(f.invoke({}, ...switchArgs, '--expect', token).status, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'operator planner\n');
+});
+
+test('patch does not update customized agent or handoff bytes listed in its manifest', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const manifestPath = path.join(f.project, '.nitm/manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath));
+  const keys = ['.opencode/agents/planner.md', '.nitm/BOOTSTRAP.md'];
+  for (const key of keys) {
+    const file = path.join(f.project, key);
+    fs.writeFileSync(file, `customized ${key}\n`);
+    manifest.files[key] = sha(file);
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  const patched = f.invoke({}, 'patch');
+  assert.equal(patched.status, 0, patched.stdout + patched.stderr);
+  for (const key of keys) assert.equal(fs.readFileSync(path.join(f.project, key), 'utf8'), `customized ${key}\n`);
+});
+
+test('install without force keeps a pre-existing customized handoff', (t) => {
+  const f = globalFixture(t);
+  const handoff = path.join(f.project, '.nitm/BOOTSTRAP.md');
+  fs.mkdirSync(path.dirname(handoff));
+  fs.writeFileSync(handoff, 'operator handoff');
+  const result = f.invoke({}, 'install', '--only', 'opencode');
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(fs.readFileSync(handoff, 'utf8'), 'operator handoff');
+  assert.match(result.stdout + result.stderr, /BOOTSTRAP\.md.*customized.*kept/i);
+});
+
+test('switch reports the exact held file immediately and on a fresh preview', (t) => {
+  const f = globalFixture(t);
+  assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
+  const target = path.join(f.project, '.opencode', 'agents', 'planner.md');
+  const inject = path.join(f.d, 'hold.js');
+  fs.writeFileSync(inject, `const fs=require('fs'), rename=fs.renameSync;
+    fs.renameSync=function(from,to){const r=rename.apply(this,arguments);
+      if(from===${JSON.stringify(target)} && to.includes('/removing-')) {
+        fs.writeFileSync(to,'unreviewed held bytes');fs.writeFileSync(from,'new operator file');
+      }return r;
+    };`);
+  const args = ['patch', '--mode', 'global'];
+  const failed = f.invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', f.token(f.invoke({}, ...args, '--dry-run')));
+  assert.equal(failed.status, 1);
+  const projectNit = path.join(f.project, '.nitm');
+  const holder = fs.readdirSync(projectNit).find((key) => key.startsWith('removing-'));
+  const held = path.join(projectNit, holder, '.opencode', 'agents', 'planner.md');
+  assert.ok((failed.stdout + failed.stderr).includes(held), failed.stdout + failed.stderr);
+  const state = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
+  const pending = JSON.parse(fs.readFileSync(path.join(state, 'pending.json')));
+  assert.equal(path.join(f.project, pending.project.held), held);
+  const locked = f.invoke({}, ...args, '--dry-run');
+  assert.equal(locked.status, 1);
+  assert.ok((locked.stdout + locked.stderr).includes(held), locked.stdout + locked.stderr);
+  fs.unlinkSync(path.join(state, 'lock'));
+  const resumed = f.invoke({}, ...args, '--dry-run');
+  assert.equal(resumed.status, 1);
+  assert.ok((resumed.stdout + resumed.stderr).includes(held), resumed.stdout + resumed.stderr);
+  assert.equal(fs.readFileSync(held, 'utf8'), 'unreviewed held bytes');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'new operator file');
+});
+
+test('project staging crash leaves journaled paths at before or after hashes and recovers', { skip: process.platform !== 'linux' && 'fault injection requires Linux /proc/self/fd' }, (t) => {
   const f = globalFixture(t);
   assert.equal(f.invoke({}, 'install', '--only', 'opencode').status, 0);
   const inject = path.join(f.d, 'partial.js');
@@ -113,7 +257,7 @@ test('project staging crash leaves journaled paths at before or after hashes and
   const first = f.token(f.invoke({}, ...args, '--dry-run'));
   const failed = f.invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
   assert.equal(failed.status, 1, failed.stdout + failed.stderr);
-  const state = path.join(f.home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const state = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
   const pending = JSON.parse(fs.readFileSync(path.join(state, 'pending.json')));
   for (const w of pending.project.writes) {
     const file = path.join(f.project, w.path);
@@ -131,8 +275,10 @@ test('switch-back permits newer global content without changing it, while global
   const f = globalFixture(t);
   assert.equal(f.apply('install', '--mode', 'global', '--only', 'opencode').status, 0);
   const root = path.join(f.home, '.config', 'opencode');
-  const state = path.join(f.home, '.local', 'state', 'nitm-ai-dev-toolkit', 'state.json');
-  const data = JSON.parse(fs.readFileSync(state)); data.version = '6.1.0';
+  const state = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit', 'state.json');
+  // Newer than this package, whatever its version.
+  const pkgMajor = Number(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version.split('.')[0]);
+  const data = JSON.parse(fs.readFileSync(state)); data.version = `${pkgMajor + 1}.1.0`;
   fs.writeFileSync(state, JSON.stringify(data));
   const before = treeHash(root), stateBytes = fs.readFileSync(state);
   const denied = f.invoke({}, 'patch', '--global-update', '--dry-run');
@@ -196,7 +342,8 @@ test('switch fails without writes when needed content is absent in both scopes',
   const install = ['install', '--mode', 'global', '--only', 'opencode'];
   const preview = invoke(...install, '--dry-run');
   assert.equal(preview.status, 0, preview.stdout + preview.stderr);
-  assert.equal(invoke(...install, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]).status, 0);
+  const applied = invoke(...install, '--expect', preview.stdout.match(/Review token: ([a-f0-9]{64})/)[1]);
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
   const globalRoot = path.join(home, '.config', 'opencode');
   fs.rmSync(path.join(globalRoot, 'skills', 'using-superpowers'), { recursive: true });
   assert.equal(fs.existsSync(path.join(project, '.agents', 'skills', 'using-superpowers')), false);
@@ -223,7 +370,7 @@ test('doctor classifications and switch removals respect global and local owners
   };
   apply(['install', '--mode', 'global', '--only', 'opencode']);
   const root = path.join(home, '.config', 'opencode');
-  const stateDir = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const stateDir = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
   const statePath = path.join(stateDir, 'state.json');
   const state = JSON.parse(fs.readFileSync(statePath));
   delete state.units['skills/using-superpowers'];
@@ -272,7 +419,7 @@ test('switch recovery resumes even when interrupted after the mode was saved', (
   const token = (r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return r.stdout.match(/Review token: ([a-f0-9]{64})/)[1]; };
   const install = ['install', '--mode', 'global', '--only', 'opencode'];
   assert.equal(invoke({}, ...install, '--expect', token(invoke({}, ...install, '--dry-run'))).status, 0);
-  const pending = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit', 'pending.json');
+  const pending = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit', 'pending.json');
   const inject = path.join(d, 'inject.js');
   fs.writeFileSync(inject, `const fs=require('fs');const old=fs.unlinkSync;fs.unlinkSync=function(p,...a){if(p===${JSON.stringify(pending)})throw Error('injected pending crash');return old.call(this,p,...a)};`);
   const args = ['patch', '--mode', 'project'];
@@ -327,7 +474,7 @@ test('global doctor reports state, exclusions, denies, missing locals and unfini
   assert.match(report.stdout, /skill still available globally: factory/i);
   assert.match(report.stdout, /deny rules:.*factory/i);
   fs.rmSync(path.join(project, '.agents', 'skills', 'logging', 'SKILL.md'));
-  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const state = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
   fs.writeFileSync(path.join(state, 'pending.json'), '{}', { mode: 0o600 });
   const before = fs.readFileSync(config);
   const result = invoke('doctor');
@@ -361,7 +508,7 @@ test('switch refuses needed content missing from the project when the global uni
   assert.deepEqual(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json')), config);
   assert.equal(fs.existsSync(local), false);
   assert.equal(fs.readFileSync(path.join(foreign, 'SKILL.md'), 'utf8'), 'not toolkit owned');
-  assert.equal(fs.existsSync(path.join(home, '.local')), false);
+  assert.equal(fs.existsSync(path.join(require('../bin/global.js').locations({ home, xdg: null }).state, 'state.json')), false);
 });
 
 test('switch removes only whole clean owned skills after backups and recovers interrupted removal', (t) => {
@@ -379,12 +526,13 @@ test('switch removes only whole clean owned skills after backups and recovers in
   const cleanBytes = fs.readFileSync(clean);
   const cleanHash = crypto.createHash('sha256').update(cleanBytes).digest('hex');
   const inject = path.join(d, 'inject.js');
-  fs.writeFileSync(inject, `const fs=require('fs');const old=fs.unlinkSync;fs.unlinkSync=function(p,...a){if(p===${JSON.stringify(clean)})throw Error('injected removal crash');return old.call(this,p,...a)};`);
+  // A removal first moves the file aside, so that is the step to interrupt.
+  fs.writeFileSync(inject, `const fs=require('fs');const old=fs.renameSync;fs.renameSync=function(p,...a){if(p===${JSON.stringify(clean)})throw Error('injected removal crash');return old.call(this,p,...a)};`);
   const args = ['patch', '--mode', 'global'];
   const first = token(invoke({}, ...args, '--dry-run'));
   const interrupted = invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
   assert.equal(interrupted.status, 1, interrupted.stdout + interrupted.stderr);
-  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
+  const state = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
   assert.deepEqual(fs.readFileSync(path.join(state, 'blobs', cleanHash)), cleanBytes);
   assert.notEqual(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
   fs.unlinkSync(path.join(state, 'lock'));
@@ -481,13 +629,57 @@ test('global CLI recovers an interrupted project step only after fresh preview',
   const first = getToken(invoke({}, ...args, '--dry-run'));
   const crashed = invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
   assert.equal(crashed.status, 1, crashed.stdout + crashed.stderr);
-  const state = path.join(home, '.local', 'state', 'nitm-ai-dev-toolkit');
-  assert.equal(fs.existsSync(path.join(state, 'pending.json')), true);
+  const state = path.join(home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
+  const journal = JSON.parse(fs.readFileSync(path.join(state, 'pending.json')));
+  assert.ok(!Object.hasOwn(journal, 'blobs'));
+  for (const w of [...journal.writes, ...journal.project.writes]) {
+    assert.ok(!Object.hasOwn(w, 'bytes'));
+    if (w.after) assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(state, 'blobs', w.after))).digest('hex'), w.after);
+  }
   fs.unlinkSync(path.join(state, 'lock'));
   assert.equal(invoke({}, ...args, '--expect', first).status, 1);
   const fresh = getToken(invoke({}, ...args, '--dry-run'));
   assert.equal(invoke({}, ...args, '--expect', fresh).status, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(project, '.nitm', 'toolkit.json'))).mode, 'global');
+});
+
+for (const phase of ['staging', 'journal', 'global', 'state', 'project', 'retire']) test(`full global install resumes after interruption at ${phase}`, (t) => {
+  const f = globalFixture(t), state = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit');
+  const root = path.join(f.home, '.config', 'opencode'), pending = path.join(state, 'pending.json');
+  const inject = path.join(f.d, 'phase.js');
+  const condition = {
+    staging: `to.startsWith(${JSON.stringify(path.join(state, 'blobs') + path.sep)})`,
+    journal: `to===${JSON.stringify(pending)}`,
+    global: `to.startsWith(${JSON.stringify(root + path.sep)})`,
+    state: `to===${JSON.stringify(path.join(state, 'state.json'))}`,
+    project: `to.startsWith(${JSON.stringify(f.project + path.sep)})`,
+  }[phase];
+  fs.writeFileSync(inject, condition ?
+    `const fs=require('fs'),rename=fs.renameSync;fs.renameSync=function(from,to){const out=rename.apply(this,arguments);
+      if(${condition})throw Error('crash ${phase}');return out;};` :
+    `const fs=require('fs'),unlink=fs.unlinkSync;fs.unlinkSync=function(p){if(p===${JSON.stringify(pending)})throw Error('crash ${phase}');return unlink.apply(this,arguments);};`);
+  const args = ['install', '--mode', 'global', '--only', 'opencode'];
+  const first = f.token(f.invoke({}, ...args, '--dry-run'));
+  const crashed = f.invoke({ NODE_OPTIONS: `--require=${inject}` }, ...args, '--expect', first);
+  assert.equal(crashed.status, 1, crashed.stdout + crashed.stderr);
+  assert.match(crashed.stdout + crashed.stderr, new RegExp(`crash ${phase}`));
+  const lock = path.join(state, 'lock');
+  if (fs.existsSync(lock)) fs.unlinkSync(lock);
+  assert.equal(fs.existsSync(pending), phase !== 'staging');
+  if (phase !== 'staging') assert.equal(f.invoke({}, ...args, '--expect', first).status, 1);
+  const fresh = f.token(f.invoke({}, ...args, '--dry-run'));
+  if (phase !== 'staging') assert.notEqual(first, fresh);
+  const applied = f.invoke({}, ...args, '--expect', fresh);
+  assert.equal(applied.status, 0, applied.stdout + applied.stderr);
+  const installed = JSON.parse(fs.readFileSync(path.join(state, 'state.json')));
+  assert.ok(Object.keys(installed.units).length >= 30);
+  for (const [unit, entry] of Object.entries(installed.units)) {
+    for (const [name, expected] of Object.entries(entry.files)) {
+      assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(root, unit, name))).digest('hex'), expected, `${unit}/${name}`);
+    }
+  }
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.project, '.nitm', 'toolkit.json'))).mode, 'global');
+  assert.equal(fs.existsSync(pending), false);
 });
 
 test('selection rewrites retain unrelated saved toolkit fields', (t) => {
@@ -506,10 +698,10 @@ test('selection rewrites retain unrelated saved toolkit fields', (t) => {
 
 test('upgrade forwards global controls and refuses an old target', (t) => {
   const d = tmp(t);
-  assert.deepEqual(cli.upgradeArgs({ mode: 'global', globalUpdate: true }, '6.0.0').slice(-3),
+  assert.deepEqual(cli.upgradeArgs({ mode: 'global', globalUpdate: true }, '7.0.0').slice(-3),
     ['--mode', 'global', '--global-update']);
   assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.5.0'], mode: 'global' },
-    { npmView: () => '5.5.0', spawn: () => { throw new Error('must not run'); } })), /6\.0\.0/);
+    { npmView: () => '5.5.0', spawn: () => { throw new Error('must not run'); } })), /7\.0\.0 or later/);
 });
 
 function tmp(t) {
@@ -648,43 +840,34 @@ test('upgrade --dry-run: resolves and pins the version, runs its dry run, writes
   run(() => cli.cmdInstall(d, { repo: true }));
   const before = snapshot(d);
   const calls = [];
-  const npmView = fakeNpm('5.0.1\n');
+  const npmView = fakeNpm('7.0.0\n');
   const spawn = (cmd, args, opts) => { calls.push({ cmd, args, cwd: opts.cwd }); return { status: 0 }; };
   const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade'], dryRun: true }, { npmView, spawn }));
   assert.deepEqual(snapshot(d), before);
-  assert.deepEqual(npmView.queries, ['nitm-ai-dev-toolkit dist-tags.latest']);
+  assert.deepEqual(npmView.queries, ['nitm-ai-assisted-dev-toolkit dist-tags.latest']);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].cmd, 'npx');
-  assert.deepEqual(calls[0].args, ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'patch', '--dry-run']);
+  assert.deepEqual(calls[0].args, ['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch', '--dry-run']);
   assert.equal(calls[0].cwd, d);
-  assert.match(r.out, /Resolved nitm-ai-dev-toolkit@5\.0\.1/);
+  assert.match(r.out, /Resolved nitm-ai-assisted-dev-toolkit@7\.0\.0/);
   assert.match(r.out, /Dry run complete; nothing was written/);
   assert.equal(r.exitCode, 0);
 });
 
-test('upgrade --dry-run refuses a version that has no dry run, before running anything', (t) => {
-  const d = tmp(t);
-  const calls = [];
-  const spawn = (...a) => { calls.push(a); return { status: 0 }; };
-  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.0'], dryRun: true },
-    { npmView: fakeNpm('5.0.0\n'), spawn })), /needs nitm-ai-dev-toolkit >= 5\.0\.1/);
-  assert.equal(calls.length, 0);
-});
-
 test('upgrade: forwards selection flags to the pinned run', () => {
   const args = cli.upgradeArgs({ exclude: ['factory', 'codex'], only: [] }, '5.0.1');
-  assert.deepEqual(args, ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'patch', '--exclude', 'factory,codex', '--only', '']);
+  assert.deepEqual(args, ['--yes', 'nitm-ai-assisted-dev-toolkit@5.0.1', 'patch', '--exclude', 'factory,codex', '--only', '']);
 });
 
 test('upgrade: accepts an exact version as argument, upgrade@version, or --version', () => {
   assert.equal(cli.parseUpgradeTarget({ _: ['upgrade'] }), undefined);
   assert.equal(cli.parseUpgradeTarget({ _: ['upgrade', '5.0.1'] }), '5.0.1');
-  assert.equal(cli.parseUpgradeTarget({ _: ['upgrade', 'nitm-ai-dev-toolkit@5.0.1'] }), '5.0.1');
+  assert.equal(cli.parseUpgradeTarget({ _: ['upgrade', 'nitm-ai-assisted-dev-toolkit@5.0.1'] }), '5.0.1');
   assert.equal(cli.parseUpgradeTarget({ _: ['upgrade'], version: '5.0.1-beta.2' }), '5.0.1-beta.2');
 });
 
 test('upgrade: refuses ranges, tags, unknown extras and two versions at once', () => {
-  for (const args of [['upgrade', 'latest'], ['upgrade', 'nitm-ai-dev-toolkit@latest'], ['upgrade', '^5.0.0'], ['upgrade', '5']]) {
+  for (const args of [['upgrade', 'latest'], ['upgrade', 'nitm-ai-assisted-dev-toolkit@latest'], ['upgrade', '^5.0.0'], ['upgrade', '5']]) {
     assert.throws(() => cli.parseUpgradeTarget({ _: args }), /Pin an exact version/, args.join(' '));
   }
   assert.throws(() => cli.parseUpgradeTarget({ _: ['upgrade', '5.0.1'], version: '5.0.2' }), /once/);
@@ -692,12 +875,12 @@ test('upgrade: refuses ranges, tags, unknown extras and two versions at once', (
 });
 
 test('upgrade: resolves the requested version against npm, or the latest dist-tag', () => {
-  const npm = fakeNpm("nitm-ai-dev-toolkit@5.0.1 '5.0.1'\n");
+  const npm = fakeNpm("nitm-ai-assisted-dev-toolkit@5.0.1 '5.0.1'\n");
   assert.equal(cli.resolveUpgradeVersion('5.0.1', npm), '5.0.1');
-  assert.deepEqual(npm.queries, ['nitm-ai-dev-toolkit@5.0.1 version']);
+  assert.deepEqual(npm.queries, ['nitm-ai-assisted-dev-toolkit@5.0.1 version']);
   const latest = fakeNpm('5.0.3\n');
   assert.equal(cli.resolveUpgradeVersion(undefined, latest), '5.0.3');
-  assert.deepEqual(latest.queries, ['nitm-ai-dev-toolkit dist-tags.latest']);
+  assert.deepEqual(latest.queries, ['nitm-ai-assisted-dev-toolkit dist-tags.latest']);
   assert.throws(() => cli.resolveUpgradeVersion('9.9.9', fakeNpm('')), /not published/);
   assert.throws(() => cli.resolveUpgradeVersion(undefined, fakeNpm('latest\n')), /no usable latest/);
 });
@@ -706,9 +889,9 @@ test('upgrade: the real run pins the resolved version and prints it first', (t) 
   const d = tmp(t);
   const calls = [];
   const spawn = (cmd, args) => { calls.push(args); return { status: 0 }; };
-  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.1'] }, { npmView: fakeNpm('5.0.1'), spawn }));
-  assert.deepEqual(calls, [['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'patch']]);
-  assert.match(r.out, /Resolved nitm-ai-dev-toolkit@5\.0\.1/);
+  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '7.0.0'] }, { npmView: fakeNpm('7.0.0'), spawn }));
+  assert.deepEqual(calls, [['--yes', 'nitm-ai-assisted-dev-toolkit@7.0.0', 'patch']]);
+  assert.match(r.out, /Resolved nitm-ai-assisted-dev-toolkit@7\.0\.0/);
   assert.ok(calls.every((args) => !args.some((a) => a.includes('@latest'))));
 });
 
@@ -817,8 +1000,8 @@ test('handoff: a customised one is kept and never backed up; a toolkit-owned, un
   run(() => cli.cmdPatch(d, { repo: true }));
   assert.deepEqual(snapshot(d), again);
 
-  // Toolkit-owned and unchanged since the toolkit wrote it (the manifest recorded these bytes): refreshed.
-  const older = 'older release handoff\n';
+  // An exact handoff variant produced by this package is proven without the manifest.
+  const older = cli.envHeader('repo', 'claude') + '\n\n' + fs.readFileSync(BOOTSTRAP_SRC, 'utf8');
   fs.writeFileSync(handoff, older);
   const manifestPath = path.join(d, '.nitm', 'manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -830,14 +1013,14 @@ test('handoff: a customised one is kept and never backed up; a toolkit-owned, un
   assert.equal(fs.existsSync(path.join(d, '.nitm', 'backups')), false);
 });
 
-test('install: a handoff that differs is still backed up and replaced (install --force behaviour is unchanged)', (t) => {
+test('install --force explicitly backs up and replaces a handoff that differs', (t) => {
   const d = tmp(t);
   fs.mkdirSync(path.join(d, '.nitm'), { recursive: true });
   fs.writeFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'user edited handoff\n');
-  run(() => cli.cmdInstall(d, { repo: true }));
-  const backups = fs.readdirSync(path.join(d, '.nitm', 'backups'));
-  assert.equal(backups.length, 1);
-  assert.equal(fs.readFileSync(path.join(d, '.nitm', 'backups', backups[0]), 'utf8'), 'user edited handoff\n');
+  const result = run(() => cli.cmdInstall(d, { repo: true, force: true }));
+  const backup = result.out.match(/Restorable backup: (.+)/)?.[1];
+  assert.ok(backup, result.out);
+  assert.equal(fs.readFileSync(path.join(backup, 'project/.nitm/BOOTSTRAP.md'), 'utf8'), 'user edited handoff\n');
   assert.equal(fs.readFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'utf8'),
     cli.envHeader('repo', undefined) + '\n\n' + fs.readFileSync(BOOTSTRAP_SRC, 'utf8'));
   // Install now records the handoff it wrote, so a later patch can tell it apart from an edit.
@@ -877,6 +1060,7 @@ test('manifest: records owned template paths and hashes; a user-changed file is 
   assert.equal(manifest.toolkit, PKG_VERSION);
   const expected = {};
   for (const rel of cli.templateFiles('repo')) {
+    if (rel === path.join('.opencode', 'opencode.jsonc')) continue;
     expected[cli.installName(rel)] = sha(path.join(SRC, 'repo', rel));
   }
   expected['.nitm/BOOTSTRAP.md'] = sha(path.join(d, '.nitm', 'BOOTSTRAP.md'));
@@ -969,39 +1153,9 @@ test('--exclude and --only together are refused before any write', (t) => {
   const msg = /Use either --exclude or --only, not both/;
   assert.throws(() => run(() => cli.cmdInstall(d, { repo: true, exclude: ['factory'], only: ['codex'] })), msg);
   assert.throws(() => run(() => cli.cmdPatch(d, { repo: true, exclude: [], only: [] })), msg);
-  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.1'], exclude: [], only: [] },
-    { npmView: fakeNpm('5.0.1'), spawn: () => ({ status: 0 }) })), msg);
+  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '7.0.0'], exclude: [], only: [] },
+    { npmView: fakeNpm('7.0.0'), spawn: () => ({ status: 0 }) })), msg);
   assert.deepEqual(snapshot(d), before);
-});
-
-test('upgrade: a target below 5.0.1 is refused before spawning when a selection is active', (t) => {
-  const d = tmp(t);
-  run(() => cli.cmdInstall(d, { repo: true, exclude: ['factory'] }));
-  const calls = [];
-  const spawn = (...a) => { calls.push(a); return { status: 0 }; };
-  // saved selection
-  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.0'] },
-    { npmView: fakeNpm('5.0.0'), spawn })), /predates --exclude\/--only[\s\S]*selection saved in \.nitm/);
-  // flag selection
-  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.0'], only: ['codex'] },
-    { npmView: fakeNpm('5.0.0'), spawn })), /predates --exclude\/--only[\s\S]*you passed/);
-  assert.equal(calls.length, 0);
-  // a version that understands selections is not gated
-  const ok5 = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.1'] }, { npmView: fakeNpm('5.0.1'), spawn }));
-  assert.equal(ok5.exitCode, 0);
-  assert.equal(calls.length, 1);
-});
-
-test('upgrade: an explicit empty selection clears the saved one for an older target, then runs', (t) => {
-  const d = tmp(t);
-  run(() => cli.cmdInstall(d, { repo: true, exclude: ['factory'] }));
-  const calls = [];
-  const spawn = (cmd, args) => { calls.push(args); return { status: 0 }; };
-  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.0'], exclude: [] },
-    { npmView: fakeNpm('5.0.0'), spawn }));
-  assert.equal(r.exitCode, 0);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, '.nitm', 'toolkit.json'), 'utf8')), { exclude: [], only: [] });
-  assert.equal(calls.length, 1);
 });
 
 test('compareVersions: a prerelease of X sorts below X, and prerelease identifiers compare per semver', () => {
@@ -1013,15 +1167,6 @@ test('compareVersions: a prerelease of X sorts below X, and prerelease identifie
   assert.ok(cli.compareVersions('5.0.1-1', '5.0.1-alpha') < 0);
   assert.ok(cli.compareVersions('5.0.0', '5.0.1-beta.0') < 0);
   assert.ok(cli.compareVersions('5.0.1', '5.0.1') === 0);
-});
-
-test('upgrade --dry-run: a prerelease below 5.0.1 is refused as having no dry run', (t) => {
-  const d = tmp(t);
-  const calls = [];
-  assert.throws(() => run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.1-beta.0'], dryRun: true },
-    { npmView: fakeNpm('5.0.1-beta.0'), spawn: (...a) => { calls.push(a); return { status: 0 }; } })),
-  /needs nitm-ai-dev-toolkit >= 5\.0\.1/);
-  assert.equal(calls.length, 0);
 });
 
 test('upgrade: npm is queried with argv, and crafted versions are refused before any query', () => {
@@ -1043,8 +1188,8 @@ test('omo-slim-starter install --dry-run prints the command and runs nothing', (
 
 test('upgrade dry run that finds conflicts reports that, not a failed upgrade', (t) => {
   const d = tmp(t);
-  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '5.0.1'], dryRun: true },
-    { npmView: fakeNpm('5.0.1'), spawn: () => ({ status: 1 }) }));
+  const r = run(() => cli.cmdUpgrade(d, { _: ['upgrade', '7.0.0'], dryRun: true },
+    { npmView: fakeNpm('7.0.0'), spawn: () => ({ status: 1 }) }));
   assert.match(r.out, /dry run found conflicts/);
   assert.doesNotMatch(r.out, /Upgrade failed/);
   assert.equal(r.exitCode, 1);
@@ -1096,7 +1241,7 @@ test('regression: a dry run after a manual downgrade leaves handoff, version, ma
   assert.equal(patchDry.exitCode, 0);
   assert.deepEqual(snapshot(d), before);
   const forceDry = run(() => cli.cmdInstall(d, { repo: true, force: true, dryRun: true }));
-  assert.ok(forceDry.result.planned.overwrite > 0);
+  assert.ok(forceDry.result.planned.skip > 0);
   assert.deepEqual(snapshot(d), before);
   assert.equal(fs.existsSync(path.join(d, '.nitm', 'backups')), false);
   assert.equal(fs.readFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'utf8'), 'edited handoff\n');

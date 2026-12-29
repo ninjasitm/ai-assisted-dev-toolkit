@@ -1,6 +1,6 @@
 ---
 name: API Specialist
-description: "Design and implement API architecture, documentation, and developer experience. Use for REST design, GraphQL, OpenAPI specs, SDK generation, API versioning, and integration patterns."
+description: "API contracts: REST, GraphQL, OpenAPI specs, versioning, SDKs and API docs. Not for the server or storage behind them (backend-architect)."
 tools: ["read", "search", "edit", "runInTerminal", "terminalLastCommand"]
 ---
 

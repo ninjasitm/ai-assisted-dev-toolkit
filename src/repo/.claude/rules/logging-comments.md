@@ -1,13 +1,7 @@
 ---
 applyTo: "src/**"
-description: "Logging identifiers and code comment conventions."
 ---
 
-# Logging & Comments
+Read and follow [logging-comments](../rules-snippets/logging-comments.md) when writing logs or comments.
 
-Follow the rules defined in [.claude/rules-snippets/logging-comments.md](../rules-snippets/logging-comments.md).
-
-Key points:
-- Comment complex logic and non-obvious implementations.
-- Use bracketed identifiers for logs: `[ModuleName]: message`.
-- Remove debug logs before committing to main branch.
+- Use `[ModuleName]: message` and remove debug logs before committing.

@@ -8,79 +8,40 @@
 
 ## Context
 
-Describe the context and problem statement. What is the issue that we're seeing that is motivating this decision or change?
-
 ### Background
 
-Provide any relevant background information:
-
-- Current state of the system
-- Technical constraints
-- Business requirements
-- Timeline pressures
+[Current state, technical constraints, business requirements, timeline.]
 
 ### Problem Statement
 
-In 1-2 sentences, what problem are we trying to solve?
+[1-2 sentences.]
 
 ## Decision Drivers
 
-What factors are important in making this decision?
-
-- **Driver 1:** Description
-- **Driver 2:** Description
-- **Driver 3:** Description
-- **Driver 4:** Description
+- **Driver:** description
 
 ## Considered Options
 
 ### Option 1: {{OPTION_1_NAME}}
 
-**Description:** Brief description of the approach.
-
+**Description:**
 **Pros:**
-
-- Pro 1
-- Pro 2
-
 **Cons:**
-
-- Con 1
-- Con 2
-
-**Estimated Effort:** X days/weeks
+**Estimated Effort:**
 
 ### Option 2: {{OPTION_2_NAME}}
 
-**Description:** Brief description of the approach.
-
+**Description:**
 **Pros:**
-
-- Pro 1
-- Pro 2
-
 **Cons:**
-
-- Con 1
-- Con 2
-
-**Estimated Effort:** X days/weeks
+**Estimated Effort:**
 
 ### Option 3: {{OPTION_3_NAME}}
 
-**Description:** Brief description of the approach.
-
+**Description:**
 **Pros:**
-
-- Pro 1
-- Pro 2
-
 **Cons:**
-
-- Con 1
-- Con 2
-
-**Estimated Effort:** X days/weeks
+**Estimated Effort:**
 
 ## Decision Outcome
 
@@ -90,73 +51,46 @@ What factors are important in making this decision?
 
 ### Rationale
 
-Explain why this option was chosen:
-
-- Reason 1
-- Reason 2
-- Reason 3
-
 ### Trade-offs Accepted
-
-What are we giving up by choosing this option?
-
-- Trade-off 1
-- Trade-off 2
 
 ## Consequences
 
 ### Positive
 
-- Positive consequence 1
-- Positive consequence 2
-
 ### Negative
 
-- Negative consequence 1
-- Negative consequence 2
-
 ### Neutral
-
-- Neutral consequence 1
 
 ## Implementation
 
 ### Action Items
 
-- [ ] Action item 1
-- [ ] Action item 2
-- [ ] Action item 3
+- [ ] Action item
 
 ### Migration Plan
 
-If applicable, describe how to migrate from current state to new state.
+[If applicable.]
 
 ### Rollback Plan
 
-If applicable, describe how to rollback if needed.
+[If applicable.]
 
 ## Validation
 
-How will we know if this decision was successful?
-
-- Success metric 1
-- Success metric 2
+[Success metrics for this decision.]
 
 ## Related Decisions
 
-- ADR-XXX (`ADR-XXX-title.md`) - Related decision
-- ADR-YYY (`ADR-YYY-title.md`) - Superseded by this ADR
+- ADR-XXX (`ADR-XXX-title.md`) - Related | Superseded by this ADR
 
 ## References
 
-- [Link to relevant documentation]
-- [Link to technical specification]
-- [Link to discussion thread]
+- [Documentation, specification or discussion link]
 
 ---
 
 ## Changelog
 
-| Date     | Change           |
-| -------- | ---------------- |
+| Date | Change |
+| --- | --- |
 | {{DATE}} | Initial proposal |

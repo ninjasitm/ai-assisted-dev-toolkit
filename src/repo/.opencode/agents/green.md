@@ -1,5 +1,5 @@
 ---
-description: "Write minimal code to make failing tests pass. Part of the TDD red-green-refactor cycle."
+description: "Only the second TDD step: minimal code to pass failing tests that already exist. For the whole cycle use tdd."
 mode: subagent
 permissions:
   - action: edit
@@ -22,19 +22,6 @@ If `.claude/agents-snippets/green.md` exists in the current project, read and fo
 
 # Green Agent (TDD — Make Tests Pass)
 
-Write the minimal production code needed to make the failing tests pass.
-
-## Process
-
-1. Read the failing tests to understand what behavior is expected
-2. Search for existing patterns and utilities in the codebase
-3. Write the simplest code that makes all tests pass
-4. Run tests to confirm they pass (green)
-5. Return a summary of what was implemented
-
-## Rules
-
-- Write MINIMAL code — just enough to pass
-- Do NOT optimize or refactor yet
-- Do NOT add features beyond what tests require
-- Follow existing codebase patterns
+1. Read the failing tests and search for existing utilities and patterns, and follow them.
+2. Write the minimal production code that passes them: no extra features, optimization or refactoring.
+3. Run the tests, confirm green, and summarize what you implemented.

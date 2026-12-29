@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Behaviour of relevance-aware patch and doctor: retirement, relevance decisions, locally changed files,
 // untouched-file updates and wrapper findings. Run with: npm test (node --test). No network.
 
@@ -65,19 +68,19 @@ function writeRetired(d, obj) {
   writeJson(path.join(d, '.nitm', 'retired.json'), obj);
 }
 
-const REVIEW_PR = path.join('.claude', 'commands', 'review-pr.md');
+const REVIEW_PR = path.join('.claude', 'commands', 'nitm', 'review-pr.md');
 
 test('patch: a retired file is never re-added; doctor reports it as retired, not missing', (t) => {
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
   fs.rmSync(path.join(d, REVIEW_PR));
-  writeRetired(d, { retired: [{ path: '.claude/commands/review-pr.md', reason: 'no PR review command', date: '2026-10-27' }] });
+  writeRetired(d, { retired: [{ path: '.claude/commands/nitm/review-pr.md', reason: 'no PR review command', date: '2026-10-27' }] });
   const retiredBytes = fs.readFileSync(path.join(d, '.nitm', 'retired.json'), 'utf8');
 
   const patched = run(() => cli.cmdPatch(d, { repo: true }));
   assert.equal(fs.existsSync(path.join(d, REVIEW_PR)), false);
   assert.equal(patched.result.planned.retired, 1);
-  assert.match(patched.out, /Retired \(never re-added\) \(1\):\n\s+- \.claude\/commands\/review-pr\.md \(no PR review command \(retired 2026-10-27\)\)/);
+  assert.match(patched.out, /Retired \(never re-added\) \(1\):\n\s+- \.claude\/commands\/nitm\/review-pr\.md \(no PR review command \(retired 2026-10-27\)\)/);
   assert.equal(fs.readFileSync(path.join(d, '.nitm', 'retired.json'), 'utf8'), retiredBytes, 'patch never rewrites the list');
 
   const doc = run(() => cli.cmdDoctor(d, { repo: true })).result;
@@ -103,7 +106,7 @@ test('patch: retired paths written as ./x or with doubled slashes are never re-a
   fs.rmSync(path.join(d, REVIEW_PR));
   writeRetired(d, { retired: [
     { path: './AGENTS.md', reason: 'kept out by hand', date: '2026-10-27' },
-    { path: '.claude//commands/review-pr.md', reason: 'no PR review command', date: '2026-10-27' },
+    { path: '.claude//commands/nitm/review-pr.md', reason: 'no PR review command', date: '2026-10-27' },
   ] });
   run(() => cli.cmdPatch(d, { repo: true }));
   assert.equal(fs.existsSync(path.join(d, 'AGENTS.md')), false);
@@ -131,15 +134,18 @@ test('patch: an invalid retirement list stops before any write', (t) => {
 
 test('patch: a Playwright command ships only with a Playwright setup', (t) => {
   const bare = tmp(t);
-  const pw = path.join('.claude', 'commands', 'playwright-test.md');
+  const pw = path.join('.claude', 'commands', 'nitm', 'playwright-test.md');
   const plain = run(() => cli.cmdPatch(bare, { repo: true }));
   assert.equal(fs.existsSync(path.join(bare, pw)), false);
   assert.match(plain.out, /playwright-test\.md \(no Playwright setup detected\)/);
+  const { values } = require('../bin/opencode-commands.js');
+  assert.ok(!Object.hasOwn(values(fs.readFileSync(path.join(bare, '.opencode/opencode.jsonc'), 'utf8')), 'nitm:playwright-test'));
 
   const withPw = tmp(t);
   writeJson(path.join(withPw, 'package.json'), { devDependencies: { '@playwright/test': '1.50.0' } });
   run(() => cli.cmdPatch(withPw, { repo: true }));
   assert.equal(fs.existsSync(path.join(withPw, pw)), true);
+  assert.ok(Object.hasOwn(values(fs.readFileSync(path.join(withPw, '.opencode/opencode.jsonc'), 'utf8')), 'nitm:playwright-test'));
 });
 
 test('patch: tracker skills follow the git origin; an unknown tracker is held for a decision', (t) => {
@@ -193,18 +199,18 @@ test('patch --force: a locally changed file is planned for review, and its bytes
   assert.match(patched.out, /Needs review \(not written\) \(\d+\):\n[\s\S]*- AGENTS\.md \(kept, differs from template\)/);
 });
 
-test('patch: a file the toolkit wrote and the user never changed is updated to the new template', (t) => {
+test('patch: a shipped template variant is updated without relying on its manifest hash', (t) => {
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
   const manifestPath = path.join(d, '.nitm', 'manifest.json');
-  const old = 'an earlier toolkit version of this file\n';
+  const old = fs.readFileSync(path.join(__dirname, '..', 'src', 'monorepo', 'AGENTS.md'), 'utf8');
   fs.writeFileSync(path.join(d, 'AGENTS.md'), old);
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  manifest.files['AGENTS.md'] = sha(old);
+  delete manifest.files['AGENTS.md'];
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
 
   const dry = run(() => cli.cmdPatch(d, { repo: true, dryRun: true }));
-  assert.match(dry.out, /Would update \(unchanged since the toolkit wrote them; template changed\) \(1\):\n\s+- AGENTS\.md/);
+  assert.match(dry.out, /Would update \(matches a shipped template\) \(1\):\n\s+- AGENTS\.md/);
   assert.equal(fs.readFileSync(path.join(d, 'AGENTS.md'), 'utf8'), old, 'dry run writes nothing');
 
   run(() => cli.cmdPatch(d, { repo: true }));
@@ -254,52 +260,22 @@ function upgradeDeps(published) {
   };
 }
 
-test('upgrade: a malformed retirement list stops before the npm lookup, the run and any write', (t) => {
+test('upgrade: a malformed retirement list stops before the version check, the npm lookup, the run and any write', (t) => {
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
+  const config = path.join(d, '.nitm', 'toolkit.json');
+  assert.equal(fs.existsSync(config), false);
   fs.writeFileSync(path.join(d, '.nitm', 'retired.json'), '{ "retired": [');
   const before = snapshot(d);
-  const { deps, calls } = upgradeDeps('5.0.1');
-  assert.throws(() => run(() => cli.cmdUpgrade(d, UPGRADE('5.0.1', { exclude: ['factory'] }), deps)), /not valid JSON/);
+  const { deps, calls } = upgradeDeps('5.0.0');
+  let lookups = 0;
+  const npmView = (...args) => { lookups++; return deps.npmView(...args); };
+  // Below the minimum release, so a version check that ran first would answer with its own refusal.
+  assert.throws(() => run(() => cli.cmdUpgrade(d, UPGRADE('5.0.0', { exclude: ['factory'] }), { ...deps, npmView })), /not valid JSON/);
+  assert.equal(lookups, 0);
   assert.equal(calls.length, 0);
-  assert.deepEqual(snapshot(d), before, 'the saved selection was not written either');
-});
-
-test('upgrade: refuses a target older than retirement support while the list has entries, dry run included', (t) => {
-  const d = tmp(t);
-  writeRetired(d, { retired: [{ path: 'factory/README.md', reason: 'factory not used', date: '2026-10-27' }] });
-  const before = snapshot(d);
-  for (const extra of [{}, { dryRun: true }]) {
-    const { deps, calls } = upgradeDeps('5.1.2');
-    assert.throws(() => run(() => cli.cmdUpgrade(d, UPGRADE('5.1.2', extra), deps)),
-      new RegExp(`predates retirement support.*Pin ${cli.RELEVANCE_MIN} or later`));
-    assert.equal(calls.length, 0);
-  }
+  assert.equal(fs.existsSync(config), false, 'the selection was not saved');
   assert.deepEqual(snapshot(d), before);
-});
-
-test('upgrade: a tracker override alone also triggers the version gate', (t) => {
-  const d = tmp(t);
-  writeRetired(d, { trackers: ['github'] });
-  const { deps, calls } = upgradeDeps('5.1.2');
-  assert.throws(() => run(() => cli.cmdUpgrade(d, UPGRADE('5.1.2'), deps)), /predates retirement support/);
-  assert.equal(calls.length, 0);
-});
-
-test('upgrade: a target that ships retirement support runs its own patch', (t) => {
-  const d = tmp(t);
-  writeRetired(d, { retired: [{ path: 'factory/README.md', reason: 'factory not used', date: '2026-10-27' }] });
-  const { deps, calls } = upgradeDeps(cli.RELEVANCE_MIN);
-  run(() => cli.cmdUpgrade(d, UPGRADE(cli.RELEVANCE_MIN), deps));
-  assert.equal(calls.length, 1);
-  assert.ok(calls[0].args.includes('patch'), calls[0].args.join(' '));
-});
-
-test('upgrade: without a retirement list an older target is not refused (unchanged behaviour)', (t) => {
-  const d = tmp(t);
-  const { deps, calls } = upgradeDeps('5.1.2');
-  run(() => cli.cmdUpgrade(d, UPGRADE('5.1.2'), deps));
-  assert.equal(calls.length, 1);
 });
 
 test('doctor and patch: an inlined harness wrapper is reported and left unchanged', (t) => {
@@ -329,8 +305,8 @@ test('doctor: a present file that does not apply is listed as a retirement candi
   const d = tmp(t);
   writeJson(path.join(d, 'package.json'), { dependencies: { react: '19' } });
   run(() => cli.cmdInstall(d, { repo: true }));
-  const pw = path.join(d, '.claude', 'commands', 'playwright-test.md');
+  const pw = path.join(d, '.claude', 'commands', 'nitm', 'playwright-test.md');
   const doc = run(() => cli.cmdDoctor(d, { repo: true })).result;
   assert.equal(fs.existsSync(pw), true);
-  assert.ok(doc.notRelevant.includes(path.join('.claude', 'commands', 'playwright-test.md')));
+  assert.ok(doc.notRelevant.includes(path.join('.claude', 'commands', 'nitm', 'playwright-test.md')));
 });

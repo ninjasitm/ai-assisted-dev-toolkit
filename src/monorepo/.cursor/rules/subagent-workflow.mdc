@@ -3,9 +3,4 @@ description: Orchestrator-first subagent workflow for multi-step development tas
 globs:
 alwaysApply: agent
 ---
-
-# Subagent Workflow
-
-Orchestrator-first flow for multi-step tasks with domain specialist routing and parallelization.
-
-**CRITICAL: READ:** [.claude/rules-snippets/subagent-workflow.md](../../.claude/rules-snippets/subagent-workflow.md)
+Read and follow [subagent-workflow](../../.claude/rules-snippets/subagent-workflow.md).

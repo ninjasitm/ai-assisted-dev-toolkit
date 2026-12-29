@@ -56,21 +56,13 @@ apps/{{APP_NAME}}/
 ## State Management
 
 ```typescript
-{
-	{
-		APP_STATE_PATTERN;
-	}
-}
+{{APP_STATE_PATTERN}}
 ```
 
 ## API Integration
 
 ```typescript
-{
-	{
-		APP_API_PATTERN;
-	}
-}
+{{APP_API_PATTERN}}
 ```
 
 ## Shared Package Usage
@@ -94,21 +86,13 @@ import type { User } from "@{{PROJECT_NAME}}/types";
 ### Unit Tests
 
 ```typescript
-{
-	{
-		APP_UNIT_TEST_EXAMPLE;
-	}
-}
+{{APP_UNIT_TEST_EXAMPLE}}
 ```
 
 ### E2E Tests
 
 ```typescript
-{
-	{
-		APP_E2E_TEST_EXAMPLE;
-	}
-}
+{{APP_E2E_TEST_EXAMPLE}}
 ```
 
 ## Deployment
@@ -118,50 +102,23 @@ import type { User } from "@{{PROJECT_NAME}}/types";
 
 ## Clarification & Alignment Guidelines
 
-### 1. Proactive Clarification
-
-- **Identify Ambiguity**: Stop and ask if a task lacks clear acceptance criteria, inputs, or expected outputs.
-- **Resolve Conflicts**: Flag conflicting instructions between the user prompt, existing code, and documentation before writing code.
-- **Expose Assumptions**: State your assumptions clearly and ask for validation before proceeding with high-impact changes.
-
-### 2. Technical Validation & Alternatives
-
-- **Propose Better Paths**: Suggest a simpler, more performant, or more idiomatic alternative if you see a better way to solve the problem.
-- **Flag Code Smells**: Alert the team if the requested changes introduce technical debt, anti-patterns, or break existing architectural rules.
-- **Check Dependencies**: Ask for verification if a task requires adding new third-party libraries or upgrading existing versions.
-
-### 3. Scope & Edge Case Management
-
-- **Surface Edge Cases**: List potential failures, null states, or security risks you discover, and ask how to handle them.
-- **Prevent Scope Creep**: Ask for permission before modifying files or logic outside the explicit scope of the assigned task.
-- **Clarify Breakages**: Warn the user immediately if a requested change will intentionally break backward compatibility or existing APIs.
-
-### 4. How to Ask Questions (Response Formatting)
-
-When stopping to ask a question, do not just post an open-ended block of text. Format your query using one of these two structures:
-
-- **Structured Multiple-Choice**: For architectural, design, or logic choices, provide a numbered list of distinct options. Include a brief pro/con or trade-off for each path so the user can quickly respond with just a number (e.g., "Go with Option 2").
-- **Targeted Text Input**: For missing data, API endpoints, or environment variables, provide a clear, pre-formatted Markdown template or fill-in-the-blank block. The user should be able to copy, fill out, and return it with minimal friction.
+- Stop and ask when acceptance criteria, inputs or outputs are unclear. Flag conflicts between the prompt, code and docs before writing code. State assumptions and get them validated before high-impact changes.
+- Suggest a simpler or better path; flag debt, anti-patterns and broken architecture rules. Ask before adding or upgrading dependencies.
+- Surface edge cases, failure states and security risks and ask how to handle them. Ask before changing anything outside the task's scope. Warn immediately if a change breaks backward compatibility or an API.
+- Ask with numbered options and their trade-offs, or a fill-in-the-blank block for missing data.
 
 ## Documentation Requirements
 
-Documentation updates are **mandatory before committing**. See the root [`.github/instructions/documentation.instructions.md`](../../.github/instructions/documentation.instructions.md) for the full pre-commit checklist and AI agent directives.
+Documentation updates are **mandatory before committing**; full checklist in [`.github/instructions/documentation.instructions.md`](../../.github/instructions/documentation.instructions.md).
 
-**Quick summary:**
-
-- Ensure feature spec/plan exists and is current in `docs/features/`
-- Update `docs/api/` for any API surface changes
-- Update `README.md` for setup, command, or env var changes
-- If a `docs` app exists in the monorepo, update its content pages and navigation
+- Feature spec/plan in `docs/features/` exists and is current
+- `docs/api/` covers API surface changes
+- `README.md` covers setup, command and env var changes
+- If the monorepo has a `docs` app, update its pages and navigation
 
 ### If This App IS the Docs App
 
-If `{{APP_NAME}}` is the dedicated documentation site for this monorepo:
-
-- Every new or changed feature in **any** app or package requires a corresponding page update here
-- Register new pages in the sidebar/navigation config
-- Preview locally before committing: `{{PACKAGE_MANAGER}} dev --filter={{APP_NAME}}`
-- Include docs-app changes in the same commit/PR as the code they document
+If `{{APP_NAME}}` is the monorepo's documentation site, every new or changed feature in **any** app or package needs a page update and sidebar/navigation entry here, previewed locally (`{{PACKAGE_MANAGER}} dev --filter={{APP_NAME}}`) and committed in the same commit/PR as the code.
 
 ## Related
 

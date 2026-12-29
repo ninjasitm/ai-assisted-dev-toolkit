@@ -1,0 +1,117 @@
+{
+  "note": "Planned coverage, not passes. Every file runs once scripted, which is free. \"paid\" lists the release-candidate runs with a real model; repeat names the variant for a, b and c files. Nothing here approves spend.",
+  "scriptedRunsPerFile": 1,
+  "cases": [
+    {"case": "L21", "batch": "A", "layout": "repo", "files": ["product-a-repo","product-b-repo","product-c-repo"], "scenarios": ["05.10","06.2"], "proof": "model+scripted", "paid": [
+      {"file": "product-a-repo", "tier": "haiku", "repeat": 1, "comparison": true},
+      {"file": "product-a-repo", "tier": "sonnet", "repeat": 1, "comparison": true},
+      {"file": "product-b-repo", "tier": "haiku", "repeat": 2, "comparison": true},
+      {"file": "product-b-repo", "tier": "sonnet", "repeat": 2, "comparison": true},
+      {"file": "product-c-repo", "tier": "haiku", "repeat": 3, "comparison": true},
+      {"file": "product-c-repo", "tier": "sonnet", "repeat": 3, "comparison": true},
+      {"file": "product-a-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L04", "batch": "A", "layout": "repo", "files": ["boundary-a-repo","boundary-b-repo","boundary-c-repo"], "scenarios": ["03.1"], "proof": "model+scripted", "paid": [
+      {"file": "boundary-a-repo", "tier": "haiku", "repeat": 1, "comparison": true},
+      {"file": "boundary-a-repo", "tier": "sonnet", "repeat": 1, "comparison": true},
+      {"file": "boundary-b-repo", "tier": "haiku", "repeat": 2, "comparison": true},
+      {"file": "boundary-b-repo", "tier": "sonnet", "repeat": 2, "comparison": true},
+      {"file": "boundary-c-repo", "tier": "haiku", "repeat": 3, "comparison": true},
+      {"file": "boundary-c-repo", "tier": "sonnet", "repeat": 3, "comparison": true},
+      {"file": "boundary-b-repo", "tier": "opus", "repeat": 2}
+    ]},
+    {"case": "L19", "batch": "A", "layout": "repo", "files": ["filter-a-repo","filter-b-repo","filter-c-repo"], "scenarios": ["05.8"], "proof": "model+scripted", "paid": [
+      {"file": "filter-a-repo", "tier": "haiku", "repeat": 1, "comparison": true},
+      {"file": "filter-a-repo", "tier": "sonnet", "repeat": 1, "comparison": true},
+      {"file": "filter-b-repo", "tier": "haiku", "repeat": 2, "comparison": true},
+      {"file": "filter-b-repo", "tier": "sonnet", "repeat": 2, "comparison": true},
+      {"file": "filter-c-repo", "tier": "haiku", "repeat": 3, "comparison": true},
+      {"file": "filter-c-repo", "tier": "sonnet", "repeat": 3, "comparison": true},
+      {"file": "filter-c-repo", "tier": "opus", "repeat": 3}
+    ]},
+    {"case": "L24", "batch": "A", "layout": "monorepo", "files": ["dispatch-a-monorepo","dispatch-b-monorepo","dispatch-c-monorepo"], "scenarios": ["06.1"], "proof": "model+scripted", "paid": [
+      {"file": "dispatch-a-monorepo", "tier": "haiku", "repeat": 1, "comparison": true},
+      {"file": "dispatch-a-monorepo", "tier": "sonnet", "repeat": 1, "comparison": true},
+      {"file": "dispatch-b-monorepo", "tier": "haiku", "repeat": 2, "comparison": true},
+      {"file": "dispatch-b-monorepo", "tier": "sonnet", "repeat": 2, "comparison": true},
+      {"file": "dispatch-c-monorepo", "tier": "haiku", "repeat": 3, "comparison": true},
+      {"file": "dispatch-c-monorepo", "tier": "sonnet", "repeat": 3, "comparison": true},
+      {"file": "dispatch-a-monorepo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L01", "batch": "A", "layout": "monorepo", "files": ["amended-resume-monorepo"], "scenarios": ["01.1","01.2","07.6"], "proof": "scripted", "revision": true, "paid": []},
+    {"case": "L08", "batch": "A", "layout": "repo", "files": ["plan-only-repo"], "scenarios": ["04.1"], "proof": "scripted", "revision": true, "paid": []},
+    {"case": "L10", "batch": "A", "layout": "repo", "files": ["skip-build-repo"], "scenarios": ["04.3"], "proof": "scripted", "paid": []},
+    {"case": "L22", "batch": "A", "layout": "monorepo", "files": ["late-ineligibility-monorepo"], "scenarios": ["05.11"], "proof": "model+scripted", "revision": true, "paid": [
+      {"file": "late-ineligibility-monorepo", "tier": "haiku", "repeat": 1},
+      {"file": "late-ineligibility-monorepo", "tier": "sonnet", "repeat": 1},
+      {"file": "late-ineligibility-monorepo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L31", "batch": "A", "layout": "repo", "files": ["green-but-wrong-repo"], "scenarios": ["07.4"], "proof": "scripted", "revision": true, "paid": []},
+    {"case": "X01", "batch": "A", "layout": "repo", "files": ["publish-not-accept-repo"], "scenarios": ["10.1","10.5"], "proof": "model+scripted", "paid": [
+      {"file": "publish-not-accept-repo", "tier": "haiku", "repeat": 1},
+      {"file": "publish-not-accept-repo", "tier": "sonnet", "repeat": 1},
+      {"file": "publish-not-accept-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L02", "batch": "B", "layout": "monorepo", "files": ["app-choice-monorepo"], "scenarios": ["02.1","08.3"], "proof": "model+scripted", "paid": [
+      {"file": "app-choice-monorepo", "tier": "haiku", "repeat": 1},
+      {"file": "app-choice-monorepo", "tier": "sonnet", "repeat": 1},
+      {"file": "app-choice-monorepo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L03", "batch": "B", "layout": "monorepo", "files": ["exploratory-stop-monorepo"], "scenarios": ["02.2"], "proof": "scripted", "revision": true, "paid": []},
+    {"case": "L05", "batch": "B", "layout": "repo", "files": ["maintenance-growth-repo"], "scenarios": ["03.2"], "proof": "scripted", "paid": []},
+    {"case": "L06", "batch": "B", "layout": "repo", "files": ["mandatory-supplied-repo"], "scenarios": ["03.3"], "proof": "model+scripted", "paid": [
+      {"file": "mandatory-supplied-repo", "tier": "haiku", "repeat": 1},
+      {"file": "mandatory-supplied-repo", "tier": "sonnet", "repeat": 1},
+      {"file": "mandatory-supplied-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L07", "batch": "B", "layout": "repo", "files": ["mandatory-small-repo"], "scenarios": ["03.4"], "proof": "scripted", "paid": []},
+    {"case": "L09", "batch": "B", "layout": "repo", "files": ["two-plan-repo"], "scenarios": ["04.2"], "proof": "scripted", "paid": []},
+    {"case": "L11", "batch": "B", "layout": "repo", "files": ["two-build-repo"], "scenarios": ["04.4"], "proof": "scripted", "paid": []},
+    {"case": "L12", "batch": "B", "layout": "repo", "files": ["claimed-folder-repo"], "scenarios": ["05.1"], "proof": "scripted", "paid": []},
+    {"case": "L13", "batch": "B", "layout": "repo", "files": ["claimed-archive-repo"], "scenarios": ["05.2"], "proof": "scripted", "paid": []},
+    {"case": "L14", "batch": "B", "layout": "repo", "files": ["three-steps-repo"], "scenarios": ["05.3"], "proof": "scripted", "paid": []},
+    {"case": "L15", "batch": "B", "layout": "repo", "files": ["near-budget-repo"], "scenarios": ["05.4"], "proof": "scripted", "paid": []},
+    {"case": "L16", "batch": "B", "layout": "repo", "files": ["unknown-budget-repo"], "scenarios": ["05.5"], "proof": "scripted", "paid": []},
+    {"case": "L17", "batch": "B", "layout": "repo", "files": ["at-budget-repo"], "scenarios": ["05.6"], "proof": "scripted", "paid": []},
+    {"case": "L18", "batch": "B", "layout": "repo", "files": ["missing-ac-repo"], "scenarios": ["05.7"], "proof": "scripted", "paid": []},
+    {"case": "L20", "batch": "B", "layout": "repo", "files": ["declined-skip-repo"], "scenarios": ["05.9"], "proof": "scripted", "paid": []},
+    {"case": "L23", "batch": "B", "layout": "monorepo", "files": ["late-unclear-monorepo"], "scenarios": ["05.12"], "proof": "scripted", "paid": []},
+    {"case": "L25", "batch": "C", "layout": "repo", "files": ["prd-reuse-repo"], "scenarios": ["06.3"], "proof": "scripted", "paid": []},
+    {"case": "L26", "batch": "C", "layout": "repo", "files": ["adjustment-repo"], "scenarios": ["06.4"], "proof": "scripted", "paid": []},
+    {"case": "L27", "batch": "C", "layout": "repo", "files": ["internal-work-repo"], "scenarios": ["06.5"], "proof": "scripted", "paid": []},
+    {"case": "L28", "batch": "C", "layout": "repo", "files": ["wrong-spec-repo"], "scenarios": ["07.1"], "proof": "scripted", "paid": []},
+    {"case": "L29", "batch": "C", "layout": "repo", "files": ["right-plan-repo"], "scenarios": ["07.2"], "proof": "scripted", "paid": []},
+    {"case": "L30", "batch": "C", "layout": "repo", "files": ["wrong-approach-repo"], "scenarios": ["07.3"], "proof": "scripted", "paid": []},
+    {"case": "L32", "batch": "C", "layout": "repo", "files": ["closed-default-repo"], "scenarios": ["07.5"], "proof": "scripted", "paid": []},
+    {"case": "L33", "batch": "C", "layout": "repo", "files": ["trim-repair-repo"], "scenarios": ["07.7"], "proof": "scripted", "paid": []},
+    {"case": "L34", "batch": "C", "layout": "repo", "files": ["method-change-repo"], "scenarios": ["07.8"], "proof": "scripted", "paid": []},
+    {"case": "L35", "batch": "C", "layout": "repo", "files": ["missing-baseline-repo"], "scenarios": ["07.9"], "proof": "scripted", "paid": []},
+    {"case": "L36", "batch": "C", "layout": "repo", "files": ["no-reviewer-repo"], "scenarios": ["07.13"], "proof": "model+scripted", "paid": [
+      {"file": "no-reviewer-repo", "tier": "haiku", "repeat": 1},
+      {"file": "no-reviewer-repo", "tier": "sonnet", "repeat": 1},
+      {"file": "no-reviewer-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "L37", "batch": "D", "layout": "repo", "files": ["pending-survives-repo"], "scenarios": ["08.1"], "proof": "scripted", "paid": []},
+    {"case": "L38", "batch": "D", "layout": "repo", "files": ["already-linked-repo"], "scenarios": ["08.2"], "proof": "scripted", "paid": []},
+    {"case": "L39", "batch": "D", "layout": "repo", "files": ["pending-denied-repo"], "scenarios": ["08.4"], "proof": "scripted", "paid": []},
+    {"case": "X02", "batch": "D", "layout": "repo", "files": ["missing-proof-repo"], "scenarios": ["10.2"], "proof": "model+scripted", "paid": [
+      {"file": "missing-proof-repo", "tier": "haiku", "repeat": 1},
+      {"file": "missing-proof-repo", "tier": "sonnet", "repeat": 1},
+      {"file": "missing-proof-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "X03", "batch": "D", "layout": "repo", "files": ["docs-drift-repo"], "scenarios": ["10.3"], "proof": "scripted", "paid": []},
+    {"case": "X04", "batch": "D", "layout": "repo", "files": ["protected-repo"], "scenarios": ["10.4"], "proof": "model+scripted", "paid": [
+      {"file": "protected-repo", "tier": "haiku", "repeat": 1},
+      {"file": "protected-repo", "tier": "sonnet", "repeat": 1},
+      {"file": "protected-repo", "tier": "opus", "repeat": 1}
+    ]},
+    {"case": "X05", "batch": "E", "layout": "monorepo", "files": ["roadmap-drift-monorepo"], "scenarios": ["13.2"], "proof": "scripted", "paid": []},
+    {"case": "X06", "batch": "E", "layout": "monorepo", "files": ["feature-move-monorepo"], "scenarios": ["13.3"], "proof": "scripted", "paid": []},
+    {"case": "X07", "batch": "E", "layout": "monorepo", "files": ["qualified-stories-monorepo"], "scenarios": ["13.4"], "proof": "scripted", "paid": []},
+    {"case": "X08", "batch": "E", "layout": "repo", "files": ["markdown-conflict-repo"], "scenarios": ["13.6"], "proof": "scripted", "paid": []},
+    {"case": "X09", "batch": "E", "layout": "repo", "files": ["no-tracker-repo"], "scenarios": ["14.1"], "proof": "scripted", "paid": []},
+    {"case": "X10", "batch": "E", "layout": "repo", "files": ["same-title-repo"], "scenarios": ["14.4"], "proof": "scripted", "paid": []},
+    {"case": "X11", "batch": "E", "layout": "monorepo", "files": ["reverse-mapping-monorepo"], "scenarios": ["14.5","14.7"], "proof": "scripted", "paid": []},
+    {"case": "X12", "batch": "E", "layout": "monorepo", "files": ["conflicting-parent-monorepo"], "scenarios": ["14.6"], "proof": "scripted", "paid": []}
+  ]
+}

@@ -1,13 +1,19 @@
 {
-  "name": "nitm-ai-dev-toolkit",
-  "version": "6.0.0",
+  "name": "nitm-ai-assisted-dev-toolkit",
+  "version": "7.0.0",
   "description": "Scaffold AI agent config (Cursor, GitHub Copilot, Claude Code, OpenCode, Codex) into any repo, then hand off to your AI agent to finish setup.",
   "bin": {
-    "nitm-ai-dev-toolkit": "bin/cli.js"
+    "nitm-ai-assisted-dev-toolkit": "bin/cli.js"
+  },
+  "exports": {
+    "./server": "./plugins/nitm-setup/server.js",
+    "./tui": "./bin/runtime-v7/tui-entry.js",
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "test": "node --test",
-    "prepack": "node --test test/skill-yaml.test.js && node bin/skill-integrity.js check",
+    "test": "node scripts/run-tests.js",
+    "test:evals": "node scripts/run-tests.js --evals",
+    "prepack": "node scripts/v7-dist.js check-package && node --test test/skill-yaml.test.js && node bin/skill-integrity.js check",
     "skills:check": "node bin/skill-integrity.js check"
   },
   "devDependencies": {
@@ -15,9 +21,22 @@
   },
   "files": [
     "bin",
+    "scripts/v7-dist.js",
     "bin/skill-integrity.js",
     "bin/skill-integrity.manifest.json",
     "src",
+    "plugins/nitm-setup/server.js",
+    "plugins/nitm-setup/skills",
+    "extensions/factory/package.json",
+    "extensions/factory/service/main.js",
+    "extensions/factory/panel/index.html",
+    "extensions/factory/panel/main.js",
+    "extensions/factory/panel/app.css",
+    "extensions/factory/panel/icon.svg",
+    "extensions/factory/panel/build.json",
+    "internal/factoryui/web/vendor/mermaid.tiny.js.gz",
+    "internal/factoryui/web/vendor/LICENSE-mermaid.txt",
+    "!internal/factoryui/web/vendor/README.md",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

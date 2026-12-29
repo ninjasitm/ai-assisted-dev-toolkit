@@ -6,13 +6,13 @@
     {
       "id": "fix-applicability",
       "file": ".claude/prompt-snippets/implement-fixes.md",
-      "must": ["Determine whether C applies using \\[fit-review Applicability\\]\\(\\.\\./rules-snippets/fit-review\\.md#applicability\\)"]
+      "must": ["C and D apply only with an accepted spec or plan \\(\\[fit-review Applicability\\]\\(\\.\\./rules-snippets/fit-review\\.md#applicability\\)\\)"]
     },
     {
       "id": "approach-C-check",
       "file": ".claude/prompt-snippets/implement.md",
-      "must": ["\\*\\*Approach goal-fit check C \\(before the first build of a task, where C applies", "Run goal-fit check C with its brief", "Oracle when it is available read-only, otherwise a fresh reviewer\\. The planner's self-review does not count\\."],
-      "after": [["Approach goal-fit check C (before the first build of a task", "**Round 1 (build):**"]]
+      "must": ["\\*\\*Approach goal-fit check C \\(before a task's first build\\)\\.\\*\\*", "Run goal-fit check C with its brief", "Oracle when it is available read-only, otherwise a fresh reviewer\\. The planner's self-review does not count\\."],
+      "after": [["Approach goal-fit check C (before", "**Round 1 (build):**"]]
     },
     {
       "id": "fix-builder-with-note",
@@ -24,8 +24,8 @@
     {
       "id": "implementation-D",
       "file": ".claude/prompt-snippets/implement-fixes.md",
-      "must": ["Implementation review D: where D applies \\(fit-review Applicability\\)", "run it immediately after the builder declares done, before verification and code review", "again after every repair"],
-      "after": [["Dispatch one builder with the bug report", "Implementation review D: where D applies"], ["Implementation review D: where D applies", "- Verify: rerun"], ["- Verify: rerun", "- Review: the independent read-only reviewer"]]
+      "must": ["Implementation review D: with an accepted spec or plan", "run it immediately after the builder declares done, before verification and code review", "again after every repair"],
+      "after": [["Dispatch one builder with the bug report", "Implementation review D: with an accepted"], ["Implementation review D: with an accepted", "- Verify: rerun"], ["- Verify: rerun", "- Review: the independent read-only reviewer"]]
     }
   ]
 }

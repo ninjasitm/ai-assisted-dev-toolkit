@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Orchestration guidance: the shared contract in root AGENTS.md and both template AGENTS layouts, the
 // canonical workflow in the subagent-workflow snippet (identical in both layouts), and the dispatch skill.
 // Checks that the required rules exist and that the stale "Sequential (default)" wording is gone. It does
@@ -64,7 +65,7 @@ for (const layout of LAYOUTS) {
   test(`orchestration: ${layout} Factory paragraph requires independent goal-fit and blocks single-session switching`, () => {
     const s = read(`${layout}/AGENTS.md`);
     assert.match(s, /Spec and plan goal-fit checks \(A and B\) are run by an independent Oracle or read-only reviewer/);
-    assert.match(s, /Single-session role switching, including the Codex fallback, does not satisfy that and blocks these gates/);
+    assert.match(s, /Single-session role switching, even as the Codex fallback, does not satisfy that and blocks these gates/);
     assert.match(s, /Spec and plan confirmations stay mandatory human steps in every approval mode/);
   });
 
@@ -148,8 +149,8 @@ for (const layout of LAYOUTS) {
   test(`orchestration: ${layout} snippet's model-fallback blocker is scoped to the affected task`, () => {
     const s = read(`${layout}/${SNIPPET}`);
     assert.doesNotMatch(s, /stop, report the blocker, and ask the user which model to use/);
-    assert.match(s, /the affected task is reported BLOCKED with the question of which model to use/);
-    assert.match(s, /Its dependents stop; independent authorized work continues/);
+    assert.match(s, /BLOCKED asks which model to use/);
+    assert.match(s, /its dependents stop and independent authorized work continues/);
   });
 
   test(`orchestration: ${layout} snippet's batch-continuation cross-references the blocker boundary`, () => {
@@ -218,8 +219,8 @@ test('plan review propagation: repo reviewer agent keeps its read-only snippet r
 
 test('plan review propagation: repo instructions wrapper summary names the consequential-plan exception only', () => {
   const s = read('src/repo/.github/instructions/subagent-workflow.instructions.md');
-  assert.match(s, /use single agent only for focused single-file tasks without a consequential execution plan \(the plan goal-fit check \(B\) applies to those\)/);
-  assert.match(s, /Follow the rules defined in \[\.claude\/rules-snippets\/subagent-workflow\.md\]/);
+  assert.match(s, /use a single agent only for focused single-file tasks without a consequential execution plan \(the plan goal-fit check \(B\) applies to those\)/);
+  assert.match(s, /Read and follow \[\.claude\/rules-snippets\/subagent-workflow\.md\]/);
 });
 
 for (const layout of LAYOUTS) {

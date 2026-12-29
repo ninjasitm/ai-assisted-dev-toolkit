@@ -1,0 +1,442 @@
+'use strict';
+
+require('./helpers/tmp-clean.js');
+// The OpenChamber panel adapter: project switches, late replies and host refusals.
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const ROOT = path.join(__dirname, '..');
+let dir;
+let panel;
+let createClient;
+
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-ui-panel-'));
+  const put = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  };
+  put('package.json', '{"type":"module"}');
+  for (const name of ['internal/factoryui/web/app/client.js', 'internal/factoryui/web/app/diagram.js', 'internal/factoryui/web/app/diagram-frame.js', 'extensions/factory/src/panel.js']) put(name, fs.readFileSync(path.join(ROOT, name), 'utf8'));
+  put('internal/factoryui/web/app/app.js', 'export function start() {}');
+  put('node_modules/@openchamber/sdk/package.json', '{"type":"module","exports":"./index.js"}');
+  put('node_modules/@openchamber/sdk/index.js', 'export function connectHost() {}');
+  panel = await import(pathToFileURL(path.join(dir, 'extensions/factory/src/panel.js')).href);
+  ({ createClient } = await import(pathToFileURL(path.join(dir, 'internal/factoryui/web/app/client.js')).href));
+});
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const BODY = { job: '001-demo', incarnation: 'inc-a', decisionID: 'd1', viewedDigest: 'sha256:a', replyID: 'ui-1', answer: { selected: ['approve'], feedback: '' } };
+const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+function host({ directory = '/a', features = { serviceBytes: true } } = {}) {
+  const listeners = [];
+  const double = {
+    calls: [],
+    hold: null, // a promise the next reply waits for
+    error: null,
+    onReady(fn) { queueMicrotask(() => fn({ directory, features })); return () => {}; },
+    onDirectory(fn) { listeners.push(fn); return () => {}; },
+    switch(next) { listeners.forEach((fn) => fn(next)); },
+    async serviceRequest(payload) {
+      double.calls.push(payload);
+      const project = payload.query.directory;
+      const { hold, error } = double;
+      double.hold = null;
+      double.error = null;
+      if (hold) await hold;
+      if (error) throw Object.assign(new Error(error), { code: error });
+      let value = { jobs: [{ id: '001-demo', incarnation: `inc-${project.slice(1)}` }], projectName: project };
+      if (payload.path === '/api/preferences') value = { writable: true, preferences: { theme: 'system', view: 'list', showClosed: false, collapsed: [] } };
+      if (payload.path === '/api/cleanup/preview') value = { digest: `sha256:${project.slice(1)}`, jobs: [] };
+      if (payload.path === '/api/answer') value = { replyID: 'ui-1', outcome: 'recorded' };
+      return { status: 200, bytes: new TextEncoder().encode(JSON.stringify(value)) };
+    },
+  };
+  return double;
+}
+const answers = (double) => double.calls.filter((c) => c.path === '/api/answer');
+const gate = () => { let open; const promise = new Promise((resolve) => { open = resolve; }); return { promise, open }; };
+
+describe('panel adapter', () => {
+  it('binds every request to the open project and passes incarnation only for files', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    await transport.document({ job: '001-demo', incarnation: 'inc-a', id: 'x' });
+    assert.deepEqual(double.calls.map((c) => c.query), [{ directory: '/a' }, { directory: '/a', incarnation: 'inc-a' }]);
+  });
+
+  it('calls nothing without a project, or without byte support', async () => {
+    for (const [options, code] of [[{ directory: null }, 'no_project'], [{ features: {} }, 'unsupported']]) {
+      const double = host(options);
+      await assert.rejects(panel.createPanelTransport(double).list(), { code });
+      assert.equal(double.calls.length, 0);
+    }
+  });
+
+  const writes = [
+    ['savePreferences', (t) => t.savePreferences({ theme: 'dark', view: 'list', showClosed: false, collapsed: [] }), false],
+    ['answer', (t) => t.answer(BODY), true],
+    ['runCleanup', (t) => t.runCleanup({ action: 'prune', all: false, abandoned: false, digest: 'sha256:a' }), false],
+  ];
+  for (const [name, write, uncertain] of writes) {
+    it(`${name}() sends nothing when the project changes before it leaves`, async () => {
+      for (const loaded of [true, false]) {
+        const double = host();
+        const transport = panel.createPanelTransport(double);
+        if (loaded) await transport.list();
+        const sent = write(transport); // when not loaded, the host has not said it is ready
+        if (loaded) double.switch('/b');
+        else queueMicrotask(() => double.switch('/b'));
+        await assert.rejects(sent, { code: 'project_changed', uncertain }, `loaded: ${loaded}`);
+        assert.equal(double.calls.filter((c) => c.method !== 'GET').length, 0);
+      }
+    });
+  }
+
+  it('runs a cleanup only in the project that previewed it', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    const choice = { action: 'prune', all: false, abandoned: false };
+    const { digest } = await transport.previewCleanup(choice);
+    double.switch('/b');
+    await assert.rejects(transport.runCleanup({ ...choice, digest }), { code: 'project_changed', uncertain: false });
+    assert.equal(double.calls.length, 1, 'only the preview was sent');
+    double.switch('/a');
+    await transport.runCleanup({ ...choice, digest });
+    assert.equal(double.calls[1].query.directory, '/a');
+  });
+
+  it('discards a reply that arrives after a project switch, even after switching back', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    const held = gate();
+    double.hold = held.promise;
+    const read = transport.list();
+    await tick();
+    double.switch('/b');
+    double.switch('/a');
+    held.open();
+    await assert.rejects(read, { code: 'project_changed', uncertain: false });
+  });
+
+  it('never retries an answer under another project', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    double.error = 'REQUEST_FAILED';
+    await assert.rejects(transport.answer(BODY), { uncertain: true });
+    double.switch('/b');
+    await assert.rejects(transport.answer(BODY), { code: 'project_changed', uncertain: true });
+    assert.equal(answers(double).length, 1, 'nothing was sent for the other project');
+    double.switch('/a');
+    assert.equal((await transport.answer(BODY)).outcome, 'recorded');
+    assert.equal(answers(double)[1].body, answers(double)[0].body);
+    assert.equal(answers(double)[1].query.directory, '/a');
+  });
+
+  it('does not send a first answer for a job read in another project', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    double.switch('/b');
+    await assert.rejects(transport.answer(BODY), { code: 'project_changed' });
+    assert.equal(answers(double).length, 0);
+  });
+
+  it('keeps an answer uncertain when the project changes while it is in flight', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    const held = gate();
+    double.hold = held.promise;
+    const sent = transport.answer(BODY);
+    await tick();
+    double.switch('/b');
+    held.open();
+    await assert.rejects(sent, { code: 'project_changed', uncertain: true });
+  });
+
+  it('separates refusals that sent nothing from lost replies', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    for (const [code, uncertain] of [['NO_SERVICE', false], ['NOT_GRANTED', false], ['SERVICE_FAILED', true], ['HOST_TIMEOUT', true], ['RESPONSE_TOO_LARGE', true]]) {
+      double.error = code;
+      await assert.rejects(transport.answer(BODY), { status: 0, uncertain }, code);
+    }
+  });
+
+  it('clears the old project at once and drops its late views', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    try {
+      await tick();
+      assert.equal(client.getState().view.projectName, '/a');
+      assert.equal(client.getState().paired, true);
+      const held = gate();
+      double.hold = held.promise;
+      const late = client.refresh();
+      await tick();
+      const seen = [];
+      client.subscribe((state) => seen.push(state.view?.projectName ?? null));
+      double.switch('/b');
+      held.open();
+      await late;
+      await tick();
+      assert.equal(seen[0], null);
+      assert.ok(!seen.includes('/a'));
+      assert.equal(client.getState().view.projectName, '/b');
+      double.switch(null);
+      await tick();
+      assert.equal(client.getState().view, null);
+      assert.equal(client.getState().stale, false);
+      assert.equal(client.getState().error.code, 'no_project');
+    } finally { client.dispose(); }
+  });
+});
+
+describe('sending a fix to the chat', () => {
+  const PROMPT = 'Fill the blanks. Show me the change before making it.';
+  const gap = { id: 'files.placeholders', prompt: PROMPT };
+
+  async function open({ session = { id: 's1', title: 'Tidy up', busy: false }, gaps = [gap], sent = 'sent' } = {}) {
+    const double = host();
+    let toDirectory;
+    let toSession;
+    // Every chat OpenChamber knows, and the folder each belongs to. Project a has a worktree.
+    Object.assign(double, { sends: [], gaps, sent, refuse: null, wait: null, deny: null, folders: { s1: '/a', s2: '/a', sW: '/a/.worktrees/x', sB: '/b' } });
+    double.listProjects = async () => {
+      if (double.deny) throw Object.assign(new Error(double.deny), { code: double.deny });
+      return { kind: 'projects', state: double.projects ?? 'ready', projects: [{ id: 'pa', directory: '/a' }, { id: 'pb', directory: '/b' }] };
+    };
+    // `state` and `covered` let a test serve a list that isn't ready, or one that misses a folder.
+    Object.assign(double, { state: 'ready', covered: ['/a', '/a/.worktrees/x', '/b'] });
+    double.listSessions = async (projectId) => {
+      const mine = (dir) => dir.startsWith(projectId === 'pa' ? '/a' : '/b');
+      return { kind: 'sessions', projectId, state: double.state, coverage: double.covered.filter(mine).map((directory) => ({ directory, state: double.state })),
+        sessions: Object.entries(double.folders).filter(([, dir]) => mine(dir)).map(([id, directory]) => ({ id, directory })) };
+    };
+    double.onDirectory = (fn) => { toDirectory = fn; return () => {}; };
+    double.onSession = (fn) => { toSession = fn; fn(session); return () => {}; };
+    double.onReady = (fn) => { queueMicrotask(() => fn({ directory: '/a', features: { serviceBytes: true }, session })); return () => {}; };
+    double.switch = (next) => toDirectory(next);
+    double.talk = (next) => toSession(next);
+    double.serviceRequest = async () => ({ status: 200, bytes: new TextEncoder().encode(JSON.stringify({ setup: { gaps: double.gaps } })) });
+    double.prompt = async (request) => {
+      double.sends.push(request);
+      await double.wait;
+      if (double.refuse) throw Object.assign(new Error(double.refuse), { code: double.refuse });
+      return { sent: double.sent };
+    };
+    const transport = panel.createPanelTransport(double);
+    await transport.evals();
+    const fix = transport.fix(gap.id);
+    await tick();
+    return { double, transport, fix };
+  }
+  const B = { id: 'sB', title: 'B work', busy: false };
+  const A = { id: 's1', title: 'Tidy up', busy: false };
+  // Project b's checks are read (the same prompt, the worst case) and a fix is opened there.
+  async function inB(transport) {
+    await transport.evals();
+    const fix = transport.fix(gap.id);
+    await tick();
+    return fix;
+  }
+
+  it('sends the prompt of a check to the named chat, and says sent only for sent', async () => {
+    const { double, transport, fix } = await open();
+    assert.deepEqual(transport.chat(fix), { session: 's1', title: 'Tidy up' });
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { sent: true });
+    assert.deepEqual(double.sends, [{ text: PROMPT, send: true }]);
+    for (const [sent, why] of [['no-model', 'no-model'], ['skipped', 'skipped'], ['failed', 'failed']]) {
+      double.sent = sent;
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why }, sent);
+    }
+  });
+
+  it('turns a host refusal into a reason, and an unanswered send into an unknown one', async () => {
+    const { double, transport, fix } = await open();
+    for (const [code, why] of [['SESSION_BUSY', 'busy'], ['NO_SESSION', 'none'], ['NOT_GRANTED', 'denied'], ['UNSUPPORTED', 'unsupported'], ['HOST_REJECTED', 'failed'], ['HOST_TIMEOUT', 'unknown'], ['SOMETHING_NEW', 'unknown']]) {
+      double.refuse = code;
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why }, code);
+    }
+  });
+
+  it('takes no text from the page: only a check it read can be named', async () => {
+    const { double, transport } = await open();
+    assert.equal(transport.fix('anything else'), null);
+    assert.deepEqual(await transport.sendFix({ id: gap.id, prompt: 'rm -rf', directory: '/a' }, 's1'), { why: 'changed' });
+    assert.equal(double.sends.length, 0);
+  });
+
+  it('forgets the chat when the folder changes: b is never sent to a’s chat', async () => {
+    const { double, transport } = await open();
+    double.switch('/b'); // the folder only, no chat notice yet
+    const fix = await inB(transport);
+    assert.deepEqual(transport.chat(fix), { why: 'none' });
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'none' });
+    assert.equal(double.sends.length, 0);
+  });
+
+  const orders = [
+    ['the folder, then the chat', (d) => { d.switch('/b'); d.talk(B); }, 'sB'],
+    ['the chat, then the folder', (d) => { d.talk(B); d.switch('/b'); }, null],
+    ['only the folder', (d) => { d.switch('/b'); }, null],
+    ['only the chat', (d) => { d.talk(B); }, null],
+    ['both, twice each', (d) => { d.switch('/b'); d.talk(B); d.switch('/b'); d.talk(B); }, 'sB'],
+    ['a late notice from the old project', (d) => { d.switch('/b'); d.talk(B); d.talk(A); }, null],
+    ['only a late notice from the old project', (d) => { d.switch('/b'); d.talk(A); }, null],
+    ['a late notice of another old chat', (d) => { d.switch('/b'); d.talk({ id: 's2', title: 'Older', busy: false }); }, null],
+  ];
+  for (const [name, events, allowed] of orders) {
+    it(`sends only to a chat of the folder shown: ${name}`, async () => {
+      const { double, transport, fix: before } = await open();
+      events(double);
+      await tick();
+      const fix = await inB(transport);
+      for (const id of ['s1', 's2', 'sB']) {
+        const result = fix ? await transport.sendFix(fix, id) : null;
+        if (id === allowed) assert.deepEqual(result, { sent: true }, id);
+        else assert.ok(!result?.sent, `${id} must not get it: ${JSON.stringify(result)}`);
+      }
+      assert.equal(double.sends.length, allowed ? 1 : 0);
+      // "only the chat" never left project a; a fix opened before a switch is dead in every other order.
+      if (name !== 'only the chat') assert.deepEqual(await transport.sendFix(before, 's1'), { why: 'elsewhere' });
+    });
+  }
+
+  it('never sends a fix opened before a switch, even back in its own project', async () => {
+    const { double, transport, fix } = await open();
+    double.switch('/b');
+    double.switch('/a');
+    double.talk(A);
+    await inB(transport); // reads project a again
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'elsewhere' });
+    assert.equal(double.sends.length, 0);
+  });
+
+  it('asks the session list again at the click, and sends nothing it cannot confirm', async () => {
+    const { double, transport, fix } = await open();
+    for (const change of [(d) => { d.folders.s1 = '/a/.worktrees/x'; }, (d) => { delete d.folders.s1; }]) {
+      change(double);
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'none' });
+    }
+    double.folders.s1 = '/a';
+    for (const [code, why] of [['NOT_GRANTED', 'denied'], ['UNSUPPORTED', 'unsupported'], ['HOST_TIMEOUT', 'unconfirmed']]) {
+      double.deny = code;
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why }, code);
+    }
+    assert.equal(double.sends.length, 0);
+  });
+
+  // The records are all there and right: only the state of the list differs.
+  const notReady = [
+    ['a loading list', (d) => { d.state = 'loading'; }, 'loading'],
+    ['a failed list', (d) => { d.state = 'error'; }, 'unconfirmed'],
+    ['a ready list that does not cover the folder', (d) => { d.covered = ['/b']; }, 'unconfirmed'],
+    ['a loading project list', (d) => { d.projects = 'loading'; }, 'loading'],
+    ['a failed project list', (d) => { d.projects = 'error'; }, 'unconfirmed'],
+  ];
+  for (const [name, spoil, why] of notReady) {
+    it(`takes no folder from ${name}`, async () => {
+      const { double, transport, fix } = await open();
+      spoil(double);
+      // Ready when the fix was opened, not at the click.
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why });
+      assert.deepEqual(transport.chat(fix), { why });
+      // Nor when the fix is opened.
+      const again = transport.fix(gap.id);
+      await tick();
+      assert.deepEqual(transport.chat(again), { why });
+      assert.deepEqual(await transport.sendFix(again, 's1'), { why });
+      assert.equal(double.sends.length, 0);
+      transport.dispose();
+    });
+  }
+
+  it('waits while the list loads, and is ready once it is', async () => {
+    const { double, transport } = await open();
+    double.state = 'loading';
+    const fix = transport.fix(gap.id);
+    await tick();
+    let told = 0;
+    transport.onChat(() => { told += 1; });
+    double.state = 'ready';
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    assert.ok(told > 0);
+    assert.deepEqual(transport.chat(fix), { session: 's1', title: 'Tidy up' });
+    transport.dispose();
+  });
+
+  it('checks everything again after the session list answers', async () => {
+    for (const change of [(d) => d.switch('/b'), (d) => d.talk(null), (d) => d.talk({ id: 's2', title: 'Other', busy: false }), (d) => d.talk({ ...A, busy: true })]) {
+      const { double, transport, fix } = await open();
+      const list = double.listProjects;
+      const held = gate();
+      double.listProjects = async () => { await held.promise; return list(); };
+      const sending = transport.sendFix(fix, 's1');
+      change(double);
+      held.open();
+      assert.ok((await sending).why);
+      assert.equal(double.sends.length, 0);
+    }
+  });
+
+  it('checks the chat again at the click', async () => {
+    const { double, transport, fix } = await open();
+    double.talk({ id: 's2', title: 'Other', busy: false });
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'switched' });
+    double.talk({ id: 's1', title: 's1', busy: true });
+    assert.deepEqual(transport.chat(fix), { session: 's1', title: '', why: 'busy' });
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'busy' });
+    double.talk(null);
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'none' });
+    double.talk({ id: 's1', title: 'Tidy up', busy: false });
+    // A chat in another project or worktree moves the panel's folder.
+    for (const elsewhere of ['/b', '/a/.worktrees/x', null]) {
+      double.switch(elsewhere);
+      assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'elsewhere' }, String(elsewhere));
+      assert.equal(transport.fix(gap.id), null);
+    }
+    assert.equal(double.sends.length, 0);
+  });
+
+  it('refuses a prompt that a later check changed, or that the host would cut', async () => {
+    const { double, transport, fix } = await open();
+    double.gaps = [{ ...gap, prompt: 'Different now.' }];
+    await transport.checkSetup();
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'changed' });
+    for (const [length, why] of [[16001, 'long'], [16000, undefined]]) {
+      double.gaps = [{ ...gap, prompt: 'x'.repeat(length) }];
+      await transport.checkSetup();
+      assert.equal(transport.chat(transport.fix(gap.id)).why, why, String(length));
+    }
+    assert.equal(double.sends.length, 0);
+  });
+
+  it('sends once however often it is asked while sending', async () => {
+    const { double, transport, fix } = await open();
+    const held = gate();
+    double.wait = held.promise;
+    const first = transport.sendFix(fix, 's1');
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'sending' });
+    held.open();
+    assert.deepEqual(await first, { sent: true });
+    assert.equal(double.sends.length, 1);
+  });
+
+  it('says so on a host without the method', async () => {
+    const { double, transport, fix } = await open();
+    delete double.prompt;
+    assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'unsupported' });
+  });
+});

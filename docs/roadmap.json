@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "initiatives": [
+    {
+      "id": "I-1",
+      "title": "Recommend skill improvements and new skills for each project from its own history and performance",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Improve existing skills and recommend changes for the project, based on historical behavior and performance",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Identify new skills that could help the project",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-2",
+      "title": "Set up, upgrade and look after a project visually in the app, from a new dashboard page",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Setup banner on the dashboard while bootstrap isn't finished, with every bootstrap step to go through",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Side-by-side comparison of toolkit files that would change, with both sides scrolling together and a choice per file",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Automatic bootstrap that stops only for questions and key decisions, such as the file comparison and production setup",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Checklist for setup decisions: AI tools, project facts with their source, issue tracker, deployment and merging per environment, Factory settings, agent permissions, Analytics",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Toolkit version on the dashboard: installed and latest version, what's new, preview, upgrade and undo",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "Review after an upgrade: customized files by group, and skills that could be shortened, each compared with the original",
+          "dependsOn": [
+            "P-3"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-8",
+          "title": "Health check with fixes: missing or outdated tools, unfinished setup, damaged or interrupted installs",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-9",
+          "title": "Manage what's installed: AI tools, features, skills that don't fit the project, unneeded files, and the plugins and app panel on this computer",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-3",
+      "title": "Report toolkit bugs from any project, with or without a GitHub account",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Command /nitm:report-bug: shows the full report with private details left out, then creates a GitHub issue through gh or a filled-in GitHub page",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Service for reports without a GitHub account: opens the issue under a bot account, with spam protection and its token kept on the service",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    }
+  ],
+  "features": []
+}

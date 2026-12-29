@@ -8,11 +8,11 @@
 
 ## Overview
 
-Brief summary of the implementation approach.
+Link each step and its tests to the applicable O → G → US → FR → AC chain and evidence, or to the authoritative source on a short route. Identify owners, dependencies, approvals and rollback. Plan-only work uses confirmed source criteria rather than a stale Spec.
+
+[Implementation approach.]
 
 ## Prerequisites
-
-Before starting implementation:
 
 - [ ] Feature spec approved
 - [ ] Design reviewed
@@ -29,10 +29,10 @@ Before starting implementation:
 
 ### Component Changes
 
-| Component       | Change Type  | Description       |
-| --------------- | ------------ | ----------------- |
-| {{COMPONENT_1}} | New/Modified | Brief description |
-| {{COMPONENT_2}} | New/Modified | Brief description |
+| Component | Change Type | Description |
+| --- | --- | --- |
+| {{COMPONENT_1}} | New/Modified | |
+| {{COMPONENT_2}} | New/Modified | |
 
 ## Implementation Steps
 
@@ -44,28 +44,21 @@ Before starting implementation:
 
 **Files:**
 
-- `path/to/file1.{{FILE_EXTENSION}}`
-- `path/to/file2.{{FILE_EXTENSION}}`
+- `path/to/file.{{FILE_EXTENSION}}`
 
 **Tasks:**
 
-- [ ] Task 1
-- [ ] Task 2
-- [ ] Task 3
+- [ ] Task
 
 **Notes:**
-Implementation details or considerations.
 
 #### Step 1.2: {{STEP_TITLE}}
 
 **Files:**
 
-- `path/to/file.{{FILE_EXTENSION}}`
-
 **Tasks:**
 
-- [ ] Task 1
-- [ ] Task 2
+- [ ] Task
 
 ### Phase 2: Core Implementation
 
@@ -75,12 +68,9 @@ Implementation details or considerations.
 
 **Files:**
 
-- `path/to/file.{{FILE_EXTENSION}}`
-
 **Tasks:**
 
-- [ ] Task 1
-- [ ] Task 2
+- [ ] Task
 
 ### Phase 3: Integration & Testing
 
@@ -94,8 +84,7 @@ Implementation details or considerations.
 
 **Tasks:**
 
-- [ ] Unit tests for component A
-- [ ] Unit tests for component B
+- [ ] Unit tests per component
 - [ ] Integration tests
 
 #### Step 3.2: Integration
@@ -110,63 +99,51 @@ Implementation details or considerations.
 
 ### Unit Tests
 
-| Test Case             | Component | Expected Outcome |
-| --------------------- | --------- | ---------------- |
-| Test case description | Component | Expected result  |
+| Test Case | Component | Expected Outcome |
+| --- | --- | --- |
+| | | |
 
 ### Integration Tests
 
-| Test Scenario        | Components | Expected Outcome |
-| -------------------- | ---------- | ---------------- |
-| Scenario description | A, B, C    | Expected result  |
+| Test Scenario | Components | Expected Outcome |
+| --- | --- | --- |
+| | | |
 
 ### Manual Testing
 
-- [ ] Test case 1: Description
-- [ ] Test case 2: Description
+- [ ] Test case
 
 ## Migration/Deployment
 
 ### Database Migrations
 
 ```bash
-# Migration commands
 {{MIGRATION_COMMAND}}
 ```
 
 ### Feature Flags
 
-If using feature flags:
-
-- Flag name: `feature_{{FEATURE_NAME}}`
-- Default: disabled
-- Enable for: specific users/environments
+If used: flag `feature_{{FEATURE_NAME}}`, default disabled, enabled for specific users/environments.
 
 ### Rollback Plan
 
-Steps to rollback if issues are discovered:
-
-1. Step 1
-2. Step 2
-3. Step 3
+1. Step
 
 ## Dependencies
 
 ### External Dependencies
 
-| Dependency   | Version | Purpose         |
-| ------------ | ------- | --------------- |
-| package-name | ^1.0.0  | Why it's needed |
+| Dependency | Version | Purpose |
+| --- | --- | --- |
+| | | |
 
 ### Internal Dependencies
 
-- Component/service this depends on
-
 ## Risks & Mitigations
 
-| Risk             | Mitigation Strategy |
-| ---------------- | ------------------- |
-| Risk description | How to address      |
+| Risk | Mitigation Strategy |
+| --- | --- |
+| | |
 
 ## Definition of Done
 
@@ -182,21 +159,19 @@ Steps to rollback if issues are discovered:
 
 ## Timeline
 
-| Phase               | Start Date | End Date | Status      |
-| ------------------- | ---------- | -------- | ----------- |
-| Phase 1: Foundation | {{DATE}}   | {{DATE}} | Not Started |
-| Phase 2: Core       | {{DATE}}   | {{DATE}} | Not Started |
-| Phase 3: Testing    | {{DATE}}   | {{DATE}} | Not Started |
-| Deployment          | {{DATE}}   | {{DATE}} | Not Started |
+| Phase | Start Date | End Date | Status |
+| --- | --- | --- | --- |
+| Phase 1: Foundation | {{DATE}} | {{DATE}} | Not Started |
+| Phase 2: Core | {{DATE}} | {{DATE}} | Not Started |
+| Phase 3: Testing | {{DATE}} | {{DATE}} | Not Started |
+| Deployment | {{DATE}} | {{DATE}} | Not Started |
 
 ## Notes
-
-Additional implementation notes, decisions made during development, or lessons learned.
 
 ---
 
 ## Progress Log
 
-| Date     | Update       |
-| -------- | ------------ |
+| Date | Update |
+| --- | --- |
 | {{DATE}} | Plan created |

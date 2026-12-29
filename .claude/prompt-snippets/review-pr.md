@@ -5,8 +5,8 @@ Conduct comprehensive code review for pull requests with structured fix tracking
 ## Usage
 
 ```bash
-/review-pr 42
-/review-pr https://github.com/{{REPO_OWNER}}/{{PROJECT_NAME}}/pull/42
+/nitm:review-pr 42
+/nitm:review-pr https://github.com/{{REPO_OWNER}}/{{PROJECT_NAME}}/pull/42
 ```
 
 ## Rules

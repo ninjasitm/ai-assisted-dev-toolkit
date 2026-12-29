@@ -1,13 +1,7 @@
 ---
 applyTo: "**/*"
-description: "Version control and commit conventions."
 ---
 
-# Version Control
+Read and follow [version-control](../rules-snippets/version-control.md) when committing or opening a PR.
 
-Follow the rules defined in [.claude/rules-snippets/version-control.md](../rules-snippets/version-control.md).
-
-Key points:
-- Use conventional commit format: `<type>(<scope>): <description>`.
-- Types: feat, fix, docs, refactor, test, chore, style, perf.
-- Include ticket reference when applicable.
+- Use conventional commits: `<type>(<scope>): <description>`.

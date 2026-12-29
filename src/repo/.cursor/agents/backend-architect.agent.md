@@ -1,5 +1,5 @@
 ---
-description: "Design and implement scalable, secure, and maintainable server-side systems."
+description: "Backend work whose design is still open: data models, storage, concurrency, system structure, including building it. Not for known fixes (tdd) or changes already decided (implementer)."
 globs:
 alwaysApply: agent
 ---

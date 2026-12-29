@@ -1,0 +1,8 @@
+{
+  "name": "nitm-setup",
+  "version": "7.0.0",
+  "description": "Sets up the toolkit in a project. Workflow skills are installed there.",
+  "author": {
+    "name": "ninjasitm"
+  }
+}

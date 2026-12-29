@@ -2,3 +2,4 @@
 - Use `{{PACKAGE_MANAGER}}` for package management.
 - {{TOOLING_RULE_1}}
 - {{TOOLING_RULE_2}}
+- Use workspace filters (`{{PACKAGE_MANAGER}} --filter={{APP_NAME_1}}`) for app-specific tasks.

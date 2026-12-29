@@ -1,3 +1,8 @@
+# Text keeps LF on every checkout; binary assets are never normalized.
+* text=auto eol=lf
+*.woff2 -text
+*.gz -text
+
 # Skill text keeps LF on every checkout (including core.autocrlf=true on Windows). text=auto lets git
 # detect binary helpers and leave their bytes untouched, so only text assets are normalized.
 # The reviewed skill manifest is always text with LF, so its digests never depend on the platform.

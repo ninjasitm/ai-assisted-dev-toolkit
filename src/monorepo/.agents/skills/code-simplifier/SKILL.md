@@ -5,105 +5,39 @@ description: "Use after coding sessions or before commits to analyze recently mo
 
 # Code Simplifier
 
-Analyzes recently modified code for simplification opportunities with mandatory peer review of suggestions.
+Find unnecessary complexity in recently modified code, without changing behavior. **Make no code changes; analyze and report.**
 
-**Purpose:** Reduce unnecessary complexity without changing behavior.
+## 1. Suggest
 
-**When to use:**
-- At the end of coding sessions
-- Before creating commits
-- Before code review
-- When code has become overly complex
+List files with `git status --short` and `git diff --name-only HEAD~3`. Look for needless nesting, redundancy, dead code, poor names and language anti-patterns. Record each as:
 
-**DO NOT make any code changes.** Only analyze and report.
+```markdown
+### [filename]
+1. [Line X]: [issue]
+   - Current: `[snippet]`
+   - Suggested: `[improved]`
+```
 
-## Process
+## 2. Peer review (mandatory)
 
-### Phase 1: Generate Suggestions
+Not every "simplification" is an improvement. Spawn a Staff Engineer reviewer subagent. For each suggestion it reads the actual code, checks the issue is real and the fix adds no new problem, and returns APPROVE, REJECT or MODIFY (valid issue, wrong fix).
 
-1. **Identify recently modified files:**
-   ```bash
-   git status --short
-   git diff --name-only HEAD~3
-   ```
+- **Reject:** only 2 occurrences of duplication (rule of three); the abstraction needs complex parameters; the "duplicates" differ on purpose; one complexity traded for another; current code is idiomatic for the framework or readable in context.
+- **Approve:** confirmed dead or unused code, 3+ identical patterns that can share a helper, a clear bug.
 
-2. **Analyze each file** for:
-   - Unnecessary complexity and nesting
-   - Redundant code
-   - Poor variable/function names
-   - Dead code
-   - Language-specific anti-patterns
-
-3. **Document suggestions:**
-   ```markdown
-   ### [filename]
-
-   **Issues found:** [count]
-
-   1. [Line X]: [Description of issue]
-      - Current: `[code snippet]`
-      - Suggested: `[improved code]`
-   ```
-
-### Phase 2: Peer Review (MANDATORY)
-
-After generating suggestions, spawn a reviewer subagent to validate each one. Not all "simplifications" are improvements.
-
-**Reviewer instructions:**
-
-For EACH suggestion:
-1. **Verify the claim** — Read the actual code. Is the issue real?
-2. **Evaluate the fix** — Does it introduce new problems?
-3. **Assign a verdict** — APPROVE, REJECT, or MODIFY
-
-**Rejection heuristics:**
-
-REJECT if:
-- Only 2 occurrences of "duplication" (rule of three — wait for 3+)
-- Abstraction would require complex parameters
-- Context is intentionally different across "duplicates"
-- The "fix" trades one complexity for another
-- Current code is idiomatic for the framework
-- Nested ternary is actually readable in context
-
-APPROVE if:
-- Confirmed dead code (unreachable branches)
-- Genuine unused functions/variables
-- 3+ identical patterns that could share a helper
-- Clear bug or logic error
-
-MODIFY if:
-- Valid issue but wrong solution proposed
-
-### Phase 3: Present Final Report
+## 3. Report
 
 ```markdown
 ## Code Simplification Report
 
 ### Suggestions
-
-[Phase 1 analysis]
+[Phase 1]
 
 ### Review Verdicts
-
 | # | Suggestion | Verdict | Action |
-|---|------------|---------|--------|
-| 1 | ... | APPROVE | ... |
-| 2 | ... | REJECT | Keep as-is |
 
 ### Final Recommendations
-
 Only APPROVED and MODIFIED items are actionable.
 ```
 
-## Integration with Pre-Commit Workflow
-
-```
-1. RUN TESTS
-2. RUN TYPECHECK
-3. CODE SIMPLIFIER     ← This skill (analyze + review)
-4. IMPLEMENT approved changes only
-5. CODE REVIEW
-6. RE-RUN TESTS
-7. COMMIT
-```
+Before commit: tests, typecheck, this skill, implement approved changes, code review, tests again, commit.
