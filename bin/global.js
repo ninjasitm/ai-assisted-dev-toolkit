@@ -1003,6 +1003,5 @@ function applyPlan(options) {
   }
 }
 
-const ensurePrivateDirectory = (dir) => directory(dir, true, true);
-module.exports = { locations, ensurePrivateDirectory, packaged, commandState, undoConfigCommand, receiptBackup, preview: reviewedOperation(previewPlan), resolvePreview: reviewedOperation(resolvePlan),
+module.exports = { locations, packaged, commandState, undoConfigCommand, receiptBackup, preview: reviewedOperation(previewPlan), resolvePreview: reviewedOperation(resolvePlan),
   apply: reviewedOperation(applyPlan), pendingProject, legacyState, completedGlobalUpgrade, restoreInstructions, explainPendingRefusal, undoConfig };

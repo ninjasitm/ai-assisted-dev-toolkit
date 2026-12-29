@@ -527,7 +527,7 @@ test('the pipe removes and answers with fresh facts', async (t) => {
   t.after(() => link.close());
   const wait = async (n) => { while (lines.length < n) await once(child.stdin, 'line'); return lines[n - 1]; };
   link.hello();
-  assert.deepEqual((await wait(1)).ops, ['setup.facts', 'setup.remove']);
+  assert.deepEqual((await wait(1)).ops, ['setup.facts', 'setup.remove', 'setup.mark']);
   let n = 0;
   const ask = (topics) => {
     n += 1;

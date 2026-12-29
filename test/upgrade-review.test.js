@@ -1,6 +1,7 @@
 'use strict';
 
 require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

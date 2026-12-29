@@ -121,3 +121,11 @@ test('packed v7 history updates project and rendered global files without trusti
   }
   assert.match(values(fs.readFileSync(customConfig, 'utf8'))['nitm:plan'], /Operator plan description/);
 });
+
+test('the release workflow never empties the history file while the script that reads it starts', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/publish.yml'), 'utf8');
+  const line = workflow.split('\n').find((l) => l.includes('scripts/v7-template-history.js'));
+  assert.ok(line);
+  assert.doesNotMatch(line, />\s*bin\/template-history\.json/);
+  assert.match(workflow, /mv "\$draft\/template-history\.json" bin\/template-history\.json/);
+});
