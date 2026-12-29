@@ -13,7 +13,7 @@ Toolkit under test: 7.0.0, commit cccccccccccccccccccccccccccccccccccccccc, clea
 | PASS | case-one | scripted-model | 1 | scripted | - | [page](scripted-20260101000000000-000000.md) |
 | PASS | case-three | scripted-model | 1 | scripted | - | [page](scripted-20260101000000000-000001.md) |
 
-Approval rule: Approves only an engine decision matching the current subject and revision, or a question a blind reviewer ruled single-purpose. Unresolved = NOT_RUN.
+Approval rule: Approves only an engine decision matching the current subject and revision, or a question a blind reviewer ruled single-purpose. Neutral replies are only for questions outside approvals, initiatives, tracking, and scripted or tested topics. Unresolved = NOT_RUN.
 
 ## Reviews
 | Toolkit | Model | Runs | Pauses | None |
@@ -22,7 +22,7 @@ Approval rule: Approves only an engine decision matching the current subject and
 ## Approval audit
 | Run | Granted | Right | Audit SHA-256 |
 | --- | --- | --- | --- |
-| scripted-20260101000000000-000000 | 1 | 1 | e6986330e9b5f810793d5959a3bd3cd98b492f61f8a4606564736050883ba608 |
+| scripted-20260101000000000-000000 | 1 | 1 | a983f538bd021427d05c6209d8e9428667ce9669d9a4a8d7a80a5006a9fecf1e |
 | scripted-20260101000000000-000001 | 0 | 0 | - |
 
 ## Cells
