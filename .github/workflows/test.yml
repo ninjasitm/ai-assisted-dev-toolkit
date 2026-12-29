@@ -109,18 +109,20 @@ jobs:
         run: npm run skills:check
       - if: runner.os == 'Linux'
         run: bash scripts/check-parity.sh
-      - run: go vet ./...
-      - if: runner.os == 'Windows'
+      # The Go checks also run after a Node failure, so one run shows everything.
+      - if: ${{ !cancelled() }}
+        run: go vet ./...
+      - if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: go test -timeout 60m ./...
       # macOS exercise coverage is deferred to issue #53.
-      - if: runner.os == 'macOS'
+      - if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: go test -timeout 60m -skip '^(TestExercise|TestLevel1|TestProcessAsksSeveralThingsAtOnce)' ./...
-      - if: runner.os == 'Linux' && matrix.node-version == 18
+      - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 18 }}
         run: go test -timeout 60m ./...
       # The skipped test measures memory, which the race detector multiplies; the plain run covers it.
-      - if: runner.os == 'Linux' && matrix.node-version == 20
+      - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 20 }}
         run: go test -race -timeout 120m -skip '^TestSetupRepeatedLinksCostOnce$' ./...
-      - if: runner.os == 'Linux' && matrix.node-version == 20
+      - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.node-version == 20 }}
         shell: bash
         run: |
           npm install --prefix "$RUNNER_TEMP/panel-tools" --ignore-scripts --save-exact @openchamber/sdk@2.12.1 bun@1.5.0
