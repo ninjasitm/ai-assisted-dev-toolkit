@@ -314,6 +314,12 @@ func (s *Store) analyticsLock(ctx context.Context, wait time.Duration, alone boo
 		if errors.Is(err, fs.ErrExist) {
 			f, err = OpenRegular(dir, name, os.O_RDWR)
 		}
+		// A foreign directory can fail the creation with a different error on Windows.
+		if lock == fileMissed && err != nil {
+			if info, statErr := dir.Lstat(name); statErr == nil && (!info.Mode().IsRegular() || Redirects(info)) {
+				return ErrNotSmallFile
+			}
+		}
 		return err
 	})
 	if lock == fileMissed {

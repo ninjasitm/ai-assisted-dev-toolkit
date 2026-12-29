@@ -159,19 +159,18 @@ func TestAnalyticsReportUnsafeAndUnreadable(t *testing.T) {
 	if len(settings) != 1 {
 		t.Fatal(settings)
 	}
-	if err := os.Chmod(settings[0], 0); err != nil {
-		t.Fatal(err)
-	}
-	if os.Geteuid() != 0 {
+	t.Run("unreadable", func(t *testing.T) {
+		real := readAnalyticsUI
+		t.Cleanup(func() { readAnalyticsUI = real })
+		readAnalyticsUI = func(context.Context, string, string, string, string) (engine.AnalyticsReport, error) {
+			return engine.AnalyticsReport{}, &os.PathError{Op: "open", Path: settings[0], Err: fs.ErrPermission}
+		}
 		r.want(r.do("GET", "/api/analytics/week/latest", "", nil), 403, "analytics_permission")
-	}
-	if err := os.Chmod(settings[0], 0600); err != nil {
-		t.Fatal(err)
-	}
+	})
 	if err := os.Remove(settings[0]); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(r.base, "outside"), settings[0]); err != nil {
+	if err := os.Mkdir(settings[0], 0700); err != nil {
 		t.Fatal(err)
 	}
 	r.want(r.do("GET", "/api/analytics/week/latest", "", nil), 409, "analytics_unsafe")
