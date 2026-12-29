@@ -55,7 +55,8 @@ func TestGitDoesNotWaitForAGrandchild(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	within(t, 2*time.Second, func() {
-		if _, err := (gitRepo{GitDir: bin, Common: bin}).git("rev-parse", "HEAD"); !errors.Is(err, ErrGitUnavailable) {
+		if _, err := (gitRepo{GitDir: bin, Common: bin}).git("rev-parse", "HEAD"); !errors.Is(err, ErrGitUnavailable) ||
+			!strings.Contains(err.Error(), "output pipe stayed open") {
 			t.Errorf("want unavailable Git, got %v", err)
 		}
 	})
@@ -65,17 +66,34 @@ func TestGitHeadUnavailable(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
 	repo := gitRepo{GitDir: bin, Common: bin}
-	if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) {
+	if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) || !strings.Contains(err.Error(), "Git executable not found") {
 		t.Fatalf("missing Git was reported as missing HEAD: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	within(t, 2*time.Second, func() {
-		if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) {
+		if _, err := repo.head(); !errors.Is(err, ErrGitUnavailable) || !strings.Contains(err.Error(), "deadline exceeded") {
 			t.Errorf("slow Git was reported as missing HEAD: %v", err)
 		}
 	})
+}
+
+func TestCompletionReportsGitSignalWithoutOutput(t *testing.T) {
+	r := newFactory(t)
+	_, ev := r.built()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf 'secret-stdout'\nprintf 'secret-stderr' >&2\nkill -TERM $$\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := r.job().Revision
+	out, code := r.as(r.main, r.cas("completion", map[string]any{"evidence": []any{ev}, "documentation": documented()}))
+	if code != contract.ExitWaiting || out.Code != "git_unavailable" ||
+		!strings.Contains(out.Error, "terminated by a signal") || strings.Contains(out.Error, "secret-") ||
+		strings.Contains(out.Error, bin) || r.job().Revision != before {
+		t.Fatalf("expected a sanitized Git signal and unchanged record: exit %d, %+v", code, out)
+	}
 }
 
 func TestPublishAcceptanceWithSlowGit(t *testing.T) {
@@ -103,7 +121,7 @@ exec "$NITM_REAL_GIT" "$@"
 	req := map[string]any{"op": "publish", "incarnation": j.Incarnation, "decision": map[string]any{"kind": "acceptance"}}
 	t.Setenv("NITM_GIT_FAULT", "unavailable")
 	out, code := r.as(r.main, req)
-	if code != contract.ExitWaiting || out.Code != "git_unavailable" || out.Error != ErrGitUnavailable.Error() ||
+	if code != contract.ExitWaiting || out.Code != "git_unavailable" || !strings.Contains(out.Error, "exit 126") ||
 		out.Decision != nil || r.job().Revision != j.Revision {
 		t.Fatalf("unavailable Git must leave acceptance unpublished: exit %d %+v", code, out)
 	}
@@ -187,7 +205,7 @@ func TestGateAndWaitReportSlowGitAsRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	if got := r.gate("complete"); got.Decision != gateError || got.Next != ErrGitUnavailable.Error() {
+	if got := r.gate("complete"); got.Decision != gateError || !strings.Contains(got.Next, "deadline exceeded") {
 		t.Errorf("gate should ask for a retry: %+v", got)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
