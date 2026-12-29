@@ -183,7 +183,7 @@
         },
         {
           "id": "P-3",
-          "title": "Estimated and actual working time compared by type and size of job, and better estimates for new jobs based on similar finished ones",
+          "title": "Estimated and actual time compared by type and size of job, with the time spent in each stage, and better estimates for new jobs based on similar finished ones",
           "dependsOn": [],
           "stories": []
         }
