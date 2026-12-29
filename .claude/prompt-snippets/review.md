@@ -5,8 +5,8 @@ Review template files in the AI-Assisted Development Toolkit for quality and con
 ## Usage
 
 ```
-/review [file-path]
-/review [template-folder]    # src/repo or src/monorepo
+/nitm:review [file-path]
+/nitm:review [template-folder]    # src/repo or src/monorepo
 ```
 
 ## Rules

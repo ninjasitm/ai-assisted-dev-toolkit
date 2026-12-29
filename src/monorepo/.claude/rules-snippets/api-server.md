@@ -3,3 +3,4 @@
 - Return consistent response formats.
 - Use proper HTTP status codes.
 - Document API endpoints in {{API_DOCS_LOCATION}}.
+- Use shared API types from `{{PACKAGES_DIR}}/` for cross-app consistency.

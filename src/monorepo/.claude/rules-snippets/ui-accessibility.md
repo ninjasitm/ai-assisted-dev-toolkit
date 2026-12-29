@@ -3,3 +3,4 @@
 - Use semantic HTML elements.
 - Ensure keyboard navigation and focus management.
 - Use loading states during async operations.
+- Share accessible components through `{{PACKAGES_DIR}}/`.

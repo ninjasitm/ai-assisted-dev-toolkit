@@ -7,39 +7,33 @@
 
 ## Summary
 
-Brief one-paragraph description of the feature.
+[One paragraph.]
 
 ## Background
 
 ### Problem Statement
 
-What problem does this feature solve? Why is it needed?
-
 ### Current Behavior
-
-How does the system currently handle this scenario (if applicable)?
 
 ### User Impact
 
-Who is affected and how will this improve their experience?
-
 ## Requirements
+
+Trace the applicable PRD or confirmed outcome: O → G → US → FR → AC → evidence. Each FR names its story IDs; each AC names its FR and the evidence that verifies it. Short routes trace their authoritative source directly without invented IDs.
 
 ### Functional Requirements
 
 1. **FR-1:** The system shall...
-2. **FR-2:** The system shall...
-3. **FR-3:** The system shall...
 
 ### Non-Functional Requirements
 
-1. **NFR-1:** Performance - The feature shall respond within X ms
-2. **NFR-2:** Security - The feature shall...
-3. **NFR-3:** Accessibility - The feature shall...
+1. **NFR-1:** Performance - responds within X ms
+2. **NFR-2:** Security - ...
+3. **NFR-3:** Accessibility - ...
 
 ## User Stories
 
-### Story 1: {{USER_ROLE}}
+### US-1: {{USER_ROLE}}
 
 **As a** {{USER_ROLE}}
 **I want** {{GOAL}}
@@ -47,11 +41,9 @@ Who is affected and how will this improve their experience?
 
 **Acceptance Criteria:**
 
-- [ ] Criterion 1
-- [ ] Criterion 2
-- [ ] Criterion 3
+- [ ] Criterion
 
-### Story 2: {{USER_ROLE}}
+### US-2: {{USER_ROLE}}
 
 **As a** {{USER_ROLE}}
 **I want** {{GOAL}}
@@ -59,22 +51,17 @@ Who is affected and how will this improve their experience?
 
 **Acceptance Criteria:**
 
-- [ ] Criterion 1
-- [ ] Criterion 2
+- [ ] Criterion
 
 ## Design
 
 ### User Interface
 
-Describe UI changes, include wireframes or mockups if available.
-
 ```
-[Placeholder for wireframe/mockup]
+[Wireframe or mockup]
 ```
 
 ### API Changes
-
-If applicable, describe new or modified API endpoints.
 
 ```
 METHOD /api/endpoint
@@ -84,54 +71,41 @@ Response: { ... }
 
 ### Data Model
 
-Describe any database schema changes.
-
 ```
 Table: {{TABLE_NAME}}
-- column1: type (description)
-- column2: type (description)
+- column: type (description)
 ```
 
 ## Technical Considerations
 
 ### Dependencies
 
-- List any new dependencies or libraries required
-- List any services this feature depends on
+[New libraries and required services.]
 
 ### Constraints
 
-- Technical limitations to be aware of
-- Backwards compatibility requirements
+[Technical limitations and backwards compatibility.]
 
 ### Risks
 
-| Risk                  | Probability | Impact | Mitigation                |
-| --------------------- | ----------- | ------ | ------------------------- |
-| Risk description      | Low/Med/High| Low/Med/High | How to mitigate    |
+| Risk | Probability | Impact | Mitigation |
+| --- | --- | --- | --- |
+| | Low/Med/High | Low/Med/High | |
 
 ## Out of Scope
 
-Explicitly list what is NOT part of this feature:
-
-- Item 1
-- Item 2
-
 ## Success Metrics
 
-How will we measure the success of this feature?
-
-- Metric 1: Description and target
-- Metric 2: Description and target
+- Metric and target
 
 ## Timeline
 
-| Milestone           | Target Date |
-| ------------------- | ----------- |
-| Spec Approved       | {{DATE}}    |
-| Implementation Done | {{DATE}}    |
-| Testing Complete    | {{DATE}}    |
-| Release             | {{DATE}}    |
+| Milestone | Target Date |
+| --- | --- |
+| Spec Approved | {{DATE}} |
+| Implementation Done | {{DATE}} |
+| Testing Complete | {{DATE}} |
+| Release | {{DATE}} |
 
 ## References
 
@@ -143,6 +117,6 @@ How will we measure the success of this feature?
 
 ## Changelog
 
-| Date       | Author     | Change Description |
-| ---------- | ---------- | ------------------ |
-| {{DATE}}   | {{AUTHOR}} | Initial draft      |
+| Date | Author | Change Description |
+| --- | --- | --- |
+| {{DATE}} | {{AUTHOR}} | Initial draft |

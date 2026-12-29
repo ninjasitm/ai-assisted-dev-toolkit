@@ -3,9 +3,4 @@ description: Orchestrator-first subagent workflow for multi-step development tas
 globs:
 alwaysApply: agent
 ---
-
-# Subagent Workflow
-
-Use orchestrator-first subagent workflow for multi-step development tasks.
-
-**CRITICAL: READ:** [.claude/rules-snippets/subagent-workflow.md](../../.claude/rules-snippets/subagent-workflow.md)
+Read and follow [subagent-workflow](../../.claude/rules-snippets/subagent-workflow.md).

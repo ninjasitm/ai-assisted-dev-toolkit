@@ -4,3 +4,4 @@
 - Keep logic within components focused and manageable.
 - Add code comments for complex logic or non-obvious implementations.
 - Use bracketed identifiers for logs: `[ComponentName]: message`.
+- Share components used by several apps through `{{PACKAGES_DIR}}/`.

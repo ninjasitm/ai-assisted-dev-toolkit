@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Contract checks for the code-review skill and the /review, /review-pr, and /review-staged prompt entry
 // points. Static checks read template text: they show that both layouts carry the same skill and prompts,
 // that each scoped prompt activates the skill, that the staged and PR evidence boundaries are stated and
@@ -62,7 +63,7 @@ test('skill: supplied requirements come first, a linked approved artifact is fal
 
 test('skill does not mistake a bare argument, a generic title, or a branch name for a requirement', () => {
   const skill = read('src/repo', SKILL);
-  assert.match(skill, /A bare command argument \(`\/review this`\), a generic title \(`fix stuff`, `WIP`\), or a branch name is not a requirement\./);
+  assert.match(skill, /A bare command argument \(`\/nitm:review this`\), a generic title \(`fix stuff`, `WIP`\), or a branch name is not a requirement\./);
 });
 
 test('skill has no Factory-only artifact path', () => {
@@ -164,14 +165,21 @@ for (const layout of LAYOUTS) {
 
   test(`${layout}: /review-pr activates the skill and states the PR evidence boundary`, () => {
     const pr = read(layout, REVIEW_PR);
+    const skill = read(layout, SKILL);
+    const prDiff = skill.match(/\*\*PR diff\.\*\*[^\n]*/)?.[0] ?? '';
     assert.ok(pr.includes(READ_SKILL), 'read-and-follow link for the skill');
-    assert.match(pr, /Get the PR diff and file changes from the PR host for the PR's base and head/);
-    assert.match(pr, /Do not use the local working tree or local branch/);
+    assert.match(pr, /`code-review` skill for the PR diff rule/);
+    assert.match(pr, /(?:Get the PR diff and file changes from the PR host for the PR's base and head|take the diff and file changes from the PR host for its base and head)/);
+    assert.match(pr, /(?:Do not use the local working tree or local branch|never the local tree or branch)/);
+    assert.match(prDiff, /Take the diff from the PR host for the PR's base and head/);
+    assert.match(prDiff, /Do not use the local working tree or local branch/);
+    assert.match(prDiff, /If the diff cannot be fetched, stop and report that/);
+    assert.match(prDiff, /Do not substitute a local diff/);
     assert.match(pr, /Evidence boundary: the PR host's base-to-head diff plus the PR's own comments and threads\./);
     assert.match(pr, /Staged, unstaged, untracked, and local-branch files are not review input\./);
     assert.match(pr, /If the PR diff cannot be fetched, stop and report it/);
     assert.match(pr, /Load and follow the `code-review` skill for the requirements source\. If none applies, mark the requirements-fit lens not assessed/);
-    assert.match(pr, /including its Lenses block \(scope is the PR diff\)/);
+    assert.match(pr, /including its Lenses block \(scope: PR diff\)/);
     // No local git command may widen PR evidence.
     assert.doesNotMatch(pr, /git (diff|ls-files|status|add|stash)/);
     // Existing decision and thread-resolution contract stays intact.

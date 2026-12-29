@@ -43,3 +43,5 @@
 - **Prefer extending existing utilities** over creating new ones or duplicating logic inline — a new solution is only warranted when the existing one genuinely cannot accommodate the use case.
 - **Never duplicate state or behavior** that an existing utility already manages (e.g., loading flags, error state, async wrappers). Inline duplication violates SRP and makes behavior inconsistent across the codebase.
 - When in doubt, extend the existing pattern and keep consumers (components, controllers, handlers) thin.
+- Run `{{LINT_COMMAND}}` and `{{CHECK_TYPES_COMMAND}}` before committing.
+- Review shared packages before adding functionality; every shared package has a clean public API with explicit exports.

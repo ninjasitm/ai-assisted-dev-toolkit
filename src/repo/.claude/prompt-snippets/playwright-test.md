@@ -5,8 +5,8 @@ Validate scenarios using Playwright for end-to-end testing.
 ## Usage
 
 ```
-/playwright-test "User can log in and see dashboard"
-/playwright-test {{TEST_DIR}}/auth.spec.ts
+/nitm:playwright-test "User can log in and see dashboard"
+/nitm:playwright-test {{TEST_DIR}}/auth.spec.ts
 ```
 
 ## Process

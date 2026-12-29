@@ -1,5 +1,5 @@
 ---
-description: "Build administrator portals with RBAC, system dashboards, reporting, analytics, and operational tooling. Specializes in admin frameworks and monitoring ecosystem tools."
+description: "Admin portals: roles and permissions screens, system dashboards, reporting and operational tools. Not for customer-facing UI (frontend-developer)."
 mode: subagent
 permissions:
   - action: edit

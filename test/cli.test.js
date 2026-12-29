@@ -1,6 +1,9 @@
 'use strict';
 
-// Tests for the nitm-ai-dev-toolkit CLI.
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
+// Tests for the nitm-ai-assisted-dev-toolkit CLI.
 // Run with: npm test  (node --test)
 // No network: exercises the pure logic + local file scaffolding only.
 
@@ -49,7 +52,7 @@ function assertOpenCodeReferences(d, type) {
         assert.ok(fs.readFileSync(path.join(d, target), 'utf8').length > 0, `${rel}: ${target} readable`);
       }
     }
-    assert.ok(linkedSources > 0, `${dir} shared sources checked`);
+    if (dir !== 'commands') assert.ok(linkedSources > 0, `${dir} shared sources checked`);
   }
   for (const rel of ['.agents/skills/ponytail/SKILL.md',
     '.agents/skills/orient-to-recent-work/SKILL.md', 'hooks/ponytail-config.js',
@@ -58,7 +61,7 @@ function assertOpenCodeReferences(d, type) {
   }
   const config = JSON.parse(fs.readFileSync(path.join(d, '.opencode/opencode.jsonc'), 'utf8')
     .replace(/^\s*\/\/.*$/gm, ''));
-  assert.equal(config.plugins.some((plugin) => plugin.includes('ponytail')), false,
+  assert.equal((config.plugins || []).some((plugin) => plugin.includes('ponytail')), false,
     'Ponytail is installed globally by the operator, not registered in the template');
   for (const extension of ['js', 'mjs', 'ts']) {
     assert.equal(fs.existsSync(path.join(d, '.opencode/plugins', `ponytail.${extension}`)), false);
@@ -66,7 +69,7 @@ function assertOpenCodeReferences(d, type) {
   const instructions = path.join(d, '.github', 'instructions');
   for (const file of fs.readdirSync(instructions)) {
     const content = fs.readFileSync(path.join(instructions, file), 'utf8');
-    const links = [...content.matchAll(/\]\(([^)]+\.claude\/rules-snippets\/[^)]+)\)/g)];
+    const links = [...content.matchAll(/\]\(([^)]+(?:\.claude\/rules-snippets\/[^)]+|DEPLOY\.md))\)/g)];
     assert.ok(links.length > 0, `${file} links to shared standards`);
     for (const [, target] of links) {
       assert.ok(fs.readFileSync(path.resolve(instructions, target), 'utf8').length > 0);
@@ -132,15 +135,18 @@ test('install: scaffolds repo template', () => {
   assert.ok(fs.existsSync(path.join(d, '.nitm', 'BOOTSTRAP.md')), 'handoff written');
 });
 
-test('install: aborts when files already exist without --force', () => {
+test('install: identical files are a no-op and edited files still conflict without --force', () => {
   const d = tmp();
   cli.cmdInstall(d, {});
+  assert.equal(cli.cmdInstall(d, {}).copied, 0);
+  fs.appendFileSync(path.join(d, 'AGENTS.md'), '\nlocal addition\n');
   assert.throws(() => cli.cmdInstall(d, {}), /conflicting files/);
 });
 
 test('conflicts: reports existing scaffold files', () => {
   const d = tmp();
   cli.cmdInstall(d, {});
+  fs.appendFileSync(path.join(d, 'AGENTS.md'), '\nlocal addition\n');
   const cf = cli.conflicts('repo', d, undefined);
   assert.ok(cf.length > 0, 'detects installed files');
   assert.ok(cf.includes('AGENTS.md'), 'includes AGENTS.md');
@@ -237,16 +243,16 @@ test('patch: ensures files present and re-emits handoff', () => {
 });
 
 test('upgrade: default args use patch (add-missing only), never install --force', () => {
-  assert.deepEqual(cli.upgradeArgs({}, '5.0.1'), ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'patch']);
+  assert.deepEqual(cli.upgradeArgs({}, '5.0.1'), ['--yes', 'nitm-ai-assisted-dev-toolkit@5.0.1', 'patch']);
   assert.deepEqual(cli.upgradeArgs({ env: 'cursor' }, '5.0.1'),
-    ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'patch', '--env', 'cursor']);
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@5.0.1', 'patch', '--env', 'cursor']);
 });
 
 test('upgrade: only an explicit --force reaches install --force', () => {
   assert.deepEqual(cli.upgradeArgs({ force: true }, '5.0.1'),
-    ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'install', '--force']);
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@5.0.1', 'install', '--force']);
   assert.deepEqual(cli.upgradeArgs({ force: true, env: 'opencode' }, '5.0.1'),
-    ['--yes', 'nitm-ai-dev-toolkit@5.0.1', 'install', '--force', '--env', 'opencode']);
+    ['--yes', 'nitm-ai-assisted-dev-toolkit@5.0.1', 'install', '--force', '--env', 'opencode']);
 });
 
 test('upgrade: never runs an unpinned package spec', () => {
@@ -342,7 +348,7 @@ test('envHeader: generic includes Codex and directs agents to the handoff file',
   const h = cli.envHeader('repo', undefined);
   assert.match(h, /OpenAI Codex/);
   assert.match(h, /read and follow `\.nitm\/BOOTSTRAP\.md`/);
-  assert.match(h, /no native `\/bootstrap` command is provided/);
+  assert.match(h, /\$nitm-bootstrap/);
   assert.doesNotMatch(h, /auto-detects your harness/);
 });
 
@@ -449,7 +455,7 @@ for (const type of ['repo', 'monorepo']) {
     captureOutput(() => cli.cmdInstall(d, { [type]: true, force: true, env: 'opencode' }));
     const config = JSON.parse(fs.readFileSync(path.join(d, '.opencode/opencode.jsonc'), 'utf8')
       .replace(/^\s*\/\/.*$/gm, ''));
-    assert.equal(config.plugins.some((plugin) => plugin.includes('ponytail')), false,
+    assert.equal((config.plugins || []).some((plugin) => plugin.includes('ponytail')), false,
       'install must not add Ponytail to project config');
     for (const [file, content] of Object.entries(plugins)) {
       assert.equal(fs.readFileSync(path.join(pluginDir, file), 'utf8'), content,
@@ -459,7 +465,10 @@ for (const type of ['repo', 'monorepo']) {
     // The CLI emits instructions; it does not perform the approved migration itself.
     await t.test('handoff doc contract: approved in-flow cleanup precedes activation', () => {
       const handoff = fs.readFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'utf8');
-      const cleanup = handoff.match(/\*\*Ponytail pre-activation cleanup[^\n]*\n([\s\S]*?)(?=\s*\*\*Create Toolkit Version File)/);
+      assert.match(handoff, /If `\.opencode\/plugins\/ponytail\.\{js,mjs,ts\}` exists, pass the cleanup gate in `bootstrap-opencode\.md` before editing OpenCode files/,
+        'the handoff gates OpenCode edits on the cleanup');
+      const detail = fs.readFileSync(path.join(d, '.claude', 'prompt-snippets', 'bootstrap-opencode.md'), 'utf8');
+      const cleanup = detail.match(/\*\*Ponytail pre-activation cleanup[^\n]*\n([\s\S]*?)(?=\nIn a guided patch)/);
       assert.ok(cleanup, 'Ponytail cleanup must be in this bootstrap flow');
       assert.match(cleanup[1], /in this bootstrap flow/i);
       for (const extension of ['js', 'mjs', 'ts']) {
@@ -520,9 +529,13 @@ for (const type of ['repo', 'monorepo']) {
     let linkedStandards = 0;
     for (const file of fs.readdirSync(instructions)) {
       const wrapper = fs.readFileSync(path.join(instructions, file), 'utf8');
-      for (const match of wrapper.matchAll(/\]\(([^)]+\.claude\/rules-snippets\/[^)]+)\)/g)) {
+      for (const match of wrapper.matchAll(/\]\(([^)]+(?:\.claude\/rules-snippets\/[^)]+|DEPLOY\.md))\)/g)) {
         const target = path.resolve(instructions, match[1]);
-        assert.ok(target.startsWith(path.join(d, '.claude', 'rules-snippets') + path.sep));
+        if (match[1].endsWith('DEPLOY.md')) {
+          assert.equal(target, path.join(d, 'DEPLOY.md'), `${file} links to the project root DEPLOY.md`);
+        } else {
+          assert.ok(target.startsWith(path.join(d, '.claude', 'rules-snippets') + path.sep));
+        }
         assert.ok(fs.readFileSync(target, 'utf8').length > 0, `${file} links to readable standards`);
         linkedStandards++;
       }
@@ -531,7 +544,7 @@ for (const type of ['repo', 'monorepo']) {
     const header = fs.readFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'utf8');
     assert.ok(header.startsWith(cli.envHeader(type, 'codex')));
     assert.match(output, /tailored to OpenAI Codex/);
-    assert.match(output, /read and follow \.nitm\/BOOTSTRAP\.md/);
+    assert.match(output, /\$nitm-bootstrap/);
     assert.match(output, /doctor --env codex/);
     assert.doesNotMatch(output, /\/bootstrap|auto-detects|Unknown --env/);
     assert.equal(cli.cmdDoctor(d, flags).missingFiles.length, 0);
@@ -592,7 +605,7 @@ test('parseFlags: supports Codex in both env forms', () => {
 test('envHeader: Codex reads the handoff file and uses scoped doctor', () => {
   const h = cli.envHeader('repo', 'codex');
   assert.match(h, /environment: OpenAI Codex/);
-  assert.match(h, /read and follow \.nitm\/BOOTSTRAP\.md/);
+  assert.match(h, /\$nitm-bootstrap/);
   assert.match(h, /doctor --env codex/);
   assert.doesNotMatch(h, /\/bootstrap|auto-detects/);
 });
@@ -604,7 +617,7 @@ test('help: lists Codex and truthful default and bootstrap instructions', () => 
   assert.match(r.stdout, /claude\|codex\|copilot\|cursor\|opencode/);
   assert.match(r.stdout, /ALL environments, including OpenAI Codex/);
   assert.match(r.stdout, /read and follow \.nitm\/BOOTSTRAP\.md/);
-  assert.match(r.stdout, /no native \/bootstrap command is provided/);
+  assert.match(r.stdout, /\$nitm-bootstrap/);
   assert.doesNotMatch(r.stdout, /auto-detects your harness/);
 });
 
@@ -647,6 +660,6 @@ test('exit: patch --only rules is rejected by the real group check, exits 1 and 
 test('upgrade: the documented --version pin and the positional forms all resolve to the same version', () => {
   assert.equal(cli.parseUpgradeTarget(cli.parseFlags(['upgrade', '--version', '5.2.0'])), '5.2.0');
   assert.equal(cli.parseUpgradeTarget(cli.parseFlags(['upgrade', '5.2.0'])), '5.2.0');
-  assert.equal(cli.parseUpgradeTarget(cli.parseFlags(['upgrade', 'nitm-ai-dev-toolkit@5.2.0'])), '5.2.0');
+  assert.equal(cli.parseUpgradeTarget(cli.parseFlags(['upgrade', 'nitm-ai-assisted-dev-toolkit@5.2.0'])), '5.2.0');
   assert.equal(cli.parseUpgradeTarget(cli.parseFlags(['upgrade'])), undefined);
 });

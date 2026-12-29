@@ -6,13 +6,11 @@
 
 ## Summary
 
-Brief overview of the month's focus areas for this app.
+[This app’s month: focus areas and key achievements.]
 
 ### Key Themes
 
-- Theme 1: [e.g., Component refactoring]
-- Theme 2: [e.g., Performance optimization]
-- Theme 3: [e.g., TypeScript strict mode compliance]
+- Theme
 
 ### Statistics
 
@@ -26,46 +24,23 @@ Brief overview of the month's focus areas for this app.
 
 ### Fixed/Changed/Added
 
-- **Issue**: Brief description of the problem
-  - **Root cause**: Why it happened
-  - **Solution**: How it was fixed
-  - **Files modified**: `path/to/file1.ext`, `path/to/file2.ext`
+- **Issue**: the problem
+  - **Root cause**:
+  - **Solution**:
+  - **Files modified**: [list]
   - **Status**: ✅ Fixed | ⏳ In Progress | 🔄 Under Review
 
 ### Impact
 
-- 🔧 **Technical**: Performance improved by X%, reduced bundle size, etc.
-- 🎯 **User Experience**: Faster load times, better error messages, etc.
+- 🔧 **Technical**:
+- 🎯 **User Experience**:
 - 🚨 **Breaking Changes**: [if any]
 
 ### Related
 
 - Issue: [{{ISSUE_TRACKER}} link]
 - PR: [Pull request link]
-- Complex fix docs: [Link if applicable]
-
----
-
-## [{{YYYY-MM-DD}}] - {{ANOTHER_FIX_TITLE}}
-
-### Fixed/Changed/Added
-
-- **Issue**: Brief description of the problem
-  - **Root cause**: Why it happened
-  - **Solution**: How it was fixed
-  - **Files modified**: [List modified files]
-  - **Status**: ✅ Fixed | ⏳ In Progress | 🔄 Under Review
-
-### Impact
-
-- 🔧 **Technical**: [Technical improvements]
-- 🎯 **User Experience**: [UX enhancements]
-- 🚨 **Breaking Changes**: [if any]
-
-### Related
-
-- Issue: [{{ISSUE_TRACKER}} link]
-- PR: [Pull request link]
+- Complex fix docs: [link if applicable]
 
 ---
 
@@ -73,18 +48,15 @@ Brief overview of the month's focus areas for this app.
 
 ### {{APP_NAME}}-Specific Patterns
 
-- **Pattern 1**: [Description and prevention strategy specific to this app]
-- **Pattern 2**: [Description and prevention strategy specific to this app]
+- **Pattern**: description and prevention
 
 ### Best Practices for {{FRAMEWORK}}
 
-- **Practice 1**: [Framework-specific best practice discovered]
-- **Practice 2**: [Framework-specific best practice discovered]
+- **Practice**: description
 
 ### Technical Debt
 
-- [ ] **Item 1**: [Description and priority for this app]
-- [ ] **Item 2**: [Description and priority for this app]
+- [ ] **Item**: description and priority
 
 ---
 

@@ -1,13 +1,7 @@
 ---
 applyTo: "**/*"
-description: "Core library usage and utility patterns."
 ---
 
-# Core Libraries
+Read and follow [.claude/rules-snippets/core-libraries.md](../../.claude/rules-snippets/core-libraries.md) when adding UI, state, styling or utilities.
 
-Follow the rules defined in [.claude/rules-snippets/core-libraries.md](../../.claude/rules-snippets/core-libraries.md).
-
-Key points:
-- Use {{UTILITY_LIBRARY}} for common utilities and {{STATE_MANAGEMENT}} for state management.
-- Use {{STYLING}} for styling; prefer utility classes over custom CSS.
-- Use {{UI_LIBRARY}} for UI components; check existing components before creating new ones.
+- Reuse the project libraries and existing components before writing new ones.

@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Regression checks for the implement commands. The shared loop lives in prompt-snippets/implement.md:
 // the orchestrator sets checks, a builder builds, a read-only reviewer returns a verdict, and the
 // orchestrator decides. These checks pin the loop's structure and contract tokens, the wiring from each
@@ -18,10 +19,10 @@ const COMMANDS = ['implement', 'implement-feature', 'implement-fixes'];
 
 // Wrapper path (relative to a layout) for each harness.
 const WRAPPER = {
-  claude: (name) => `.claude/commands/${name}.md`,
-  cursor: (name) => `.cursor/commands/${name}.md`,
-  opencode: (name) => `.opencode/commands/${name}.md`,
-  copilot: (name) => `.github/prompts/${name}.prompt.md`,
+  claude: (name) => `.claude/commands/nitm/${name}.md`,
+  cursor: (name) => `.cursor/commands/nitm-${name}.md`,
+  opencode: () => '.opencode/opencode.jsonc',
+  copilot: (name) => `.github/prompts/nitm-${name}.prompt.md`,
 };
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -45,19 +46,23 @@ for (const layout of LAYOUTS) {
       test(`implement loop: ${layout} ${harness} ${name} wrapper reaches its own snippet`, () => {
         const rel = `${layout}/${wrapper(name)}`;
         assert.ok(fs.existsSync(path.join(ROOT, rel)), `missing wrapper ${rel}`);
-        assert.ok(read(rel).includes(`prompt-snippets/${name}.md`),
+        const source = read(rel);
+        const body = harness === 'opencode'
+          ? JSON.parse(source.replace(/^\s*\/\/.*$/gm, '')).commands[`nitm:${name}`].template
+          : source;
+        assert.ok(body.includes(`prompt-snippets/${name}.md`),
           `${rel} must name prompt-snippets/${name}.md`);
       });
     }
 
     test(`implement loop: ${layout} ${name} Claude command allows Task so the orchestrator can dispatch`, () => {
-      const rel = `${layout}/.claude/commands/${name}.md`;
+      const rel = `${layout}/.claude/commands/nitm/${name}.md`;
       assert.match(frontmatter(read(rel)), /^allowed-tools:.*\bTask\b/m, `${rel} must allow Task`);
     });
 
     test(`implement loop: ${layout} ${name} Copilot prompt grants agent when it restricts tools`, () => {
       // A prompt without a tools line uses the harness default, which already allows dispatch.
-      const rel = `${layout}/.github/prompts/${name}.prompt.md`;
+      const rel = `${layout}/.github/prompts/nitm-${name}.prompt.md`;
       const tools = frontmatter(read(rel)).match(/^tools:.*$/m);
       if (tools) assert.match(tools[0], /"agent"/, `${rel} restricts tools without "agent"`);
     });
@@ -135,72 +140,34 @@ for (const layout of LAYOUTS) {
     assert.match(content, /Do not rerun everything for an unrelated edit/);
   });
 
-  test(`implement loop: ${layout} integrated final regression checks run once and never invent commands`, () => {
-    const content = read(implement);
-    assert.match(content, /Checks are scoped: each repair and each task runs the checks for its own ACs/);
-    assert.match(content, /After all writers are reconciled, run the project's full required regression checks once/);
-    assert.match(content, /Use only commands the project defines; do not invent them/);
-    assert.match(content, /A failed required check is a repair/);
-    assert.match(content, /cannot run is BLOCKED/);
-    assert.match(read(feature), /once on the final integrated tree/);
-    assert.match(read(feature), /Any edit after this run requires revalidation/);
-  });
-
   test(`implement loop: ${layout} unknown or undeclared write sets run serially in both loop and feature`, () => {
     assert.match(read(implement), /write set is unknown or undeclared runs serially/);
     assert.match(read(feature), /Tasks with an unknown or undeclared write set → keep sequential/);
   });
 
-  test(`implement loop: ${layout} nontrivial ad-hoc changes route through the loop, direct work needs an independent reviewer`, () => {
+  test(`implement loop: ${layout} ad-hoc changes follow the small-fix rule; the loop needs an independent reviewer`, () => {
     const content = read(implement);
-    assert.match(content, /Nontrivial ad-hoc code changes outside these commands follow the same loop/);
-    assert.match(content, /Context-heavy nontrivial work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED/);
-    assert.match(content, /Trivial changes \(typos, one-line edits\) stay outside this loop/);
-    assert.doesNotMatch(content, /Trivial or context-heavy work/);
+    assert.match(content, /Outside these commands, a small fix follows AGENTS\.md's small-fix rule; any larger code change runs this loop, even with one builder/);
+    assert.match(content, /Context-heavy work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED/);
+    assert.doesNotMatch(content, /Trivial|Nontrivial|nontrivial/);
   });
 
-  test(`implement loop: ${layout} user amendments join the requirement; goals are not "task text only"`, () => {
-    const content = read(implement);
-    assert.match(content, /Explicit user amendments and answers given during the loop are part of the requirement/);
-    assert.match(content, /record each one as a dated entry beside the original text \(do not rewrite it\)/);
-    assert.match(content, /Goals are the original supplied task plus the user amendments recorded in step 1/);
-    assert.doesNotMatch(content, /Goals are the supplied task text only/);
-  });
-
-  test(`implement loop: ${layout} clarification is task-scoped; only a whole-request gap stops the run`, () => {
-    const content = read(implement);
-    assert.doesNotMatch(content, /and wait\./, 'blocking "ask and wait" wording must be gone');
-    assert.match(content, /Ask one targeted question with its options/);
-    assert.match(content, /A task-scoped question blocks only that task and its dependents/);
-    assert.match(content, /independent tasks with clear requirements continue/);
-    assert.match(content, /If the whole request is unclear, stop and ask before any build/);
-    assert.match(content, /Autonomous Execution and Blockers/);
-  });
-
-  test(`implement loop: ${layout} missing check, decision, and reviewer gaps scope to the affected work, not an unconditional stop`, () => {
-    const content = read(implement);
-    for (const stale of [
-      /Stop and ask the user for the command/,
-      /Stop, report `BLOCKED` with the blocker/,
-      /Stop, report `NOT ACCEPTED: needs decision`/,
-      /Report `BLOCKED`, and stop\./,
-    ]) {
-      assert.doesNotMatch(content, stale, `unconditional stop must be gone: ${stale}`);
-    }
-    assert.match(content, /It blocks acceptance of the affected task and of any aggregate run that needs it/);
-    assert.match(content, /Ask the user for the command as one targeted question/);
-    assert.match(content, /Independent tasks whose checks do not depend on the gap continue/);
-    assert.match(content, /Work that depends on it stops; independent authorized work with its own checks and reviewer continues/);
-    assert.match(content, /Stop work on that task and its dependents, report `NOT ACCEPTED: needs decision`/);
-  });
-
-  test(`implement loop: ${layout} missing reviewer blocks acceptance only, never all discovery or build`, () => {
-    const content = read(implement);
-    assert.match(content, /No independent reviewer means nothing is accepted/);
-    assert.match(content, /Without an independent reviewer nothing is accepted/);
-    assert.match(content, /discovery and builds that do not need acceptance may continue and be reported as awaiting review/);
-    assert.match(content, /Do not treat all work as blocked when independent discovery or build can proceed/);
-    assert.match(content, /Never mark blocked work accepted/);
+  test(`implement loop: ${layout} AGENTS states the small-fix rule before any other rule, for every behaviour change`, () => {
+    const agents = read(`${layout}/AGENTS.md`);
+    const rule = agents.match(/^- \*\*Small-fix rule\*\*.*$/m);
+    assert.ok(rule, 'small-fix rule bullet');
+    assert.ok(agents.indexOf(rule[0]) < agents.indexOf('**Delegate by default**'), 'rule first in the checkpoint list');
+    assert.match(rule[0], /any behaviour change, even one line/);
+    assert.match(rule[0], /not comments, docs, typos or version bumps/);
+    assert.match(rule[0], /check who calls or depends on the changed code first/);
+    assert.match(rule[0], /test that fails first \(for a bug, one reproducing it\)/);
+    assert.match(rule[0], /independent review before calling it done/);
+    assert.match(rule[0], /Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions/);
+    assert.match(rule[0], /Affected code elsewhere: test and review it too/);
+    assert.match(rule[0], /only the review must be independent/);
+    assert.match(rule[0], /Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards/);
+    assert.match(rule[0], /Stricter project rules win/);
+    assert.match(rule[0], /A Factory job keeps its own route/);
   });
 
   test(`implement loop: ${layout} the run stops only when no authorized work remains or a mandatory gate applies`, () => {
@@ -255,12 +222,6 @@ for (const layout of LAYOUTS) {
     }
   });
 
-  test(`implement loop: ${layout} missing independent reviewer is BLOCKED, never self-review acceptance`, () => {
-    const content = read(implement);
-    assert.match(content, /no independent reviewer[^\n]*BLOCKED/i);
-    assert.doesNotMatch(content, /accept[^\n]*self-review|self-review[^\n]*accept/i);
-  });
-
   test(`implement loop: ${layout} review covers preexisting baseline and untracked files without staging`, () => {
     const content = read(implement);
     for (const token of ['git status --porcelain', 'git diff --binary HEAD', 'baseline/files/',
@@ -279,13 +240,6 @@ for (const layout of LAYOUTS) {
     assert.doesNotMatch(agent, /The orchestrator commits/, 'the builder guidance must not imply an automatic commit');
   });
 
-  for (const name of ['implement-feature', 'implement-fixes']) {
-    test(`implement loop: ${layout} ${name} commits only accepted paths and skips empty commits`, () => {
-      const content = read(`${layout}/.claude/prompt-snippets/${name}.md`);
-      assert.ok(content.includes('Skip the commit when nothing is staged'), 'empty commits must be skipped');
-      assert.doesNotMatch(content, /^\s*git add -A\s*$/m, 'no blanket staging');
-    });
-  }
 
   test(`implement loop: ${layout} supplied-task exception covers the spec and plan prerequisites narrowly`, () => {
     for (const rel of [`${layout}/AGENTS.md`, `${layout}/.claude/rules-snippets/documentation.md`]) {
@@ -312,13 +266,6 @@ for (const layout of LAYOUTS) {
     assert.ok(content.includes('implement.md steps 3, 4 and 5'), 'feature review must run verify, review and decide');
   });
 
-  test(`implement loop: ${layout} fixes initialize branch and baseline before reproduction or build`, () => {
-    const content = read(fixes);
-    assertOrder(content, 'Load Fix Context', 'git checkout -b fix/');
-    assertOrder(content, 'git checkout -b fix/', 'Reproduce and Build');
-    assertOrder(content, 'Reproduce and Build', 'Verify, Review and Decide');
-  });
-
   test(`implement loop: ${layout} fixes use one builder, not a single-agent inline fix`, () => {
     const content = read(fixes);
     assert.doesNotMatch(content, /single-agent/i);
@@ -339,45 +286,6 @@ for (const layout of LAYOUTS) {
     }
   });
 
-  test(`implement dispatch: ${layout} checkpoint C records focused lanes or a one-builder reason and adds no gate`, () => {
-    const content = read(implement);
-    assert.match(content, /either the focused lanes[\s\S]*or a concrete one-builder reason/);
-    assert.match(content, /adds no acceptance criteria, approval stage, or plan file/);
-  });
-
-  test(`implement dispatch: ${layout} after checkpoint C PASS, ready disjoint lanes dispatch together; serial hosts run in order`, () => {
-    const content = read(implement);
-    assertOrder(content, 'C `VERDICT: PASS`', 'dispatches every ready lane whose writable scope is disjoint, together');
-    assert.match(content, /Nested delegation is not required/);
-    assert.match(content, /A serial host runs the lanes in order/);
-    assert.match(content, /A host with no dispatch keeps each independent gate pending/);
-  });
-
-  test(`implement dispatch: ${layout} lane repairs keep the same owner until the prior owner stops`, () => {
-    const content = read(implement);
-    assert.match(content, /send the open items back to the same root-cause owner for the lane/);
-    assert.match(content, /Do not assign a new owner until the prior owner is done or stopped/);
-    assert.match(content, /Reconcile each repair's changed paths and check evidence before any dependent repair, the whole-task review, or the final regression checks run/);
-    assert.match(content, /Repair adds no escalation and does not change whole-task QA/);
-  });
-
-  test(`implement dispatch: ${layout} feature batches all ready lanes with integration constraints and keeps gates C and D`, () => {
-    const content = read(feature);
-    assert.match(content, /Batch all ready lanes per \[Split Before Dispatch\]/);
-    assert.match(content, /Check whole-feature and integration constraints/);
-    assert.match(content, /Approach goal-fit check C still gates each task's first build where C applies, and implementation review D still runs before aggregate review where D applies/);
-    assert.doesNotMatch(content, /completing tasks sequentially/);
-    assert.doesNotMatch(content, /3\+ independent tasks/);
-    assert.equal((content.match(/Batch all ready lanes/g) || []).length, 1, 'batch rule must appear once');
-  });
-
-  test(`implement dispatch: ${layout} fixes keep one defect with one owner; unrelated bugs batch`, () => {
-    const content = read(fixes);
-    assert.match(content, /Same bug, same root cause: one builder and one owner for the whole fix/);
-    assert.match(content, /genuinely separate defects \(their own root cause, with disjoint files\) may run as parallel ready batches/);
-    assert.match(content, /no new gate is added/);
-    assert.doesNotMatch(content, /run one loop per bug, each with its own builder, batched per/);
-  });
 }
 
 // Reconciliation: [P] is an optional hint, round-1 context is scoped, resume uses the existing progress record,
@@ -393,24 +301,6 @@ for (const layout of LAYOUTS) {
     assert.doesNotMatch(content, /Dispatch `\[P\]` tasks in parallel only when/);
   });
 
-  test(`implement reconcile: ${layout} round 1 gives scoped context; the original task is context only`, () => {
-    const content = read(implement);
-    assert.match(content, /exact assigned writable paths/);
-    assert.match(content, /applicable lane criteria by AC id/);
-    assert.match(content, /the original task text verbatim as context only/);
-    assert.match(content, /do not give every builder the whole AC suite/);
-    assert.match(content, /Route each lane by domain at the coordinator/);
-    assert.match(content, /Whole-task verification and review \(steps 3 and 4\) still run after every lane is reconciled/);
-    assert.match(content, /one owner/);
-  });
-
-  test(`implement reconcile: ${layout} resume records lanes in the existing progress record and does not re-dispatch early`, () => {
-    const content = read(implement);
-    assert.match(content, /Save each dispatched lane's handle, writable paths, and status in the existing progress record/);
-    assert.match(content, /with no new record format/);
-    assert.match(content, /do not re-dispatch a lane's writer until the prior writer is known stopped or done/);
-  });
-
   test(`implement reconcile: ${layout} feature wording has no sequential-only framing`, () => {
     const content = read(feature);
     assert.match(content, /Scan the task list for independent tasks/);
@@ -423,36 +313,12 @@ for (const layout of LAYOUTS) {
   const implement = `${layout}/.claude/prompt-snippets/implement.md`;
   const feature = `${layout}/.claude/prompt-snippets/implement-feature.md`;
 
-  test(`implement integration: ${layout} coordinator is the sole index, commit and tick owner; workers never stage`, () => {
-    const content = read(implement);
-    assert.match(content, /The coordinator is the sole owner of the index, the commits, and the task ticks\. Workers never stage, commit, or tick\./);
-    assert.match(content, /Collect the changed paths from the reconciled lane reports for the task, not from a single builder's list/);
-    assert.match(content, /a commit needs the calling flow's authorization and an accepted task/);
-    const f = read(feature);
-    assert.match(f, /Commit the Task\*\* \(coordinator only,/);
-    assert.match(f, /Mark Task Complete\*\* \(coordinator only,/);
-    assert.match(f, /Workers never stage or commit/);
-  });
-
-  test(`implement integration: ${layout} round 1 gives a bounded baseline handoff and lane-only AC and QA reporting`, () => {
-    const content = read(implement);
-    assert.match(content, /preexisting changed paths from the baseline's `status\.txt`, as a bounded prior contract/);
-    assert.match(content, /Report each applicable lane AC \(only the AC ids given to it\)/);
-    assert.match(content, /for its applicable lane ACs only/);
-  });
-
   test(`implement integration: ${layout} feature order applies to dependent work; approval gates honored, none added`, () => {
     const f = read(feature);
     assert.match(f, /For each dependent task, in dependency order \(independent ready lanes run as a batch per step 2/);
     assert.match(f, /honor it\. This flow adds no new spec or plan approval requirement/);
   });
 
-  test(`implement integration: ${layout} later repairs and decide step use the same root-cause owner; batch only independent scopes`, () => {
-    const content = read(implement);
-    assert.match(content, /Batch repairs only when their scopes are genuinely independent/);
-    assert.match(content, /Send the open items back to the same root-cause owner \(step 2, Later rounds\)/);
-    assert.doesNotMatch(content, /dispatch the same builder again/);
-  });
 }
 
 // Index guard and single-owner repair routing: the coordinator never commits a foreign staged path, and each ordinary finding has one owner.
@@ -461,42 +327,6 @@ for (const layout of LAYOUTS) {
   const feature = `${layout}/.claude/prompt-snippets/implement-feature.md`;
   const fixes = `${layout}/.claude/prompt-snippets/implement-fixes.md`;
 
-  test(`index guard: ${layout} implement commit requires an empty index and an exact staged-set check before commit`, () => {
-    const content = read(implement);
-    assert.match(content, /the index must be empty: `git diff --cached --name-only` exits 0 and prints nothing/);
-    assert.match(content, /Check each git command's exit status first/);
-    assert.match(content, /it is never read as an empty index or an empty staged set/);
-    assert.match(content, /park the commit as blocked and report those foreign paths/);
-    assert.match(content, /Do not clear, unstage, or restage them/);
-    assert.match(content, /must list exactly the accepted paths, and `git diff --cached --binary` must contain only the accepted changes/);
-    assert.match(content, /so a preexisting hunk in a shared file is caught/);
-    assert.match(content, /Commit only after both checks pass/);
-    assert.doesNotMatch(content, /^\s*git add -A\s*$/m);
-  });
-
-  test(`index guard: ${layout} feature commit checks the staged set before the unrestricted commit and keeps the flow's authorization`, () => {
-    const content = read(feature);
-    assertOrder(content, 'git diff --cached --name-only` exits 0 and prints nothing', 'git commit -m');
-    assertOrder(content, 'must list exactly those paths, and `git diff --cached --binary` must contain only the accepted changes', 'git commit -m');
-    assert.match(content, /only when there are accepted changes and the flow authorizes commits/);
-    assert.match(content, /follow the Commit rule in \[implement\.md\]\(implement\.md\)/);
-  });
-
-  test(`index guard: ${layout} fixes honor the shared commit rule with one link before its commit`, () => {
-    const content = read(fixes);
-    assert.ok(content.includes('(implement.md)'), 'fixes must link the shared loop');
-    assert.match(content, /coordinator only; workers never touch the index/);
-    assertOrder(content, 'the cached diff must match the accepted changes exactly', 'git commit -m');
-  });
-
-  test(`index guard: ${layout} aggregate repairs route each ordinary finding once to a root-cause owner`, () => {
-    const content = read(feature);
-    assert.match(content, /Route each ordinary repair finding once, to one root-cause owner/);
-    assert.match(content, /not the builder that owns each file/);
-    assert.match(content, /first stop the prior writers \(each confirmed done or stopped\)/);
-    assert.match(content, /D runs again on the changed inputs/);
-    assert.doesNotMatch(content, /Repairs go to the builder that owns each file/);
-  });
 }
 
 // Single-owner repair wording and index guard: the obsolete per-file routing phrase is gone from every implement snippet.
@@ -507,8 +337,4 @@ for (const layout of LAYOUTS) {
     }
   });
 
-  test(`index guard: ${layout} checkpoint D routes each repairable finding to one root-cause owner`, () => {
-    assert.match(read(`${layout}/.claude/prompt-snippets/implement-feature.md`),
-      /goes to one root-cause owner per finding \(step 5, Route each ordinary repair finding once\)/);
-  });
 }

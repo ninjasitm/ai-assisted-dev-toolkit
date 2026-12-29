@@ -3,9 +3,4 @@ description: Agent conduct, clarification protocols, and assumption handling
 globs:
 alwaysApply: agent
 ---
-
-# Agent Conduct
-
-Agents must follow conduct rules for clarification, assumption handling, and guardrails in the monorepo.
-
-**CRITICAL: READ:** [.claude/rules-snippets/agent-conduct.md](../../.claude/rules-snippets/agent-conduct.md)
+Read and follow [agent-conduct](../../.claude/rules-snippets/agent-conduct.md).

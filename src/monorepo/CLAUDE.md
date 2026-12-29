@@ -30,34 +30,6 @@
 
 ## Claude Code
 
-- Rules are in `.claude/rules/` — they load automatically each session.
-- Detailed standards are in `.github/instructions/`.
-- Agent definitions are in `.github/agents/` (shared with Copilot).
-- Custom commands are in `.claude/commands/`.
-- Skills are in `.claude/skills/` and `.agents/skills/`.
-- See `AGENTS.md` for full project context, orchestration checkpoint, and agent hierarchy.
-- See `.github/instructions/` for detailed standards (coding, testing, deployment, logging, etc.).
-- For cross-app changes, always use orchestrator-first flow with the Feature Builder coordinator.
-
-## GitHub Copilot
-
-- Instructions are in `.github/instructions/` — they power completions and chat.
-- Agents are in `.github/agents/`.
-- Prompts are in `.github/prompts/`.
-- MCP config is in `.vscode/mcp.json`.
-
-## Cursor IDE
-
-- Rules are in `.cursor/rules/` (.mdc format).
-- Agents are in `.cursor/agents/`.
-- Commands are in `.cursor/commands/`.
-- MCP config is in `.cursor/mcp.json`.
-
-## OpenCode
-
-- Config is in `.opencode/opencode.jsonc`.
-- Commands are in `.opencode/commands/`.
-- Rules are in `.opencode/rules/`.
-- Agents are in `.opencode/agents/`.
-- Native V2 loads ambient `AGENTS.md`, not config `instructions` entries. Explicitly read referenced snippets (`@refs` are ordinary text, not attachments). See [OpenCode setup](README.md#native-opencode-v2).
-- Skills are loaded from `.agents/skills/` and `.claude/skills/`.
+- `.claude/rules/` load automatically and point to `.claude/rules-snippets/`; read the snippet before relying on a rule.
+- Commands are in `.claude/commands/`. Claude Code does not list `.agents/skills/`: when one of these fits, read `.agents/skills/<name>/SKILL.md`: acli, autonomous-mode, bkt-cli, brainstorming, code-review, code-simplifier, design-system, dispatching-parallel-agents, executing-plans, factory, finishing-a-development-branch, gh-cli, glab-cli, grill-me, improve-codebase-architecture, issue-tracker, learn, linear-cli, logging, orient-to-recent-work, ponytail, ponytail-audit, ponytail-debt, ponytail-review, project-documentation, receiving-code-review, retro, security-reviewer, subagent-driven-development, systematic-debugging, test-driven-development, using-git-worktrees, using-superpowers, verification-before-completion, writing-plans, writing-skills.
+- For cross-app changes, always coordinate through subagents (orchestrator-first).

@@ -1,6 +1,6 @@
 ---
 name: backend-architect
-description: "Design APIs, databases, and server-side architecture. Use for scalable backend systems, data modeling, caching strategies, system design, and infrastructure decisions."
+description: "Backend work whose design is still open: data models, storage, concurrency, system structure, including building it. Not for known fixes (tdd) or changes already decided (implementer)."
 tools: ["Read", "Grep", "Write", "Edit", "Bash(*)"]
 ---
 

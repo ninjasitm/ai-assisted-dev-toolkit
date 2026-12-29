@@ -1,60 +1,54 @@
 # Bootstrap Patch
 
-Fetch the published toolkit templates for the target version (5.2.0 or later) from npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merge updated, new, or missing guidance into this project.
+Fetch the published toolkit templates for the target version (7.0.0 or later) from npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merge updated, new, or missing guidance into this project.
 
 ## Load the Completion Contract (before any changes)
 
 1. Before any change, load the `## Completion Contract` section once from `bootstrap.md` and hold that checklist unchanged through apply.
 2. Use that copy only when it comes from the same trusted install or copy as this guide: the `bootstrap.md` beside this file (installed or copied together from the same source, including a manual copy without `.nitm/`), or the Completion Contract section of `.nitm/BOOTSTRAP.md` when that handoff is the entry point.
 3. If the copy is missing, mismatched, or its origin is uncertain, **STOP** and ask. A manifest mismatch is a reason to ask. A manifest match, `.toolkit-version`, or the target project alone is not proof of origin. Do not run a write to establish proof.
-4. The selected target supplies templates and data, not the criteria for judging this work. A historic source (5.2.0 to 5.4.1) may lack the checklist; that alone does not block the patch.
+4. The selected target supplies templates and data, not the criteria for judging this work.
 
 ## OpenCode version preflight (before any changes)
 
-- Confirm OpenCode use from actual session/runtime evidence or ask the user; directory presence alone is not proof. If only other harnesses are used, skip this preflight and all OpenCode steps.
-- For confirmed OpenCode use, run `opencode --version` before any project writes. Trim output and parse numeric major/minor/patch components, accepting an optional leading `v`; toolkit 4.0.0 and later require `major >= 2`.
-- If OpenCode V1 (`major < 2`) is detected, **STOP** before customizing/migrating OpenCode files or writing `.toolkit-version` as 4.0.0 or later. Ask the user to upgrade OpenCode to V2 or remain on toolkit 3.x.
-- If the CLI is missing, fails, or output is unparseable, **STOP OpenCode steps** and leave the version marker unchanged; ask the user to confirm/install a supported OpenCode version, then rerun this check. Never assume V2.
-- If oh-my-opencode-slim >=3.0.0 is used or planned, require OpenCode >=2.0.7 (compare version components numerically); otherwise **STOP** before changes and ask to upgrade. Proceed only after this gate passes.
+- Confirm OpenCode use from session/runtime evidence or ask; directory presence alone is not proof. With only other harnesses, skip this preflight and all OpenCode steps.
+- Run `opencode --version` before any project writes; compare numeric components, optional leading `v`, require `major >= 2`.
+- OpenCode V1 (`major < 2`): **STOP** before changing OpenCode files or writing `.toolkit-version`; ask the user to upgrade OpenCode to V2.
+- If the CLI is missing, fails or is unparseable: **STOP OpenCode steps**, version marker unchanged; ask to confirm/install a supported version, then rerun. Never assume V2.
+- With oh-my-opencode-slim >=3.0.0 used or planned, require OpenCode >=2.0.7, else **STOP** before changes and ask to upgrade.
+
+## v7 engine and roadmap
+
+Choose the route first (step 1, Patch routing). Then apply the "v7 engine and roadmap" section of `bootstrap.md` and the rows of `bootstrap.md` § "Routing" that match: resolve only what the CLI reported deferred, refused or needing resolution. Run no `roadmap bootstrap --write` of your own before the route is chosen, in a dry run, or outside the approved write set; the CLI apply does the roadmap write its preview lists. The CLI does not run tracker discovery: the tracker rows cover it.
 
 ## Global-mode review and migration
 
-- Follow the Global-mode exception in `bootstrap.md`. Select `--mode <project|global>` explicitly or use the saved mode; use `--global-update` to include global content in a global-mode patch or upgrade. Preview global writes and mode switches with `--dry-run`; obtain approval for the exact plan and apply the same invocation with `--expect <token>`. This also applies to `install --expect`, including `--force`. Global changes affect every OpenCode project of this user. A stale token requires a new preview, review, and approval. The CLI rechecks before writes and keeps backups; editors and other tools do not honor its lock, so this is not an atomic update guarantee. On interruption use a new preview and token; if recovery stops, preserve content and follow the reported backups and manual lock guidance.
-- Before apply, compare each held customized global unit with the incoming version, read the full incoming plan including related skills, and propose a merge. Ask the user about every unresolved contradiction; review reduces missed contradictions but cannot guarantee finding them all. Apply nothing for that unit before its explicit approval. After approval, preview `global resolve <item> --merge <dir|file> --dry-run` or `global resolve <item> --keep-mine --dry-run`, review its token and apply the same choice with `--expect <token>`. A skill merge is a directory containing the complete approved toolkit-owned portion; a settings merge is a file. The incoming version becomes the baseline, never the merge. Never copy customized global content into a project, tracked file, or hosted service.
-- The CLI never edits global or project OpenCode config. Propose global `lsp: true` and the optional `instructions` entry for the four global rules one key at a time. For each key, obtain separate approval, back up the config, and recheck its hash immediately before writing; stop and re-propose if it changed. Preserve models, providers, credentials, MCP servers, plugins, policies, and existing permission rules. Preserve `lsp: true` without claiming LSP works; it appeared inactive on OpenCode v2.4.3. OpenCode accepts the rules entry as config, but delivery to the model is unverified and retained project rules may duplicate the guidance. Never change the `.agents/skills` config entry or folder to influence resolution. Project agent permission calibration and pinned Slim and plugin registration require project approval and do not authorize global changes.
-- For an excluded or retired skill still available globally, optionally offer one project OpenCode `skill` deny rule per skill ID, only with separate opt-in approval, backup, and hash recheck before writing; preserve existing rules and policies. A later rule can override it; the permission decision was observed on OpenCode v2.4.3, but hiding the skill from the model was not verified. A Factory skill deny does not hide its global command or settings. Record only toolkit-added project deny rules in `.nitm/toolkit.json` under `denyRules`, preserving other fields. `doctor` lists recorded rules. Offer removal only for a recorded unchanged rule when the skill is no longer excluded or its global copy no longer exists; otherwise keep it. Removal also requires approval, backup, and recheck.
-- On a 5.x to 6.x upgrade in either mode, treat every edited 5.x skill file as customized and preserve its bytes; do not download an original 5.x source. Propose moving project values from customized Factory or `gh-cli` files into the appropriate local project inputs, with an exact diff, backup, and approval before any manual write. Before any folder removal, check references and propose fixes; preserve the folder if removal or fixes are not approved.
-
-## Orchestrator Checkpoint
-
-> **🛑 Before starting**: This command involves fetching, diffing, and applying changes across many files.
-> Complete Step 1's source/version gates before dispatching parallel diff agents for independent file groups (rules, commands, prompts, instructions, skills, agents).
-> See `.claude/rules-snippets/subagent-workflow.md` for patterns.
+Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or a mode switch): before any global preview or change, read and follow the Global-mode sections of `bootstrap-opencode.md`.
 
 ## Usage
 
-```
-/bootstrap-patch
-/bootstrap-patch --dry-run
-/bootstrap-patch --category rules
-/bootstrap-patch --category commands,prompts
-/bootstrap-patch --skip-path .nitm/BOOTSTRAP.md --skip-path .github/instructions/testing.instructions.md
-```
+`/nitm:bootstrap-patch [--dry-run] [--category rules,prompts] [--skip-path <path>]...`
 
-`--category` narrows only the guided review and agent merge. It never maps to the CLI's `--only` or `--exclude`, which take harness or feature group names (for example `--only factory,prisma`). Use repeatable `--skip-path <literal-repo-relative-file-or-directory>` to omit exact paths for this run without changing saved `.nitm/toolkit.json` categories. It cannot omit protected metadata (`.toolkit-version`, `.nitm/manifest.json`, or `.nitm/toolkit.json`); it cannot be combined with `--only` or `--exclude`. Unknown paths fail. The initial preview command must include the selected layout and every invocation flag, including every `--skip-path`. Preview and apply use the same verified source, layout and flags. A patch-capable preview prints the ordered write set (including metadata), explicit omissions, and `Review token: <64 hex>`. Apply by removing `--dry-run` and adding `--expect <token>` only; if the token is unavailable, stop before any write and choose a supporting release. Never silently regenerate and apply a changed preview. Pinning a version does not skip the gates in Step 1.
+`--category` narrows only the guided review and agent merge. It never maps to the CLI's `--only` or `--exclude`, which take harness or feature group names. Use repeatable `--skip-path <literal-repo-relative-file-or-directory>` to omit exact paths for this run without changing saved `.nitm/toolkit.json` categories. It cannot omit protected metadata (`.toolkit-version`, `.nitm/manifest.json`, or `.nitm/toolkit.json`), cannot be combined with `--only` or `--exclude`, and unknown paths fail. The initial preview command must include the selected layout and every invocation flag, including every `--skip-path`. Preview and apply use the same verified source, layout and flags. The preview prints the ordered write set, omissions, and `Review token: <64 hex>`. Without a token, stop before any write and choose a supporting release. Never silently regenerate and apply a changed preview. Pinning a version does not skip the gates in Step 1.
 
 ## Process
 
-**Codex invocation and scope:** `/bootstrap-patch` is not a native Codex command. Ask Codex to read and follow this snippet as a task document. Identify the actual harness from session/runtime evidence or ask; scaffold directories do not prove use. Codex targets `AGENTS.md`, relevant nested instructions, `.agents/skills/`, and optional `.codex/config.toml`. Include `.github/instructions/` and `.claude/rules-snippets/` solely as AGENTS-linked standards and their wrapper sources for Codex-scoped installs, not automatically loaded rules or evidence of Copilot/Claude use. Only include other harness command, agent, and config categories when those harnesses are confirmed in use.
-
-**Codex merge guardrails:** preserve existing TOML and inherited user defaults. The shipped `.codex/config.toml` is comment-only; parse it as TOML, do not add model/provider, approval, sandbox, security, feature, self-trust, or active MCP settings. Project config is loaded only after explicit user trust. MCP uses native `[mcp_servers.name]` TOML, not `.mcp.json`; do not migrate or activate servers automatically. Claude/Copilot frontmatter and OpenCode permission blocks are not Codex agent definitions; no Codex custom-agent format is shipped here.
+**Codex:** type `$nitm-bootstrap-patch`, which reads this snippet as a task document. For confirmed Codex use, read the Codex section of `bootstrap-extras.md`. Identify the harness from runtime evidence or ask; scaffold directories do not prove use. Include only confirmed harness categories: `AGENTS.md`, nested instructions, `.agents/skills/` and `.codex/config.toml` for Codex, plus `.github/instructions/` and `.claude/rules-snippets/` as reference sources only. Preserve existing TOML and user defaults, and parse `.codex/config.toml` as TOML; the shipped config stays comment-only, loaded only after explicit user trust. MCP uses `[mcp_servers.name]` TOML, not `.mcp.json`; never migrate or activate servers automatically. Add no model, provider, approval, sandbox, security, feature, self-trust or active MCP settings, and make no Codex agent definitions.
 
 1.  **Fetch Latest Templates**:
 
-    **Resolve versions before any download.**
-    - **Installed version**: read `.toolkit-version` in the project root. If it is missing or unparseable, **STOP** and ask the user to confirm the installed version; absence alone does not prove a pre-3.0 installation.
-    - **Target version**: use the version the user pinned (`upgrade <version>` or `--version <version>` in the CLI, or the version given to this task), validated as SemVer `X.Y.Z`. Otherwise use the latest published version from `npm view nitm-ai-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
-    - **Minimum**: the target must be **5.2.0 or later**. 5.2.0 is the first release whose patch honours `.nitm/retired.json` and the relevance plan (`RELEVANCE_MIN` in `bin/cli.js`). 5.0.1 added the dry run and selection flags, but a 5.0.1 to 5.1.x patch ignores retirements, so it is below the guided minimum. The guided workflow also requires a CLI that prints a review token and accepts `--expect`; if the verified source lacks either capability, **STOP before writes** and choose a supporting release rather than passing ignored flags. For an older target, **STOP** and direct the user to that release's own guidance. Do not upgrade automatically.
+    #### Patch routing
+
+    This guide only; do this before any download.
+    - **Installed version**: read `.toolkit-version` in the project root. A project without the marker, or older than 7.0.0, is an existing project: read and follow `bootstrap.md`, which merges and never clobbers, and **STOP** this guide. This call's flags, omissions and review gates go with you; with `--dry-run` it ends at the preview, with no approval asked and nothing written. If it is unparseable, or newer than the target, **STOP** and ask; never guess and never downgrade.
+
+    #### Source verification
+
+    `bootstrap.md` uses this section too; it ends at "Patch invocation".
+
+    - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when none was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
+    - **Minimum**: the target must be **7.0.0 or later**. For an older target, **STOP**; this release does not apply it. A prerelease counts as its release: `7.0.0-rc.1` is not older than 7.0.0.
+
 
     **Fetch exactly one source.** Use Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
 
@@ -63,10 +57,10 @@ Fetch the published toolkit templates for the target version (5.2.0 or later) fr
     TOOLKIT_TEMP=$(mktemp -d)   # removed only at the terminal step 7
     mkdir "$TOOLKIT_TEMP/pack" "$TOOLKIT_TEMP/unpacked"
     # Option A (preferred): the exact published archive, the same artifact users install
-    if (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-dev-toolkit@<version>"); then
-      tar -xzf "$TOOLKIT_TEMP/pack/nitm-ai-dev-toolkit-<version>.tgz" -C "$TOOLKIT_TEMP/unpacked"
+    if (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-assisted-dev-toolkit@<version>"); then
+      tar -xzf "$TOOLKIT_TEMP/pack/nitm-ai-assisted-dev-toolkit-<version>.tgz" -C "$TOOLKIT_TEMP/unpacked"
       SOURCE_ROOT="$TOOLKIT_TEMP/unpacked/package"
-      SOURCE_KIND="npm archive nitm-ai-dev-toolkit@<version>"
+      SOURCE_KIND="npm archive nitm-ai-assisted-dev-toolkit@<version>"
     else
       # Option B (fallback): the exact tag refs/tags/<version> (no "v" prefix), never a same-named branch
       mkdir "$TOOLKIT_TEMP/git" && git -C "$TOOLKIT_TEMP/git" init -q
@@ -79,142 +73,35 @@ Fetch the published toolkit templates for the target version (5.2.0 or later) fr
 
     **Source availability gate:** If `npm pack` and the exact tag fetch both fail (the version is unpublished and the tag is missing), **STOP** before diff/apply/version marking. Do not fall back to the default branch, another version, or an older major, and do not publish anything to unblock this task; ask for an available source version.
 
-    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it, which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: npm `npm view "nitm-ai-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
+    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-assisted-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it (its **Layout** bullet), which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: npm `npm view "nitm-ai-assisted-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
+
+    **Source version gate (before diff/apply/version marking):** Read the `version` field in `$SOURCE_ROOT/package.json` and parse it as SemVer. The fetched version must equal the target version exactly, its major must be greater than or equal to the installed major from `.toolkit-version`, and it must not be older than the installed `.toolkit-version`. If any check fails, or a version is unknown or unparseable, **STOP** without diffing, applying changes, or updating the marker. Never auto-downgrade, and never hard-code a major. A missing marker is not an unknown version: with no `.toolkit-version` (only from `bootstrap.md`), skip the two comparisons with it.
+
+    #### Patch invocation
 
     **The verified source runs every CLI call.** From the target project directory, run `node "$SOURCE_ROOT/bin/cli.js" patch` for both the preview and the apply, using the one invocation fixed in step 5, including selected layout, env, and exact omissions. Do not use `npx`, which would resolve a second copy. Do not hand-copy template files from the source.
 
-    Determine the source path based on project structure, under `$SOURCE_ROOT`:
-    - **Single repo**: `$SOURCE_ROOT/src/repo/`
-    - **Monorepo**: `$SOURCE_ROOT/src/monorepo/`
+2.  **Inventory Current State**: the verified source's dry run lists every template file. Project-only files and unrelated `.opencode/plugins/` stay. Confirmed OpenCode use: apply `bootstrap-opencode.md` (native V2 checks; plan any obsolete toolkit Ponytail removal here and apply it only after backup and approval in step 5).
 
-    **Source version gate (before diff/apply/version marking):** Read the `version` field in `$SOURCE_ROOT/package.json` and parse it as SemVer. The fetched version must equal the target version exactly, its major must be greater than or equal to the installed major from `.toolkit-version`, and it must not be older than the installed `.toolkit-version`. If any check fails, or a version is unknown or unparseable, **STOP** without diffing, applying changes, or updating the marker. Never auto-downgrade, and never hard-code a major.
+3.  **Diff Analysis**:
 
-    **Version Comparison:**
-    - **Same version**: No structural changes expected
-    - **Newer version**: Check for structural changes (new directories, renamed files, format changes)
-
-2.  **Inventory Current State**:
-
-    Scan the project's AI configuration directories:
-
-    | Category                   | Project Paths                            | Template Source Paths                               |
-    | -------------------------- | ---------------------------------------- | --------------------------------------------------- |
-    | **Cursor Rules**           | `.cursor/rules/*.mdc`                    | `src/{type}/.cursor/rules/*.mdc`                    |
-    | **Cursor Cmds**            | `.cursor/commands/*.md`                  | `src/{type}/.cursor/commands/*.md`                  |
-    | **Cursor Agents**          | `.cursor/agents/*.agent.md`              | `src/{type}/.cursor/agents/*.agent.md`              |
-    | **GH Prompts**             | `.github/prompts/*.prompt.md`            | `src/{type}/.github/prompts/*.prompt.md`            |
-    | **GH Instrs**              | `.github/instructions/*.instructions.md` | `src/{type}/.github/instructions/*.instructions.md` |
-    | **GH Agents**              | `.github/agents/*.agent.md`              | `src/{type}/.github/agents/*.agent.md`              |
-    | **Claude Rules**           | `.claude/rules/*.md`                     | `src/{type}/.claude/rules/*.md`                     |
-    | **Claude Cmds**            | `.claude/commands/*.md`                  | `src/{type}/.claude/commands/*.md`                  |
-    | **Claude Agents**          | `.claude/agents/*.agent.md`              | `src/{type}/.claude/agents/*.agent.md`              |
-    | **Skills**                 | `.agents/skills/*/SKILL.md`              | `src/{type}/.agents/skills/*/SKILL.md`              |
-    | **AGENTS.md**              | `AGENTS.md`                              | `src/{type}/AGENTS.md`                              |
-    | **Codex Config**           | `.codex/config.toml`                     | `src/{type}/.codex/config.toml`                     |
-    | **CLAUDE.md**              | `CLAUDE.md`                              | `src/{type}/CLAUDE.md`                              |
-    | **Claude Rules Snippets**  | `.claude/rules-snippets/*.md`            | `src/{type}/.claude/rules-snippets/*.md`            |
-    | **Claude Prompt Snippets** | `.claude/prompt-snippets/*.md`           | `src/{type}/.claude/prompt-snippets/*.md`           |
-    | **Claude Agent Snippets**  | `.claude/agents-snippets/*.md`           | `src/{type}/.claude/agents-snippets/*.md`           |
-    | **OpenCode Config**        | `.opencode/opencode.jsonc`               | `src/{type}/.opencode/opencode.jsonc`               |
-    | **OpenCode Commands**      | `.opencode/commands/*.md`                | `src/{type}/.opencode/commands/*.md`                |
-    | **OpenCode Rules**         | `.opencode/rules/*.md`                   | `src/{type}/.opencode/rules/*.md`                   |
-    | **OpenCode Agents**        | `.opencode/agents/*.md`                  | `src/{type}/.opencode/agents/*.md`                  |
-    | **OpenCode Local Plugins** | `.opencode/plugins/*.{js,mjs,ts}`        | Inventory only; preserve unrelated plugins         |
-    | **Hooks**                  | `hooks/*.{js,sh,ps1}`                    | `src/{type}/hooks/*.{js,sh,ps1}`                    |
-    | **Agent Rules**            | `.agents/rules/*.md`                     | `src/{type}/.agents/rules/*.md`                     |
-    | **Toolkit Version**        | `.toolkit-version`                       | `package.json` `version` (toolkit root)             |
-
-    **OpenCode native V2 merge checks (confirmed OpenCode use only):**
-
-    Follow official V2 [migration](https://opencode.ai/v2/docs/migrate-v1), [config](https://opencode.ai/v2/docs/config), [agents](https://opencode.ai/v2/docs/agents), and [plugins](https://opencode.ai/v2/docs/build/plugins) docs. The published schema may describe V1; neither it nor a V1 API fetch validates native V2. Plural keys are intentional.
-
-    - Use `agents`/`system`, ordered `permissions` (`action`/`resource`/`effect`, `shell`/`subagent`, last match wins), `commands`/`subagent`, `plugins` with `{ "package": "…", "options": {} }`, skill-directory arrays, and `mcp.servers` with inverse `disabled` and `timeout.catalog`/`timeout.execution`.
-    - The version preflight must pass before changes. Back up V1 before native conversion (converted files are incompatible with V1). Preserve models/providers/user-global plugins. Only with approval, merge `"plugins": ["oh-my-opencode-slim@3.0.0"]` locally. Slim's separate strict schema keeps `prompt`/`permission`/`variant`; do not host-migrate it or silently upgrade the separate external starter.
-    - **Obsolete Ponytail cleanup (plan here; apply after backup and approval in Step 5):** Remove only known obsolete toolkit-owned `.opencode/plugins/ponytail.js`, `.opencode/plugins/ponytail.mjs`, and `.opencode/plugins/ponytail.ts` copies. Preserve unrelated local plugins. The OpenCode Ponytail plugin is installed globally by the operator; never add it to project config. If it is not installed globally, tell the operator to install it globally. Do not edit global config. Keep `opentmux` commented as V1-only. Do not port local APIs or add bridges; runtime integration is untested.
-    - Ambient `AGENTS.md` works. `instructions` entries load only when the runtime injects them (OpenChamber does; other hosts may not), so do not rely on them: write explicit "Read and follow" wrappers regardless. `@refs` are ordinary text: explicitly read snippets. Do not set a temperature; the current runner does not send one. Preserve `lsp: true`; use project lint/typecheck/compiler commands (no V2 LSP tools/diagnostics currently).
-    - `--env opencode` supplies minimal shared references without other harness activation. Activate on the next run/restart and report only installed-V2 checks actually run, not assumed runtime validation.
-
-3.  **Diff Analysis** (parallelizable — dispatch one subagent per category):
-
-    For each category, compare template files against project files:
-
-    a. **Classify each file** (relevance-aware; never a wholesale copy). The preview command is `node "$SOURCE_ROOT/bin/cli.js" patch --<resolved-layout> --dry-run [all selected invocation flags, including each --skip-path]`, from the target directory; substitute the actual `--repo` or `--monorepo` flag and include every chosen environment or omission flag exactly. This makes the CLI classification and prints each reason. Read that plan before deciding anything, and see Relevance and Retirement in `bootstrap.md`:
-    - **add**: missing, and it applies to this project (tracker, Playwright, Prisma, UI, and MCP relevance)
-    - **update**: the toolkit wrote it and the project has not changed it since; the new template replaces it
-    - **current**: identical to the template; no action
-    - **needs review**: differs from the template (locally changed), or missing while relevance is undecided; never overwritten, and never added without a decision
-    - **not relevant**: does not apply to this project; never added. A present copy is a retirement candidate
+    a. **Classify each file.** The preview command is `node "$SOURCE_ROOT/bin/cli.js" patch --<resolved-layout> --dry-run [all selected invocation flags, including each --skip-path]`, from the target directory, with the actual `--repo` or `--monorepo`. It prints each classification and reason (relevance rules: `bootstrap.md` Step 4):
+    - **add**: missing and applies to this project
+    - **update**: unchanged since the toolkit wrote it; the new template replaces it
+    - **current**: identical; no action
+    - **needs review**: locally changed, or relevance undecided; never overwritten or added without a decision
+    - **not relevant**: never added; a present copy is a retirement candidate
     - **retired**: listed in `.nitm/retired.json`; never added, updated or overwritten
-    - **⚠️ Missing in Template**: Exists in project but not in template → project-specific, keep as-is except the approved obsolete toolkit Ponytail removal above
 
-    b. **For updated files, generate a structured diff**:
-    - Preserve project-specific `{{PLACEHOLDER}}` replacements (already-bootstrapped values)
-    - Identify structural additions (new sections, new rules, new steps)
-    - Identify structural removals (deprecated guidance, removed sections)
-    - Identify content updates (changed instructions, improved wording)
-
-    c. **Smart Merge Rules**:
+    b. **Merge changed files** by structure: keep project values, add new sections and steps, and flag every removal from a customized file for the user. Where wording changed, take the new text and re-apply the project's values. A reorganized file is rewritten with those values and flagged.
     - **Never overwrite** project-specific values that replaced `{{PLACEHOLDER}}`
-    - **Add only** files classified *add*. Never add a not-relevant or retired file, and never add a file whose relevance is undecided without the operator's decision
-    - **Merge structural additions** into existing customized files
-    - **Flag for review** any removals from files that have been customized
-    - **Preserve custom agents/skills** that were added by the project
+    - **Preserve custom agents/skills** that the project added
 
-4.  **Generate Patch Report**:
-
-    ```markdown
-    ## 🩹 Bootstrap Patch Report
-
-    **Toolkit Version**: [commit hash] ([date])
-    **Project Type**: repo | monorepo
-    **Categories Scanned**: [list]
-
-    ### 🆕 Add (X files; apply to this project)
-
-    | File                         | Category | Description              |
-    | ---------------------------- | -------- | ------------------------ |
-    | `.cursor/rules/new-rule.mdc` | Rules    | New coding standard rule |
-
-    ### 📝 Update (X files; unchanged since the toolkit wrote them)
-
-    | File                            | Changes                       | Risk           |
-    | ------------------------------- | ----------------------------- | -------------- |
-    | `.cursor/commands/implement.md` | Added orchestrator checkpoint | Low - additive |
-
-    ### ✅ Current Files (X files)
-
-    [No action needed]
-
-    ### 🔧 Needs Review (X files; locally changed or undecided; not written)
-
-    | File        | Template Changes  | Project Customizations       | Merge Strategy |
-    | ----------- | ----------------- | ---------------------------- | -------------- |
-    | `AGENTS.md` | New section added | Has project-specific content | Manual merge   |
-
-    ### 🚫 Not Relevant or Retired (X files; not written)
-
-    | File                                   | Reason                              | Action                              |
-    | -------------------------------------- | ----------------------------------- | ----------------------------------- |
-    | `.claude/commands/playwright-test.md`  | No Playwright setup detected        | Keep out; retire if present (approval) |
-    | `.agents/skills/linear-cli/SKILL.md`   | Project tracker is GitHub           | Retire in `.nitm/retired.json`      |
-
-    ### 🩹 Harness Wrappers to Review (X files; proposals only)
-
-    | Wrapper                     | Finding                              | Proposal                                  |
-    | --------------------------- | ------------------------------------ | ----------------------------------------- |
-    | `.claude/rules/api-server.md` | Policy text outside the snippet link | Move the text into its snippet; keep a thin link |
-
-    ### Summary
-
-    - **Apply after review and user approval**: X add + Y update entries, as printed by the verified source's `patch --dry-run`
-    - **Review needed**: Z needs-review files and W wrapper proposals
-    - **Not written**: N not-relevant or retired entries
-    - **No action**: W files already current
-    ```
+4.  **Generate Patch Report**: toolkit version and layout; add, update, current, needs-review (template changes, project changes, merge proposal) and not-relevant or retired files with reasons; wrappers that inline policy, as proposals only.
 
     **Independent review loop (before any write; a dry run stops after the report):**
     - **Plan first.** Write a short plan in chat: goal, scope (target, resolved layout, and the write categories that may change), and checks. No persistent plan file and no new artifact schema.
-    - **Align.** Run a plan goal-fit check (B) on the plan and original request: Oracle when it is available read-only, otherwise a fresh independent reviewer the running harness provides. `VERDICT: PASS` addresses goal fit only: it is not approval of the exact write set and grants no permission to expand scope. Any proposed expansion needs the existing human decision and plan revision/goal-fit gates. If neither Oracle nor a fresh reviewer is available, report **BLOCKED** and ask; do not start the builder. An install that still uses the previous names (`alignment-A-*` records, old checkpoint letters) is read through fit-review's Legacy names section; patching renames nothing and rewrites no record.
+    - **Align.** Run a plan goal-fit check (B) on the plan and original request: Oracle when it is available read-only, otherwise a fresh independent reviewer the running harness provides. `VERDICT: PASS` addresses goal fit only: it is not approval of the exact write set and grants no permission to expand scope. Any proposed expansion needs the existing human decision and plan revision/goal-fit gates. If neither Oracle nor a fresh reviewer is available, report **BLOCKED** and ask; do not start the builder.
     - **Compile one write set.** Before review, build a single proposal from the verified source's dry run and the planned manual work:
       - **CLI-managed:** every ordered write and metadata action, and every omission, printed by `patch --dry-run`, including `.toolkit-version`, `.nitm/manifest.json`, `.nitm/toolkit.json` when applicable, and `.nitm/BOOTSTRAP.md`. Record the preview's review token and each target's before-state (absent, or its sha256). The handoff is added if missing, refreshed only when proven toolkit-owned and unchanged, and otherwise explicitly kept when customized or ownership is unknown. A backup does not permit replacing a customized handoff; patch does not create a handoff backup.
       - **Explicit omissions:** every `--skip-path` is excluded from the entire guided write set, including manual smart merges, wrapper/config edits, cleanup, and backups. Do not reintroduce an omitted path through another step. Changing that decision requires a new preview and the full review and approval gates.
@@ -238,9 +125,9 @@ Fetch the published toolkit templates for the target version (5.2.0 or later) fr
     - On confirmation:
       a. **CLI writes**: `node "$SOURCE_ROOT/bin/cli.js" patch` with the same invocation and `--expect <token>`. It writes only the approved preview set. Metadata is previewed; the version marker is written last and only after approved writes succeed. Manifest hashes are recorded only for files matching release bytes; skipped/customized entries remain as previously recorded. Do not copy template files by hand.
       b. **Retirements**: record each approved path in `.nitm/retired.json` with a reason and date. Do not delete files to retire them
-      c. **Needs review**: apply each proposed merge only after the operator approves that file. Wrappers that inline policy: propose moving the content into the snippet and reducing the wrapper to a thin link (see Thin Wrapper Policy in `bootstrap.md`)
+      c. **Needs review**: apply each proposed merge only after the operator approves that file, or its group when `bootstrap-upgrade-review.md` applies. Wrappers that inline policy: propose moving the content into the snippet and reducing the wrapper to a thin link (see Thin wrappers in `bootstrap.md` Step 4)
       d. **OpenCode plugins**: apply only the approved obsolete Ponytail cleanup above, after backing up the known obsolete toolkit copies and local config; preserve all unrelated local/global plugins. Never add Ponytail to project config.
-      e. **Toolkit version**: the CLI writes `.toolkit-version` last, only after the approved writes succeed (installed package version; never hard-coded). For confirmed OpenCode use, recording toolkit 4.0.0 or later requires the OpenCode V2 preflight above to pass; review-token support is separate and requires a patch-capable source (5.4.4+).
+      e. **Toolkit version**: the CLI writes `.toolkit-version` last, only after the approved writes succeed (installed package version; never hard-coded). For confirmed OpenCode use, recording the version requires the OpenCode V2 preflight above to pass.
       f. **Commit** (only on an explicit request, after the step 6 PASS; `bootstrap-upgrade.md` uses this same rule):
          1. Before the first write, record a baseline with `git diff --cached --name-only` and `git status --porcelain`. An approved path that was dirty, staged, or an untracked file before the first write is not a commit candidate: refuse it and report.
          2. The index must be empty now: `git diff --cached --name-only` prints nothing. Otherwise **STOP** and report what is staged. Do not unstage, reset, or commit around it.
@@ -268,28 +155,3 @@ Fetch the published toolkit templates for the target version (5.2.0 or later) fr
     ```
 
     If the temp source is gone when a rework or resume needs it, rerun the source gate: fetch again and compare with the recorded identity (npm `dist.integrity`, or the tag commit) before reuse. A mismatch or an unavailable source is **STOP**.
-
-## Smart Merge Strategy
-
-### Preserving Project Values
-
-When a file has been bootstrapped (placeholders replaced with real values), the patch must:
-
-1. **Detect replaced placeholders**: Compare file against template, identify where `{{VAR}}` was replaced with a concrete value
-2. **Build a replacement map**: `{"{{PROJECT_NAME}}": "my-app", "{{FRAMEWORK}}": "Next.js", ...}`
-3. **Apply template structural changes**: Add new sections, update instructions
-4. **Re-apply replacement map**: Restore project-specific values in the updated content
-
-### Conflict Resolution
-
-- **Additive changes** (new sections, new steps): Auto-merge
-- **Modified instructions** (changed wording in existing sections): Replace template text, re-apply value map
-- **Removed sections**: Flag for user review — project may depend on removed guidance
-- **Structural reorganization**: Replace entire file, re-apply value map, flag for review
-
-## Guidelines
-
-- **Non-destructive by default**: Always show changes before applying
-- **Preserve customizations**: Never lose project-specific configuration
-- **Incremental**: Only apply what's changed, don't re-bootstrap everything
-- **Auditable**: Report approved paths, review verdicts, and verification evidence; commit only on explicit request

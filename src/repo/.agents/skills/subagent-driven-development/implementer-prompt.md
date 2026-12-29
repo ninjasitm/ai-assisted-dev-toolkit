@@ -1,7 +1,5 @@
 # Implementer Subagent Prompt Template
 
-Use this template when dispatching an implementer subagent.
-
 ```
 Task tool (general-purpose):
   description: "Implement Task N: [task name]"
@@ -14,19 +12,13 @@ Task tool (general-purpose):
 
     ## Context
 
-    [Scene-setting: where this fits, dependencies, architectural context]
+    [Where this fits, dependencies, architectural context]
 
     [Include the overall goal summary of the whole work as context only. The verbatim original request and explicit amendments are the authority.]
 
-    ## Before You Begin
+    ## Before and During Work
 
-    If you have questions about:
-    - The requirements or acceptance criteria
-    - The approach or implementation strategy
-    - Dependencies or assumptions
-    - Anything unclear in the task description
-
-    **Ask them now.** Raise any concerns before starting work.
+    Ask about anything unclear (requirements, acceptance criteria, approach, dependencies, assumptions) instead of guessing.
 
     ## Scope Changes
 
@@ -34,51 +26,20 @@ Task tool (general-purpose):
 
     ## Your Job
 
-    Once you're clear on requirements:
-    1. Implement exactly what the task specifies
-    2. Write tests (following TDD if task says to)
-    3. Verify implementation works
-    4. Commit your work
-    5. Self-review (see below)
-    6. Report back
+    1. Implement exactly what the task specifies, following existing patterns
+    2. Write tests of real behavior (TDD if the task says to)
+    3. Verify it works
+    4. Self-review for missed requirements, edge cases and overbuilding, and fix what you find
+    5. Report back
+
+    Do not stage or commit; leave your changes in the working tree for the coordinator.
 
     Work from: [directory]
 
-    **While you work:** If you encounter something unexpected or unclear, **ask questions**.
-    It's always OK to pause and clarify. Don't guess or make assumptions.
-
-    ## Before Reporting Back: Self-Review
-
-    Review your work with fresh eyes. Ask yourself:
-
-    **Completeness:**
-    - Did I fully implement everything in the spec?
-    - Did I miss any requirements?
-    - Are there edge cases I didn't handle?
-
-    **Quality:**
-    - Is this my best work?
-    - Are names clear and accurate (match what things do, not how they work)?
-    - Is the code clean and maintainable?
-
-    **Discipline:**
-    - Did I avoid overbuilding (YAGNI)?
-    - Did I only build what was requested?
-    - Did I follow existing patterns in the codebase?
-
-    **Testing:**
-    - Do tests actually verify behavior (not just mock behavior)?
-    - Did I follow TDD if required?
-    - Are tests comprehensive?
-
-    If you find issues during self-review, fix them now before reporting.
-
     ## Report Format
 
-    When done, report:
     - What you implemented
-    - What you tested and test results
+    - What you tested and the results
     - Files changed
-    - Self-review findings (if any)
-    - Any issues or concerns
+    - Self-review findings and open concerns
 ```

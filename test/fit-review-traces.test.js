@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Static trace checks. Each fixture under test/fixtures/fit-traces/ lists the expected step sequence of one
 // flow, and the template text that must support each step in both layouts. The checks read template text
 // only; they do not prove runtime behavior. Also checks the UI routing and autonomous routing rules.
@@ -49,16 +50,16 @@ for (const name of fs.readdirSync(FIXTURES).filter((f) => f.endsWith('.json')).s
 for (const layout of LAYOUTS) {
   test(`UI routing: ${layout} defines simple and beyond-simple UI work once, and the feature and plan prompts only reference it`, () => {
     const subagent = read(layout, '.claude/rules-snippets/subagent-workflow.md');
-    assert.match(subagent, /### UI Work Routing/);
-    assert.match(subagent, /\*\*Simple UI fixes\*\* .*are implemented directly by the UI builder above, with no question about mockups\./);
-    assert.match(subagent, /\*\*UI-only fixes\*\* \(visual-only fixes, regardless of which lens reported them; no interaction-flow, code-lens, or security finding\) go to an edit-enabled `designer`\. Fallback: `frontend-developer`, then `implementer`\./);
-    assert.match(subagent, /\*\*Combined UI\/UX work, or mixed UI and code,\*\* goes wholly to an edit-enabled `frontend-developer`\. Fallback: `implementer`\. Never split a mixed task between agents\./);
-    assert.match(subagent, /\*\*Security findings\*\* stay on `implementer`, even when UI is involved\./);
-    assert.match(subagent, /If mockups are requested, the designer produces them before implementation\. The mockup answer does not select the builder\./);
-    assert.match(subagent, /\*\*Work beyond simple\*\* .*asks the user once, at spec or plan time, whether they want mockups first/);
-    assert.match(subagent, /Record the answer in the spec or plan; Factory stores it as `mockups` in `job\.json`/);
-    assert.match(subagent, /If no answer is recorded when the affected dispatch is due, obtain it before that dispatch/);
-    assert.match(subagent, /Only the user answers the mockup question\. Goal-fit checks and Oracle never decide it\./);
+    for (const re of [
+      /### UI Work Routing/,
+      /\*\*UI-only fixes\*\*.*`designer`, else `frontend-developer`, then `implementer`/,
+      /\*\*Combined UI\/UX, or mixed UI and code,\*\*.*`frontend-developer`, else `implementer`\. Never split/,
+      /\*\*Security findings\*\* stay on `implementer`/,
+      /Simple fixes .* built directly, without asking/,
+      /ask the user once at spec or plan time.*`mockups` in `job\.json`/,
+      /Only the user answers; unanswered, that UI work waits/,
+      /Mockups come from the designer before implementation and do not change who builds/,
+    ]) assert.match(subagent, re);
     for (const file of ['.claude/prompt-snippets/implement-feature.md', '.claude/prompt-snippets/plan.md']) {
       const text = read(layout, file);
       assert.match(text, /UI Work Routing section of \[subagent-workflow\]/, `${layout} ${file} references the section`);

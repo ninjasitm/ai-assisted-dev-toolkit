@@ -1,9 +1,23 @@
 ---
 name: code-review
-description: Use for read-only review of one defined change set (staged, unstaged or new local files, a branch range, or a PR diff) against project standards and against the requirements it must meet. Use when running /review or /review-pr, or when a reviewer needs scope and requirements rules.
+description: Use for requesting or doing a code review - after completing a task, batch or major feature, before merging, when stuck, before refactoring, after a complex bug fix, when running /nitm:review or /nitm:review-pr, or when a reviewer needs scope and requirements rules for a change set (staged, unstaged or new files, a branch range, or a PR diff)
 ---
 
+In a monorepo, identify each affected app or package, read its applicable `AGENTS.md` alongside the root context, and use scoped test commands. For app-specific work, use `apps/<app>/docs/features/` (substitute the actual app name); follow project conventions for packages and cross-app work.
+
 # Code Review
+
+## Requesting a review
+
+**Required:** after each task in subagent-driven development, after each batch (3 tasks) when executing plans, after a major feature, and before merging to main. Also useful when stuck, before refactoring and after a complex bug fix. Never skip it because the change is simple.
+
+A fresh reviewer that did not write the change catches what the author can't; reviewing your own work doesn't count.
+
+1. Name the scope: `BASE_SHA` (the commit before the work, such as `git rev-parse HEAD~1` or `origin/main`), `HEAD_SHA` (`git rev-parse HEAD`), and this work's untracked files. Uncommitted work is part of the scope: the SHA range alone misses it.
+2. Dispatch a reviewer subagent with [code-reviewer.md](code-reviewer.md), filled in.
+3. Fix Critical issues immediately and Important ones before proceeding; note Minor ones. If the reviewer is wrong, push back with code or tests that show it (`receiving-code-review` covers feedback you receive).
+
+## Doing a review
 
 Read-only review of one named scope, judged on two lenses. It reports findings. It does not edit, stage, commit, push, reply to threads, or approve.
 
@@ -16,8 +30,8 @@ Review exactly one scope and name it in the report. Never default to the whole w
 | Invocation                              | Scope                                                                                    |
 | --------------------------------------- | ---------------------------------------------------------------------------------------- |
 | Explicit paths, feature, or file list   | Only those files, with the diff for those files                                          |
-| `/review` with no argument              | Relevant local changes (below)                                                           |
-| `/review-pr <number or URL>`            | The PR's own diff, base to head, as the PR host reports it (below)                       |
+| `/nitm:review` with no argument              | Relevant local changes (below)                                                           |
+| `/nitm:review-pr <number or URL>`            | The PR's own diff, base to head, as the PR host reports it (below)                       |
 
 **Local changes.** Collect three states and keep them separate:
 
@@ -40,7 +54,7 @@ Use the first that applies:
 1. Requirements supplied in the request: quoted or linked acceptance criteria, or an explicit goal statement.
 2. Fallback only: a recognized, project-linked approved artifact (a spec or plan that the request, PR description, or linked issue points to and the project marks as approved). Do not guess artifact paths.
 
-A bare command argument (`/review this`), a generic title (`fix stuff`, `WIP`), or a branch name is not a requirement. A draft is not a source. If neither applies, the requirements lens is **not assessed**. Say so. Never write "pass" for an unassessed lens.
+A bare command argument (`/nitm:review this`), a generic title (`fix stuff`, `WIP`), or a branch name is not a requirement. A draft is not a source. If neither applies, the requirements lens is **not assessed**. Say so. Never write "pass" for an unassessed lens.
 
 ## 3. Review through two lenses
 

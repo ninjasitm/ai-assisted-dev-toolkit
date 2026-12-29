@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Link check on INSTALLED output. Every repo and monorepo shape is installed into a fresh temp
 // directory (all harnesses, then each --env), and every relative Markdown link in the result must
 // resolve to an existing file. A link with a #anchor must also resolve to an existing heading in the
@@ -12,6 +15,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const toolStub = require('./helpers/tool-stub.js');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -164,8 +168,8 @@ for (const layout of LAYOUTS) {
     try {
       const project = path.join(dir, 'project'), home = path.join(dir, 'home'), bin = path.join(dir, 'bin');
       for (const folder of [project, home, bin]) fs.mkdirSync(folder);
-      fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 2.4.3\n', { mode: 0o755 });
-      const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
+      toolStub(bin, 'opencode', "console.log('2.4.3');");
+      const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), PATH: bin + path.delimiter + process.env.PATH };
       const args = ['install', `--${layout}`, '--mode', 'global', '--only', 'opencode'];
       const invoke = (...extra) => spawnSync(process.execPath, [CLI, ...args, ...extra], { cwd: project, env, encoding: 'utf8' });
       const preview = invoke('--dry-run');

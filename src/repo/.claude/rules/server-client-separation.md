@@ -1,13 +1,7 @@
 ---
 applyTo: "src/**"
-description: "Server and client code boundary enforcement."
 ---
 
-# Server-Client Separation
+Read and follow [server-client-separation](../rules-snippets/server-client-separation.md) when code crosses the server and client boundary.
 
-Follow the rules defined in [.claude/rules-snippets/server-client-separation.md](../rules-snippets/server-client-separation.md).
-
-Key points:
 - Never import server-only code in client components.
-- Use API endpoints to expose server functionality to clients.
-- Mark server-only modules clearly (e.g., `.server.{{LANGUAGE_EXTENSION}}`).

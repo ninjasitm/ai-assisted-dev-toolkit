@@ -1,5 +1,5 @@
 ---
-description: "Coordinate end-to-end feature development using subagents for planning, implementation, and review."
+description: "One feature with several parts, end to end; splits it across planning, building and review. Not for single fixes or one-part changes."
 globs:
 alwaysApply: agent
 ---

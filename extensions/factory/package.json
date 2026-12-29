@@ -1,0 +1,19 @@
+{
+  "name": "nitm-factory-panel",
+  "version": "7.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Factory jobs in the sidebar. Its local service runs with your full account access: it reads the open project's Factory jobs, records your answers and view settings, moves jobs closed over 7 days ago to the project's archive, permanently deletes closed jobs when you confirm it, sends a message to the open chat when you confirm it, lists your chats to check that the open one belongs to this project (that permission would also allow opening and creating chats and worktrees; the panel only lists chats), and runs git and the packaged nitm engine.",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": { "openchamber": ">=2.12.1" },
+    "id": "nitm-factory",
+    "name": "Factory",
+    "icon": "panel/icon.svg",
+    "contributes": {
+      "capabilities": ["prompt", "sessions"],
+      "panel": { "entry": "panel/index.html" },
+      "service": { "entry": "service/main.js", "runtime": "host", "permissions": { "exec": ["git", "nitm"] } }
+    }
+  }
+}

@@ -1,190 +1,64 @@
 # Create Tickets from Requirements
 
-Parse requirement documents or task breakdown files and create structured tickets in {{ISSUE_TRACKER}}.
+Turn a requirement document or task list into tickets in {{ISSUE_TRACKER}}.
 
 ## Usage
 
 ```
-/assign-tasks docs/features/requirements.md
-/assign-tasks apps/{{APP_NAME}}/docs/features/{{FEATURE_NAME}}/tasks.md
+/nitm:assign-tasks docs/features/requirements.md
+/nitm:assign-tasks apps/{{APP_NAME}}/docs/features/{{FEATURE_NAME}}/tasks.md
 ```
 
-## Task Consolidation Rules (CRITICAL)
+## Limits
 
-Before creating tickets, consolidate tasks to reduce noise and improve focus:
+| Feature size | Stories | Tasks/Story | Subtasks/Task |
+| --- | --- | --- | --- |
+| Small (< 8 SP) | 1-2 | 2-3 | 0 |
+| Medium (8-21) | 2-4 | 3-4 | 2-4 |
+| Large (21-55) | 4-8 | 4-6 | 4-8 |
+| XL (55+) | 6-12 | 5-8 | 8-15 |
 
-### Grouping Guidelines
+Group by deliverable (model + migration + seeder, a resource's CRUD endpoints, a component's tests are one ticket each). Merge anything under 2 SP or that a developer would do together. Prefer Epic → Story → Task; subtasks sparingly.
 
-- **Merge related work**: Combine tasks touching the same component or feature area
-- **Bundle by deliverable**: Group by what gets shipped, not individual steps
-- **Collapse small items**: Tasks < 2 story points should be subtasks or merged
-- **Limit hierarchy depth**: Prefer Epic → Story → Task (avoid Subtasks when possible)
+## Tracker access
 
-### Maximum Ticket Counts
-
-| Feature Size     | Max Stories | Max Tasks/Story | Max Subtasks/Task |
-| ---------------- | ----------- | --------------- | ----------------- |
-| Small (< 8 SP)   | 1-2         | 2-3             | 0                 |
-| Medium (8-21 SP) | 2-4         | 3-4             | 2-4               |
-| Large (21-55 SP) | 4-8         | 4-6             | 4-8               |
-| XL (55+ SP)      | 6-12        | 5-8             | 8-15              |
-
-### Before Creating Tickets, Ask:
-
-1. Can these 2+ tasks be combined into one?
-2. Is this subtask really necessary, or is it just a step?
-3. Would a developer naturally do these together anyway?
-4. Does each ticket represent meaningful, demonstrable progress?
-
-## Issue Tracker Tool Access
-
-> **Full details:** See the `issue-tracker` skill in `.agents/skills/issue-tracker/SKILL.md` for MCP tools reference, CLI fallback strategy, tracker configuration, and epic discovery workflow.
-> For CLI-specific commands, see the matching skill: `.agents/skills/{acli,gh-cli,linear-cli}/SKILL.md`.
-
-When interacting with {{ISSUE_TRACKER}}, use MCP tools first (see the `issue-tracker` skill for the tools table). If MCP is unavailable, fall back to the CLI skill matching your tracker.
+Use the `issue-tracker` skill (MCP tools first, else the CLI skill `acli`, `gh-cli` or `linear-cli`). Read and follow [outcome planning](../rules-snippets/outcome-planning.md) for feature disposition, pending reconciliation, tracker ownership and authorization. Match stable identities, not names; preserve unresolved associations. Pending reconciliation alone never blocks otherwise authorized publication.
 
 ## Process
 
 1. **Parse Document**:
-   - Load the specified document (.md, .txt, .json)
-   - For `tasks.md`, load sibling `spec.md` when present; otherwise load sibling `plan.md` under **Requirements Source** and **Acceptance Criteria** as the requirements source. For a requirement document supplied directly, use its requirements and acceptance criteria. If the source or criteria are missing or unclear, ask the user before creating tickets; do not require creating a specification.
-   - Detect document structure (headers, lists, task categories)
-   - For `tasks.md`, detect the format first:
-     - **Slim** (has `- [ ] T<n>` or `- [x] T<n>` lines): each such line is one task. The text after the ID is the summary. Sub-bullets, if any, are subtasks. A line already has a ticket only when it ends with ` — {{PROJECT_KEY}}-<digits>`; skip it then. Any other ` — ` suffix (e.g. ` — depends on T3`) is a note, not a key: keep the line
-     - **Legacy** (no slim lines; has `#{2,4} T<n>` headings, e.g. `## T01`, `### T001`): each `T<n>` heading is one task. Checkboxes beneath it are subtasks: put them in the ticket description, never as separate tickets. Skip a heading that contains `{{PROJECT_KEY}}-<digits>` anywhere (e.g. `## T001 (PROJ-256): …`); it already has a ticket
-     - **Mixed** (slim lines and legacy headings): treat as slim and say in the report that the headings were ignored
-     - **Neither**: treat as a requirement document
-     - Keys are always `{{PROJECT_KEY}}-<digits>`. Nothing else counts as a key
-   - For requirement documents: extract task hierarchy: Epic → Story → Task → Subtask
+   - For `tasks.md`, load sibling `spec.md` when applicable and confirmed; ignore stale Specs on plan-only routes. Otherwise load sibling `plan.md` under **Requirements Source** and **Acceptance Criteria** as the requirements source. For a requirement document supplied directly, use its requirements and acceptance criteria. If the source or criteria are missing or unclear, ask the user before creating tickets; do not require creating a specification.
+   - Detect the `tasks.md` format. Keys are always `{{PROJECT_KEY}}-<digits>`; nothing else is a key.
+     - **Slim** (`- [ ] T<n>` / `- [x] T<n>` lines): one line is one task, text after the ID is the summary, sub-bullets are subtasks. It already has a ticket only when it ends ` — {{PROJECT_KEY}}-<digits>` (skip it); any other ` — ` suffix is a note.
+     - **Legacy** (only `#{2,4} T<n>` headings): one heading is one task; its checkboxes are subtasks in the description, never tickets. Skip a heading containing a key.
+     - **Mixed**: treat as slim and report the headings were ignored.
+     - **Neither**, or other documents: extract Epic → Story → Task → Subtask. "depends on", "after", "requires", "blocks" mark dependencies.
 
-2. **Consolidate & Classify** (do this BEFORE creating tickets):
-   - **A slim `tasks.md` from `/tasks` is pre-consolidated**: one line = one ticket. Only merge lines that are clearly one deliverable; do not re-split them
-   - **A legacy `tasks.md` is not pre-consolidated**: one heading = one ticket. Never merge or re-split headings. If the count exceeds the Maximum Ticket Counts, stop and ask before creating anything
-   - **Group related items** by component, feature area, or deliverable
-   - **Merge small tasks** (< 2 SP) into related larger tasks
-   - **Eliminate redundant subtasks** that are obvious steps
-   - **Validate counts** against maximum limits above
+2. **Consolidate First**, before creating anything:
+   - A slim `tasks.md` from `/nitm:tasks` is pre-consolidated: one line = one ticket. Only merge lines that are clearly one deliverable; never re-split.
+   - A legacy `tasks.md` is not pre-consolidated: one heading = one ticket. Never merge or re-split headings; over the limits, stop and ask. (45 headings with 266 checkboxes plan 45 tickets, not 266.)
 
-3. **Classify Consolidated Tasks**:
-   - **Epic**: Large features, 13+ story points
-   - **Story**: User-focused deliverable, 3-13 story points (prefer larger stories)
-   - **Task**: Implementation work, 2-8 story points (avoid < 2 SP tasks)
-   - **Subtask**: Only for complex tasks needing breakdown, 1-3 story points
+3. **Classify**: Epic 13+ SP; Story 3-13; Task 2-8; Subtask 1-3.
 
-4. **Estimate Effort** (`tasks.md` has no effort field: take hours from `plan.md` for the matching work, or estimate from the selected requirements source):
-   - 0.5-1 hours → Merge with related task (too small alone)
-   - 2-3 hours → 2 story points
-   - 4-6 hours → 3-5 story points
-   - 7-12 hours → 8 story points
-   - 13+ hours → 13 story points (consider splitting into stories)
+4. **Estimate** (hours from `plan.md`, else the requirements source): 0.5-1 h merge; 2-3 h = 2 SP; 4-6 h = 3-5; 7-12 h = 8; 13+ h = 13 (consider splitting).
 
 5. **Preview and Approve** (before any tracker write):
-   - Show the proposed breakdown as a numbered list: title, type (Epic/Story/Task/Subtask), story points, parent, and blocking edges (`Blocked by: <numbers/titles>`, or "None (can start immediately)"). For a legacy `tasks.md`, show each heading → proposed ticket. Include the consolidation counts.
-   - Ask the user to approve, or to change granularity, merges, splits, or blocking edges. Iterate until the user approves.
-   - Create nothing in {{ISSUE_TRACKER}} until the user approves that exact breakdown. Any change after approval needs a new preview. This preview is the single approval point for this command's tracker writes; do not add a second one.
+   - Numbered list: title, type, points, parent, `Blocked by: <numbers/titles>` or "None (can start immediately)"; for legacy, heading → ticket; plus consolidation counts.
+   - Ask the user to approve or adjust, and iterate. When Factory already showed this exact preview and captured a distinct explicit create decision at its Plan gate, reuse that decision without asking again; rebuild and ask if any input changed.
+   - Create nothing in {{ISSUE_TRACKER}} until the user approves that exact breakdown; any change needs a new preview. This is the single approval point for tracker writes.
    - _Attribution: the preview-and-approve step is adapted from mattpocock/skills (MIT), `skills/engineering/to-tickets/SKILL.md` at commit `d65391149dbb5fe76478e76fa8d5122b2aa5a70e`. No text is copied._
 
 6. **Create Tickets**:
-   - Create in proper hierarchy order (Epics first, then Stories, then Tasks)
-   - Link child issues to parents
-   - Set assignees, labels, and story points
-   - Create dependency links where noted
-   - Ticket description: the task summary plus the acceptance criteria from the selected requirements source for that deliverable (`spec.md` when present, otherwise `plan.md` for a task checklist, or the directly supplied requirement document). Preserve the original criteria and constraints; include a source path/issue key and section reference. Do not copy acceptance criteria into `tasks.md`.
-   - **Slim `tasks.md`**: append ` — <KEY>` at the end of the task's line, after any notes (`- [ ] T1 Schema + migration — PROJ-124`)
-   - **Legacy `tasks.md`**: never write back. Record heading → ticket key in the report instead
+   - Epics, then Stories, then Tasks; link parents, dependencies, assignee, labels, points.
+   - Ticket description: the task summary plus the acceptance criteria from the selected requirements source for that deliverable (applicable confirmed `spec.md`, otherwise `plan.md` for a task checklist, or the directly supplied requirement document). Preserve the original criteria and constraints; include a source path/issue key and section reference. Do not copy acceptance criteria into `tasks.md`.
+   - Slim `tasks.md`: append ` — <KEY>` at the end of the task's line, after any notes. Legacy: never write back.
 
-7. **Generate Report**:
-   - List all created tickets with IDs
-   - **Legacy `tasks.md`**: heading → ticket key mapping, plus headings skipped because they already had a key
-   - Show hierarchy and relationships
-   - Report total story points
-   - **Show consolidation summary**: "Merged X items into Y tickets"
+7. **Generate Report**: ticket IDs, hierarchy, total points, "Merged X raw items into Y tickets"; for legacy, heading → key and skipped headings.
 
-## API Rate Limiting & Throttling
+## API Rate Limiting
 
-**CRITICAL**: {{ISSUE_TRACKER}} APIs have rate limits. When creating multiple tickets:
-
-### Batch Strategy
-
-- **Small batches** (< 5 tickets): Create all tickets immediately
-- **Medium batches** (5-15 tickets): Create in groups of 5 with 2-second delays
-- **Large batches** (15+ tickets): Create in groups of 5 with 3-5 second delays
-
-### Implementation Pattern
-
-```
-1. Create Epic(s) first → Wait 2 seconds
-2. Create Stories (batch of 5) → Wait 2 seconds
-3. Create next Stories (batch of 5) → Wait 2 seconds
-4. Create Tasks (batch of 5) → Wait 3 seconds
-5. Continue batching with delays
-```
-
-### Error Handling
-
-- **429 (Rate Limit)**: Wait 10 seconds, then retry
-- **503 (Service Unavailable)**: Wait 5 seconds, then retry
-- **Max retries**: 3 attempts per ticket
-- **Failed tickets**: Report at end with error details
-
-### Progress Reporting
-
-```
-Creating tickets...
-✓ Epic created: PROJ-123
-  [Waiting 2s to avoid rate limiting...]
-✓ Stories created: PROJ-124, PROJ-125, PROJ-126 (batch 1/3)
-  [Waiting 2s...]
-✓ Stories created: PROJ-127, PROJ-128, PROJ-129 (batch 2/3)
-```
-
-### Best Practices
-
-- ⚠️ **Never create more than 5 tickets without a delay**
-- ⚠️ **Always wait at least 2 seconds between batches**
-- ⚠️ **Increase delays if rate limit errors occur**
-- ✓ **Show progress updates between batches**
-- ✓ **Report any failed tickets with retry instructions**
-
-## Anti-Patterns to Avoid
-
-❌ **Don't create separate tickets for**:
-
-- "Create file X" and "Configure file X" (one ticket)
-- "Write tests" and "Run tests" (one ticket)
-- Each individual file change in a feature
-- Steps that take < 1 hour
-
-✅ **Do combine into single tickets**:
-
-- All database work for an entity (model + migration + seeder)
-- Related API endpoints (CRUD operations for one resource)
-- All configuration and setup for a feature
-- Testing for a component (unit + integration)
-
-## Document Format Support
-
-**Legacy `tasks.md` worked example**: a file with 45 `## T<n>` / `### T<n>` headings and 266 checkboxes plans **45 tickets**, not 266. Each ticket's description lists that heading's checkboxes. If 2 headings already carry a `{{PROJECT_KEY}}-<digits>` key, plan 43. Do not modify the file; report the heading → key mapping.
-
-**Markdown Headers**:
-
-```markdown
-# Epic: Feature Name
-
-## Story: User Story (combines related implementation)
-
-### Task: Implementation Task (only if story needs breakdown)
-```
-
-**Dependency Keywords**:
-
-- "depends on"
-- "after"
-- "requires"
-- "blocks"
+Create in groups of at most 5, waiting at least 2 s between groups (3-5 s for 15+ tickets), and show progress. Retry 429 after 10 s and 503 after 5 s, up to 3 attempts; report failures with retry instructions.
 
 ## Configuration
 
-- **Project Key**: `{{PROJECT_KEY}}`
-- **Default Assignee**: `{{DEFAULT_ASSIGNEE}}`
-- **Labels**: Based on content categories
+Project key `{{PROJECT_KEY}}`; default assignee `{{DEFAULT_ASSIGNEE}}`; labels by content category.

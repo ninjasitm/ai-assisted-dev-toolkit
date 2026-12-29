@@ -3,9 +3,4 @@ description: Version control and commit message standards
 globs:
 alwaysApply: agent
 ---
-
-# Version Control
-
-Follow version control and commit message standards.
-
-**CRITICAL: READ:** [.claude/rules-snippets/version-control.md](../../.claude/rules-snippets/version-control.md)
+Read and follow [version-control](../../.claude/rules-snippets/version-control.md).

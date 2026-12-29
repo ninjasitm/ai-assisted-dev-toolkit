@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Unit tests for bin/relevance.js: the retirement list, project facts, relevance rules and the
 // thin-wrapper audit. Run with: npm test (node --test). No network; git runs only in temp repos.
 
@@ -55,6 +58,17 @@ test('readRetired: an invalid JSON file throws, so patch never falls back to re-
   fs.mkdirSync(path.join(d, '.nitm'));
   fs.writeFileSync(path.join(d, '.nitm', 'retired.json'), '{ "retired": [');
   assert.throws(() => relevance.readRetired(d), /not valid JSON/);
+});
+
+test('readRetired: syntax diagnostics name the position, not the file contents', () => {
+  const marker = 'ghp_' + 'x'.repeat(30);
+  for (const invalid of [`{"retired":${marker}}`, `{"retired":/*${marker}*/[]}`]) {
+    assert.throws(() => relevance.parseRetired(invalid), (error) => {
+      assert.match(error.message, /retired\.json.*position 11/);
+      assert.doesNotMatch(error.message, new RegExp(marker));
+      return true;
+    });
+  }
 });
 
 test('readRetired: each entry needs a relative path, a reason and a YYYY-MM-DD date', (t) => {
@@ -170,7 +184,10 @@ test('design-system skill: both templates ship it, and it applies only to UI pro
     const body = fs.readFileSync(path.join(SRC, tpl, rel), 'utf8');
     assert.match(body, /^---\nname: design-system\n/, tpl);
     assert.match(body, /no visual style|sets no visual style/i, tpl);
-    const bootstrap = fs.readFileSync(path.join(SRC, tpl, '.claude/prompt-snippets/bootstrap.md'), 'utf8');
+    const core = fs.readFileSync(path.join(SRC, tpl, '.claude/prompt-snippets/bootstrap.md'), 'utf8');
+    assert.match(core, /^\| A UI \(or unsure\)[^|]*\| `bootstrap-extras\.md` \|/m, tpl + ': a UI loads the design-system rules');
+    assert.match(core, /no UI: offer to retire `design-system`/, tpl);
+    const bootstrap = fs.readFileSync(path.join(SRC, tpl, '.claude/prompt-snippets/bootstrap-extras.md'), 'utf8');
     assert.match(bootstrap, /never invent a visual style/, tpl);
     assert.match(bootstrap, /initial install may copy the skill/, tpl);
     assert.match(bootstrap, /do not change detection/, tpl);
@@ -300,3 +317,86 @@ for (const layout of ['repo', 'monorepo']) {
     assert.ok(fs.existsSync(path.join(SRC, layout, '.claude', 'prompt-snippets', 'bootstrap.md')));
   });
 }
+
+// ---- issue #38: declared workspaces and a tight Playwright match ----
+
+function write(d, rel, text) {
+  fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+  fs.writeFileSync(path.join(d, rel), text);
+}
+const facts = (d) => relevance.detectProject(d, { trackers: [], entries: [] });
+
+test('detectProject: UI is found in declared workspaces (package.json and pnpm-workspace.yaml)', (t) => {
+  const ui = JSON.stringify({ dependencies: { react: '18' } });
+  for (const [declaration, at] of [
+    [['package.json', '{"workspaces":["services/*"]}'], 'services/web'],
+    [['package.json', '{"workspaces":{"packages":["./clients/web/"]}}'], 'clients/web'],
+    [['package.json', '{"workspaces":["code/**"]}'], 'code/a/b/web'],
+    [['package.json', '{"workspaces":["mod-*/ui"]}'], 'mod-one/ui'],
+    [['pnpm-workspace.yaml', '# c\npackages:\n  - "sites/*" # c\n  - \'!sites/old\'\ncatalog:\n  x: 1\n'], 'sites/web'],
+    [['pnpm-workspace.yaml', 'packages: ["sites/*"]\n'], 'sites/web'],
+  ]) {
+    const d = tmp(t);
+    write(d, ...declaration);
+    write(d, `${at}/package.json`, ui);
+    assert.equal(facts(d).ui, true, declaration[1]);
+  }
+});
+
+test('detectProject: an excluded, undeclared, installed or outside package is not a workspace', (t) => {
+  const d = tmp(t);
+  const outside = tmp(t);
+  const ui = JSON.stringify({ dependencies: { react: '18' } });
+  write(outside, 'package.json', ui);
+  write(d, 'package.json', JSON.stringify({ workspaces: ['**', '!sites/old', `../${path.basename(outside)}`] }));
+  for (const at of ['sites/old', 'node_modules/x', '.cache/x']) write(d, `${at}/package.json`, ui);
+  assert.equal(facts(d).ui, false);
+  write(d, 'package.json', '{}');
+  write(d, 'sites/web/package.json', ui);
+  assert.equal(facts(d).ui, false);
+});
+
+test('detectProject: real Playwright setups are found', (t) => {
+  for (const [file, text] of [
+    ['package.json', '{"devDependencies":{"playwright":"1"}}'],
+    ['package.json', '{"devDependencies":{"@playwright/experimental-ct-react":"1"}}'],
+    ['package.json', '{"dependencies":{"playwright-chromium":"1"}}'],
+    ['package.json', '{"scripts":{"e2e":"npx playwright test"}}'],
+    ['requirements.txt', 'flask\npytest-playwright==0.5\n'],
+    ['requirements.txt', 'playwright\n'],
+    ['pyproject.toml', '[project]\ndependencies = ["playwright>=1.40"]\n'],
+    ['pyproject.toml', '[tool.poetry.group.dev.dependencies]\npytest-playwright = "^0.5"\n'],
+    ['setup.py', 'setup(install_requires=["playwright"])\n'],
+    ['composer.json', '{"require-dev":{"playwright-php/playwright":"^1"}}'],
+    ['go.mod', 'module x\nrequire (\n\tgithub.com/playwright-community/playwright-go v0.4\n)\n'],
+    ['Cargo.toml', '[dependencies]\nplaywright = "0.0.20"\n'],
+    ['Gemfile', "gem 'capybara-playwright-driver'\n"],
+    ['pom.xml', '<dependency><groupId>com.microsoft.playwright</groupId></dependency>\n'],
+    ['build.gradle', "testImplementation 'com.microsoft.playwright:playwright:1.4'\n"],
+    ['build.gradle.kts', 'testImplementation("com.microsoft.playwright:playwright:1.4")\n'],
+    ['playwright.config.ts', ''],
+  ]) {
+    const d = tmp(t);
+    write(d, file, text);
+    assert.equal(facts(d).playwright, true, `${file}: ${text}`);
+  }
+});
+
+test('detectProject: a mention of Playwright is not a setup', (t) => {
+  for (const [file, text] of [
+    ['package.json', '{"description":"no playwright here","keywords":["playwright"]}'],
+    ['package.json', '{"devDependencies":{"eslint-plugin-playwright":"1","playwright-bdd-docs":"1"}}'],
+    ['requirements.txt', '# playwright was removed\nplaywright-stealth-notes==1\n'],
+    ['pyproject.toml', 'description = "Like playwright, but smaller"\n# "playwright>=1"\n'],
+    ['composer.json', '{"description":"playwright-php/playwright is not used"}'],
+    ['go.mod', 'module example.com/playwright\n'],
+    ['Cargo.toml', '[package]\nname = "playwright-like"\n'],
+    ['Gemfile', "# gem 'playwright-ruby-client'\n"],
+    ['pom.xml', '<!-- <groupId>com.microsoft.playwright</groupId> -->\n'],
+    ['build.gradle', "// testImplementation 'com.microsoft.playwright:playwright:1.4'\n"],
+  ]) {
+    const d = tmp(t);
+    write(d, file, text);
+    assert.equal(facts(d).playwright, false, `${file}: ${text}`);
+  }
+});

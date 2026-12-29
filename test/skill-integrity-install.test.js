@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Verifies that install and patch refuse to touch a target when the packaged skills are tampered with.
 // Each case copies bin/, src/ and package.json into a temporary package, pins a manifest snapshot in
 // that copy (the real reviewed manifest is never read or written), then runs the copied CLI as a
@@ -9,6 +12,7 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const symlink = require('./helpers/symlink.js');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -29,6 +33,8 @@ function tempDir(prefix) {
 function pinnedCopy() {
   const pkg = tempDir('skill-integrity-cli-pkg-');
   fs.cpSync(path.join(REPO_ROOT, 'bin'), path.join(pkg, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(pkg, 'scripts'));
+  fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'v7-dist.js'), path.join(pkg, 'scripts', 'v7-dist.js'));
   fs.cpSync(path.join(REPO_ROOT, 'src'), path.join(pkg, 'src'), { recursive: true });
   fs.copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(pkg, 'package.json'));
   const candidate = path.join(tempDir('skill-integrity-cli-cand-'), 'candidate.json');
@@ -85,9 +91,9 @@ test('added hidden ancillary file in the monorepo template: install exits 1 befo
   assert.ok(isEmpty(target));
 });
 
-test('symlink in a skill root: install exits 1 before the first write', () => {
+test('symlink in a skill root: install exits 1 before the first write', (t) => {
   const pkg = pinnedCopy();
-  fs.symlinkSync(path.join(pkg, 'package.json'), path.join(pkg, 'src', 'repo', '.agents', 'skills', 'acli', 'link.md'));
+  if (!symlink(t, path.join(pkg, 'package.json'), path.join(pkg, 'src', 'repo', '.agents', 'skills', 'acli', 'link.md'))) return;
   const target = emptyTarget();
   const r = runCli(pkg, ['install', '--repo'], target);
   assert.equal(r.status, 1, r.out);

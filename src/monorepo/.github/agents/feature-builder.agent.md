@@ -1,6 +1,6 @@
 ---
 name: Feature Builder
-description: "Coordinate end-to-end feature development using subagents for planning, implementation, and review. Orchestrates the full development lifecycle."
+description: "One feature with several parts, end to end; splits it across planning, building and review. Not for single fixes or one-part changes."
 tools:
   ["agent", "edit", "search", "read", "runInTerminal", "terminalLastCommand"]
 agents:

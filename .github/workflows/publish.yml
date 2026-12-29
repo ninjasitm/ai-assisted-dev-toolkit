@@ -1,108 +1,383 @@
 name: Publish to npm
 
-# The only workflow that publishes to npm. npm trusted publishing (OIDC) is
-# bound to this file name, so every publish path lives here:
-#   - workflow_run: after Test passes on main, bump the patch (or use a newer
-#     explicit package.json version), commit, tag, push, then publish.
-#   - push of a version tag, or workflow_dispatch: publish package.json as is.
-# Never runs for the release commit itself (prevents recursion).
+# Only this workflow is authorized for npm trusted publishing. Release version,
+# changelog and all other bookkeeping must already be committed and tested.
+#
+# Two steps, both on main. Which one runs is decided by the committed tree, never
+# by an event input (see release/qualification/README.md):
+#   candidate: no record for the package.json version. Build twice, verify, retain.
+#   promotion: a later commit adds only release/qualification/<version>.json.
+#              Verify it against the retained candidate and publish those bytes.
+# npm provenance names the promotion commit P (the commit this run is for), while
+# the package was built from the candidate commit C named in the record.
+# There is no tag trigger: the npm-publish environment must allow main only, and
+# a tag or manual run cannot skip promotion.
+#
+# Publishing is still switched off by the literal false on the publish job.
 on:
   workflow_run:
     workflows: ["Test"]
     types: [completed]
     branches: [main]
-  push:
-    tags:
-      - '[0-9]*'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write # npm trusted publishing + provenance
-
-concurrency:
-  group: "npm-publish"
-  cancel-in-progress: false
+  contents: read
 
 jobs:
-  release:
+  # Reads committed data only; runs no repository code.
+  route:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && !contains(github.event.head_commit.message, '[release]')) ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       !contains(github.event.workflow_run.head_commit.message, '[release]'))
-    runs-on: ubuntu-latest
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.workflow_run.head_branch || github.ref }}
-          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      # Trusted publishing needs npm >= 11.5.1.
-      - name: Update npm
-        run: npm install -g npm@latest
-
-      - name: Calculate next patch tag
-        if: github.event_name == 'workflow_run'
-        id: semver
-        shell: bash
-        run: |
-          set -euo pipefail
-          latest=$(git tag -l '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
-          if [[ -z "$latest" ]]; then latest="0.0.0"; fi
-          IFS='.' read -r major minor patch <<< "$latest"
-          next_patch=$((patch + 1))
-          candidate="${major}.${minor}.${next_patch}"
-          # Respect an explicit newer package release (for example a major migration).
-          package_version=$(node -p 'require("./package.json").version')
-          if [[ "$package_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] &&
-             [[ "$package_version" != "$candidate" ]] &&
-             [[ "$(printf '%s\n' "$candidate" "$package_version" | sort -V | tail -n 1)" == "$package_version" ]]; then
-            candidate="$package_version"
-            IFS='.' read -r major minor next_patch <<< "$candidate"
-          fi
-          # Skip to the next available patch tag if a rerun or collision occurs.
-          while git rev-parse -q --verify "refs/tags/${candidate}" >/dev/null; do
-            next_patch=$((next_patch + 1))
-            candidate="${major}.${minor}.${next_patch}"
-          done
-          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
-          echo "next=${candidate}" >> "$GITHUB_OUTPUT"
-
-      - name: Bump package.json, commit, tag, push
-        if: github.event_name == 'workflow_run'
+      - name: Choose candidate or promotion
+        id: route
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          next_tag="${{ steps.semver.outputs.next }}"
-          latest_tag="${{ steps.semver.outputs.latest }}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
-          # Sync package.json version with the tag so `npm publish` ships the right version.
-          npm pkg set version="$next_tag"
-          git add package.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(release): ${next_tag} [release]"
+          version=$(jq -er .version package.json)
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z][0-9A-Za-z-]*(\.[0-9]+)*)?$ ]]
+          record="release/qualification/$version.json"
+          if [[ ! -e "$record" && ! -L "$record" ]]; then
+            mode=candidate
+          else
+            changed=0
+            git diff --quiet HEAD^1 HEAD -- "$record" || changed=$?
+            [[ "$changed" == 0 || "$changed" == 1 ]]
+            if [[ "$EVENT_NAME" == workflow_dispatch || "$changed" == 1 ]]; then mode=promote; else mode=none; fi
           fi
-          git tag -a "$next_tag" -m "ci: patch bump from ${latest_tag} to ${next_tag}"
-          git push origin main --follow-tags
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Release route for $version: $mode" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Install, test, publish
+  build:
+    needs: route
+    if: >-
+      needs.route.outputs.mode == 'candidate' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [candidate, independent]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.12.0'
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Require final main commit, compatible tag and successful Test
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          [[ "$sha" == "$EVENT_SHA" && "$sha" == "$(git rev-parse origin/main)" ]]
+          # The run must name the commit it builds, or promotion cannot match it later.
+          [[ "$WORKFLOW_SHA" == "$sha" ]]
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[A-Za-z][0-9A-Za-z-]*(\.[0-9]+)*)?$ ]]
+          if git show-ref --verify --quiet "refs/tags/$version"; then
+            [[ "$(git rev-parse "refs/tags/$version^{commit}")" == "$sha" ]]
+          fi
+          tested=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?event=push&branch=main&status=success&per_page=100" --jq '.workflow_runs[] | .head_sha')
+          grep -Fxq "$sha" <<< "$tested"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - name: Test committed source
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm test
+          npm run skills:check
+          bash scripts/check-parity.sh
+          go test -count=1 -timeout 60m ./...
+      - name: Build independently and capture actual manifest digest
         shell: bash
         run: |
           set -euo pipefail
-          npm install
-          npm test
-          npm publish --access public
+          [[ "$(git rev-parse HEAD)" == "$EVENT_SHA" ]]
+          git diff --exit-code
+          node scripts/v7-dist.js build . bin/nitm-engine go1.27.5 "$EVENT_SHA"
+          sha256sum bin/nitm-engine/manifest.json | cut -d ' ' -f1 > bin/nitm-engine.sha256
+          export NITM_MANIFEST_SHA256=$(cat bin/nitm-engine.sha256)
+          node scripts/v7-dist.js check-package
+          # Not release/: that directory holds committed qualification records.
+          mkdir release-out
+          cp bin/nitm-engine/manifest.json release-out/manifest.json
+          printf '%s\n' "$EVENT_SHA" > release-out/revision
+          node -p 'require("./package.json").version' > release-out/version
+          draft=$(mktemp -d)
+          trap 'rm -rf "$draft"' EXIT
+          npm pack --pack-destination "$draft"
+          node scripts/v7-template-history.js "$draft"/*.tgz > bin/template-history.json
+          node scripts/earlier-template-history.js > bin/earlier-template-history.json.gz
+          cp bin/template-history.json release-out/template-history.json
+          cp bin/earlier-template-history.json.gz release-out/earlier-template-history.json.gz
+          if [[ '${{ matrix.copy }}' == candidate ]]; then
+            npm pack --pack-destination release-out
+            shopt -s nullglob
+            packages=(release-out/*.tgz)
+            [[ ${#packages[@]} == 1 ]]
+            sha256sum "${packages[0]}" | sed 's|release-out/||' > release-out/tarball.sha256
+          fi
+        env:
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ matrix.copy }}
+          path: release-out/
+          if-no-files-found: error
+          retention-days: 30
+
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.12.0'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+      - name: Verify independent manifests and retained single tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate=artifacts/release-candidate
+          independent=artifacts/release-independent
+          cmp "$candidate/manifest.json" "$independent/manifest.json"
+          cmp "$candidate/revision" "$independent/revision"
+          cmp "$candidate/version" "$independent/version"
+          shopt -s nullglob
+          packages=("$candidate"/*.tgz)
+          [[ ${#packages[@]} == 1 ]]
+          [[ "$(cat "$candidate/tarball.sha256")" == "$(cd "$candidate" && sha256sum "$(basename "${packages[0]}")")" ]]
+          [[ "$(cat "$candidate/revision")" == "$EVENT_SHA" ]]
+          [[ "$(git rev-parse HEAD)" == "$EVENT_SHA" ]]
+          tar -xOzf "${packages[0]}" package/bin/nitm-engine/manifest.json | cmp - "$independent/manifest.json"
+          tar -xOzf "${packages[0]}" package/bin/template-history.json | cmp - "$independent/template-history.json"
+          tar -xOzf "${packages[0]}" package/bin/earlier-template-history.json.gz | cmp - "$independent/earlier-template-history.json.gz"
+          version=$(tar -xOzf "${packages[0]}" package/package.json | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')
+          [[ "$version" == "$(cat "$candidate/version")" ]]
+          [[ "$version" == "$(node -p 'require("./package.json").version')" ]]
+          node -e 'const m=require("./"+process.argv[1]); if(m.sourceRevision!==process.argv[2]) process.exit(1)' "$independent/manifest.json" "$EVENT_SHA"
+          # Read only explicitly named entries to fresh regular files; never extract
+          # archive paths or execute code supplied by the archive.
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          tar -tzf "${packages[0]}" > "$scratch/list"
+          node -e 'const v=require("./scripts/v7-dist"); console.log(["manifest.json",...v.targets.map(v.filename)].map(x=>"package/bin/nitm-engine/"+x).sort().join("\n"))' > "$scratch/expected"
+          grep '^package/bin/nitm-engine/' "$scratch/list" | sort > "$scratch/actual"
+          cmp "$scratch/expected" "$scratch/actual"
+          [[ "$(grep -Fxc 'package/bin/nitm-engine.sha256' "$scratch/list")" == 1 ]]
+          mkdir "$scratch/nitm-engine"
+          while IFS= read -r entry; do
+            tar -xOzf "${packages[0]}" "$entry" > "$scratch/nitm-engine/${entry##*/}"
+          done < "$scratch/expected"
+          tar -xOzf "${packages[0]}" package/bin/nitm-engine.sha256 > "$scratch/nitm-engine.sha256"
+          node -e 'const v=require("./scripts/v7-dist"); console.log(v.runtimeFiles.map(x=>"package/bin/runtime-v7/"+x).sort().join("\n"))' > "$scratch/runtime-expected"
+          grep '^package/bin/runtime-v7/' "$scratch/list" | LC_ALL=C sort > "$scratch/runtime-actual"
+          cmp "$scratch/runtime-expected" "$scratch/runtime-actual"
+          mkdir "$scratch/runtime-v7"
+          while IFS= read -r entry; do
+            [[ "$(tar -tvzf "${packages[0]}" "$entry" | cut -c1)" == "-" ]]
+            tar -xOzf "${packages[0]}" "$entry" > "$scratch/runtime-v7/${entry##*/}"
+            cmp "$scratch/runtime-v7/${entry##*/}" "bin/runtime-v7/${entry##*/}"
+          done < "$scratch/runtime-expected"
+          manifest_sha=$(sha256sum "$independent/manifest.json" | cut -d ' ' -f1)
+          node -e 'require("./scripts/v7-dist").checkPackage(process.argv[1],process.argv[2])' "$scratch" "$manifest_sha"
+        env:
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Report candidate and publication boundary
+        shell: bash
+        env:
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          packages=(artifacts/release-candidate/*.tgz)
+          {
+            echo '### Release candidate'
+            echo "- candidateRevision: \`$EVENT_SHA\`"
+            echo "- version: \`$(cat artifacts/release-candidate/version)\`"
+            echo "- candidateRunId: \`$GITHUB_RUN_ID\`"
+            echo "- tarballSha256: \`$(sha256sum "${packages[0]}" | cut -d ' ' -f1)\`"
+            echo "- tarball sha512: \`$(sha512sum "${packages[0]}" | cut -d ' ' -f1)\`"
+            echo '- The artifact expires after 30 days. See release/qualification/README.md.'
+            echo
+            echo 'Publication blocked: authenticated P3 release qualification is not implemented.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    needs: route
+    if: needs.route.outputs.mode == 'promote'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.12.0'
+      # Must stay ahead of every step that runs repository code.
+      - name: Require the current main commit
+        shell: bash
+        env:
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          [[ "$sha" == "$(git rev-parse origin/main)" ]]
+          [[ "$sha" == "$EVENT_SHA" && "$sha" == "$WORKFLOW_SHA" && "$sha" == "$GITHUB_SHA" ]]
+      - name: Collect candidate run, Test and registry facts
+        id: facts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          facts="$RUNNER_TEMP/facts"
+          mkdir "$facts"
+          version=$(jq -er .version package.json)
+          run_id=$(node scripts/v7-promote.js run-id "release/qualification/$version.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$facts/run.json" ||
+            { echo 'Candidate run not found. Build a new candidate.'; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?per_page=100" > "$facts/jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main&status=success" > "$facts/tests.json"
+          status=$(curl -sS -o "$facts/published.json" -w '%{http_code}' https://registry.npmjs.org/nitm-ai-assisted-dev-toolkit)
+          if [ "$status" = 404 ]; then
+            echo "::error::Registry package not found; it needs a separately approved first publication. See release/qualification/README.md."
+            exit 1
+          fi
+          if [ "$status" != 200 ]; then echo "::error::Registry request failed (HTTP $status)."; exit 1; fi
+          # Both commits must have reached main through a merged pull request.
+          candidate=$(jq -er .candidateRevision "release/qualification/$version.json")
+          gh api "repos/$GITHUB_REPOSITORY/commits/$candidate/pulls" > "$facts/candidate-pulls.json"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" > "$facts/pulls.json"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - name: Download the retained candidate
+        # A missing or expired artifact is reported by the verification below.
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/candidate
+          run-id: ${{ steps.facts.outputs.run_id }}
+          github-token: ${{ github.token }}
+      # Checks the merge history and the signed result of the local evals. CI calls no model.
+      - name: Verify the record against the retained candidate
+        id: verify
+        shell: bash
+        env:
+          NITM_REQUIRE_EVAL_ISSUER: '1'
+          EVAL_ISSUER_SHA256: ${{ vars.EVAL_ISSUER_SHA256 }}
+        run: |
+          set -euo pipefail
+          facts="$RUNNER_TEMP/facts"
+          node scripts/v7-promote.js verify --repo "$GITHUB_REPOSITORY" --head "$GITHUB_SHA" \
+            --run "$facts/run.json" --jobs "$facts/jobs.json" --tests "$facts/tests.json" \
+            --published "$facts/published.json" --artifact "$RUNNER_TEMP/candidate" \
+            --pulls "$facts/pulls.json" --candidate-pulls "$facts/candidate-pulls.json" > "$facts/result.json"
+          mkdir "$RUNNER_TEMP/promoted"
+          cp "$(jq -er .tarball "$facts/result.json")" "$RUNNER_TEMP/promoted/"
+          echo "sha256=$(jq -er .sha256 "$facts/result.json")" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Promotion verified'
+            jq -r '"- version: \(.version)\n- candidateRevision: \(.candidateRevision)\n- tarballSha256: \(.sha256)"' "$facts/result.json"
+            echo "- promotion commit (named by npm provenance): $GITHUB_SHA"
+            echo 'Publication blocked: the publish job is switched off.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-promoted
+          path: ${{ runner.temp }}/promoted/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    # This literal false cannot be enabled by tag, dispatch, variable or secret.
+    # Replacing it requires separately reviewed authenticated P3 qualification
+    # and explicit release approval.
+    # Maintainers must configure required named reviewers on the npm-publish
+    # environment in GitHub settings. An unconfigured environment provides no gate.
+    # This job has the OIDC token: it must never check out or run repository code.
+    if: ${{ false }}
+    needs: promote
+    runs-on: ubuntu-24.04
+    environment: npm-publish
+    concurrency:
+      group: npm-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-promoted
+          path: promoted
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.12.0'
+          registry-url: https://registry.npmjs.org
+      - name: Recheck and publish retained tarball
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.promote.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          # Approval can be days after verification.
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          shopt -s nullglob
+          packages=(./promoted/*.tgz)
+          [[ ${#packages[@]} == 1 ]]
+          [[ "$(sha256sum "${packages[0]}" | cut -d ' ' -f1)" == "$EXPECTED_SHA256" ]]
+          # A prerelease never becomes `latest`; npm names the tarball after its version.
+          tag=()
+          if [[ "${packages[0]}" =~ -[0-9]+\.[0-9]+\.[0-9]+- ]]; then tag=(--tag next); fi
+          npm publish "${packages[0]}" --ignore-scripts --access public --provenance "${tag[@]}"

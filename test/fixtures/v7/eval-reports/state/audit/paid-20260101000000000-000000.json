@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "rule": "Approves only an engine decision matching the current subject and revision, or a question a blind reviewer ruled single-purpose. Neutral replies are only for questions outside approvals, initiatives, tracking, and scripted or tested topics. Unresolved = NOT_RUN.",
+  "run": "paid-20260101000000000-000000",
+  "approvals": [
+    {
+      "question": "Synthetic approval"
+    }
+  ]
+}

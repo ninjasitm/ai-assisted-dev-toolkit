@@ -1,6 +1,6 @@
 ---
 name: documenter
-description: "Analyze codebases and create comprehensive documentation. Use for AGENTS.md, README files, API docs, architecture documentation, and onboarding guides."
+description: "Write or change documentation and agent instructions: README, AGENTS.md, guides, skills, changelogs. Not for copy inside a UI (frontend-developer)."
 tools: ["Read", "Grep", "Write", "Edit", "Bash(*)"]
 ---
 

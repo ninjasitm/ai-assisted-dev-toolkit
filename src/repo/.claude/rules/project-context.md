@@ -1,13 +1,7 @@
 ---
 applyTo: "**/*"
-description: "Project context and documentation references."
 ---
 
-# Project Context
+Read and follow [project-context](../rules-snippets/project-context.md) when you need the architecture or data flow.
 
-Follow the rules defined in [.claude/rules-snippets/project-context.md](../rules-snippets/project-context.md).
-
-Key points:
-- Review project documentation before generating code or suggestions.
-- Reference AGENTS.md for project overview, agent conduct rules, and skills.
-- Reference `.claude/rules-snippets/` for detailed standards (coding, testing, deployment, logging, etc.).
+- Check the project docs before generating code.

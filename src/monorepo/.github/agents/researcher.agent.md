@@ -1,6 +1,6 @@
 ---
 name: Researcher
-description: "Research codebase patterns, dependencies, and technical context. Analyze code structure, find relevant examples, and report findings without making changes."
+description: "Read-only research that needs analysis or comparison: patterns, dependencies, technical background, with sources."
 tools: ["read", "search"]
 user-invocable: true
 ---

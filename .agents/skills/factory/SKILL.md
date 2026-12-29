@@ -1,11 +1,11 @@
 ---
 name: factory
-description: "Maintainer-only Factory wrapper for the ai-assisted-dev-toolkit repository. Thin: it reads the shipped factory skill and states this repo's overrides. Use for /factory in this repo only."
+description: "Maintainer-only Factory wrapper for the ai-assisted-dev-toolkit repository. Thin: it reads the shipped factory skill and states this repo's overrides. Use for /nitm:factory in this repo only."
 ---
 
 # Factory (toolkit maintainer wrapper)
 
-This file is a wrapper, not a copy. Before any `/factory` action in this repository, read and follow these files in full:
+This file is a wrapper, not a copy. Before any `/nitm:factory` action in this repository, read and follow these files in full:
 
 1. The shipped orchestrator: [src/repo/.agents/skills/factory/SKILL.md](../../../src/repo/.agents/skills/factory/SKILL.md)
 2. The role brief for each role you dispatch, in [src/repo/.agents/skills/factory/roles/](../../../src/repo/.agents/skills/factory/roles/): `spec.md`, `build.md`, `review-code.md`, `review-security.md`, `approve.md`. Do not use `review-ux.md` or `review-ui.md` here (see override 3).

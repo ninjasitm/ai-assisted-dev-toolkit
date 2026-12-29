@@ -3,9 +3,4 @@ description: Deprecated patterns and anti-practices to avoid
 globs:
 alwaysApply: agent
 ---
-
-# What to Avoid
-
-Avoid deprecated patterns and anti-practices.
-
-**CRITICAL: READ:** [.claude/rules-snippets/what-to-avoid.md](../../.claude/rules-snippets/what-to-avoid.md)
+Read and follow [what-to-avoid](../../.claude/rules-snippets/what-to-avoid.md).

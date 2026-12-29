@@ -1,0 +1,47 @@
+/*
+  NITM design language for the standalone app: brand colours and fonts.
+  Values copied from nitm-marketing's design tokens; app.css holds the shapes and is shared.
+  The OpenChamber panel never loads this file: it keeps its own colours and the host's font.
+  Fonts are served by the engine (SIL OFL 1.1, licences beside them). Nothing comes from the network.
+*/
+@font-face { font-family: "Inter Variable"; font-weight: 100 900; font-style: normal; font-display: optional; src: url("/fonts/inter.woff2") format("woff2"); }
+@font-face { font-family: "Archivo Variable"; font-weight: 100 900; font-style: normal; font-display: optional; src: url("/fonts/archivo.woff2") format("woff2"); }
+
+:root {
+  --sans: "Inter Variable", system-ui, sans-serif;
+  --display: "Archivo Variable", "Inter Variable", system-ui, sans-serif;
+  --bg: #ffffff; --card: #ffffff; --side: #f9fafb; --sunk: #f3f4f6; --ink: #1f2937; --muted: #535a67;
+  --line: #e5e7eb; --control: #848b96; --focus: #1377b9;
+  --accent: #1377b9; --accent-fg: #ffffff; --accent-text: #0f5f94; --accent-tint: #e8f3ff;
+  --need: #a34a08; --need-bg: #fffbeb;
+  --info: #0f5f94; --info-bg: #e8f3ff;
+  --good: #047857; --good-bg: #ecfdf5;
+  --warn: #a34a08; --warn-bg: #fffbeb;
+  --bad: #b91c1c; --bad-bg: #fef2f2;
+  --quiet: #4b5563; --quiet-bg: #f3f4f6;
+  --danger: #b91c1c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121212; --card: #2a2a2a; --side: #1a1a1a; --sunk: #242424; --ink: #f5f5f5; --muted: #b3b3b3;
+    --line: #333333; --control: #767676; --focus: #479eff;
+    --accent-text: #479eff; --accent-tint: #0e2a3d;
+    --need: #fbbf24; --need-bg: #2e2108;
+    --info: #479eff; --info-bg: #0e2a3d;
+    --good: #34d399; --good-bg: #06281f;
+    --warn: #fbbf24; --warn-bg: #2e2108;
+    --bad: #f87171; --bad-bg: #2e1414;
+    --quiet: #d1d5db; --quiet-bg: #333333;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121212; --card: #2a2a2a; --side: #1a1a1a; --sunk: #242424; --ink: #f5f5f5; --muted: #b3b3b3;
+  --line: #333333; --control: #767676; --focus: #479eff;
+  --accent-text: #479eff; --accent-tint: #0e2a3d;
+  --need: #fbbf24; --need-bg: #2e2108;
+  --info: #479eff; --info-bg: #0e2a3d;
+  --good: #34d399; --good-bg: #06281f;
+  --warn: #fbbf24; --warn-bg: #2e2108;
+  --bad: #f87171; --bad-bg: #2e1414;
+  --quiet: #d1d5db; --quiet-bg: #333333;
+}

@@ -5,41 +5,12 @@ description: Use when building or changing UI so it reuses the project's existin
 
 # Design System
 
-Make UI work match what the project already has. This skill sets no visual style. The project's own docs, tokens, and components are the standard.
+Make UI work match what the project has; this skill sets no visual style. Applies to screens, components, styles and user-visible copy; skip backend-only or non-visual changes.
 
-**When to use:** adding or changing screens, components, styles, or copy that users see.
+1. **Find the source of truth** and name the files used: design or style docs (`docs/`, app or package README, `AGENTS.md`, Storybook), tokens (theme files, CSS variables, config), shared components or UI package, the nearest similar screen, linked design references. In a monorepo, the changed app and its shared UI package come before the root.
+2. **Reuse before adding.** No hard-coded value where a token exists; follow component conventions and naming. Add a component or token only when nothing fits, where shared ones live.
+3. **Cover the states** where relevant: loading, empty, error, disabled, focus, hover; narrow and wide viewports; the project's accessibility rules.
+4. **Verify in proportion.** With a dev server and browser tool, view the change narrow and wide; for a small change, tests or a code read can do.
+5. **Flag gaps.** With no documented token, pattern or reference, say so and ask. Never present an invented standard as the project's. Link existing docs instead of copying them.
 
-**Skip:** no visual change, or backend-only work.
-
-## 1. Find the source of truth
-
-Before writing UI, look for these and read what exists:
-
-- Design system or style guide docs (search `docs/`, the app or package README, `AGENTS.md`, Storybook or similar).
-- Token definitions: colors, spacing, type scale, radii, shadows, breakpoints (theme files, CSS variables, config).
-- Shared components or a UI package, and the nearest similar screen.
-- Design references the project links to (Figma, mockups, screenshots).
-
-Name the files you used. In a monorepo, use the docs and components of the app you are changing, and its shared UI package, before anything at the root.
-
-## 2. Reuse before adding
-
-- Use existing tokens and components. No hard-coded values where a token exists.
-- Follow the project's component conventions and naming, and the nearest similar component.
-- Add a new component or token only when nothing fits. Put it where the project keeps shared ones.
-
-## 3. Cover the states
-
-For each new or changed view, check: loading, empty, error, disabled, focus, and hover where relevant. Check a narrow and a wide viewport. Follow the project's accessibility rules (labels, keyboard use, contrast).
-
-## 4. Verify in proportion
-
-When a dev server and browser tool are available, look at the changed view at a narrow and a wide width. For a small change, tests or a code read can be enough. Say what you did not check.
-
-## 5. Flag gaps, do not fabricate
-
-If the project has no documented token, pattern, or reference for what you need, say so and ask. Do not invent a standard and present it as the project's. Link to the existing doc instead of copying it into a new one.
-
-## Report
-
-List the sources used, what was reused, anything new you added and why, and any gaps or unchecked states.
+**Report:** sources used, what was reused, anything new and why, gaps and unchecked states.

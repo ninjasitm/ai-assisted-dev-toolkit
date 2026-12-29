@@ -3,9 +3,4 @@ description: Core libraries and frameworks used in {{PROJECT_NAME}}
 globs:
 alwaysApply: agent
 ---
-
-# Core Libraries
-
-Utility, state management, styling, and UI library conventions.
-
-**CRITICAL: READ:** [.claude/rules-snippets/core-libraries.md](../../.claude/rules-snippets/core-libraries.md)
+Read and follow [core-libraries](../../.claude/rules-snippets/core-libraries.md).

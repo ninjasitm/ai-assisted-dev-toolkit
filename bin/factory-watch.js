@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
-const NO_JOBS = 'No factory jobs yet — run /factory <feature> in your agent';
+const NO_JOBS = 'No factory jobs yet — run /nitm:factory <feature> in your agent';
 const DEFAULT_INTERVAL = 2000;
 // Closed jobs are hidden from status/watch unless --all; `factory archive` moves them to archive/.
 const CLOSED_STAGES = new Set(['merged', 'abandoned']);
@@ -18,7 +18,7 @@ const DEFAULT_AGE_DAYS = 7;
 const CODES = { red: 31, green: 32, yellow: 33, cyan: 36, dim: 2 };
 // Stages waiting on the operator (awaiting-spec, awaiting-plan, awaiting-human) are yellow; needs-human is red.
 // Working stages (spec, plan, build, review, approve) keep the default in-progress colour.
-// `abandoned` is a closed job (`/factory abandon`), so it is dimmed like a finished one.
+// `abandoned` is a closed job (`/nitm:factory abandon`), so it is dimmed like a finished one.
 const STAGE_COLOR = new Map([
   ['merged', 'green'], ['abandoned', 'dim'], ['needs-human', 'red'], ['awaiting-human', 'yellow'],
   ['awaiting-spec', 'yellow'], ['awaiting-plan', 'yellow'],
@@ -138,56 +138,6 @@ function loadJobs(dir) {
       return normalizeJob(readJob(jobDir), e.name, jobDir);
     }));
   return { exists: true, jobs };
-}
-
-// Shared by `factory archive` and `factory prune`. Sorts the job folders in `dir`:
-//   candidates  closed jobs in `stages` eligible under the rule (default: updatedAt more than
-//               `ageDays` before `now`; all: every such job, even with no date)
-//   skippedOpen open jobs (counted only, never touched)
-//   skippedAbandoned abandoned jobs left out because `stages` does not include them
-//   kept        closed jobs newer than `ageDays` (default mode only)
-//   skippedInvalid  unreadable job.json, or a closed job with no usable date in default mode
-// `stages` defaults to both closed stages (archive); prune passes ['merged'] unless --abandoned.
-function selectClosedJobs(dir, {
-  all = false, now = Date.now(), ageDays = DEFAULT_AGE_DAYS, stages = ['merged', 'abandoned'],
-} = {}) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (_) {
-    return { exists: false, candidates: [], skippedOpen: 0, kept: 0, skippedAbandoned: 0, skippedInvalid: [] };
-  }
-  const out = { exists: true, candidates: [], skippedOpen: 0, kept: 0, skippedAbandoned: 0, skippedInvalid: [] };
-  const ids = entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
-  for (const id of ids) {
-    const dirPath = path.join(dir, id);
-    const raw = readJob(dirPath);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      out.skippedInvalid.push({ id, reason: 'missing or unparseable job.json' });
-      continue;
-    }
-    if (!isClosed(raw)) {
-      out.skippedOpen++;
-      continue;
-    }
-    if (!stages.includes(raw.stage)) {
-      if (raw.stage === 'abandoned') out.skippedAbandoned++;
-      continue;
-    }
-    const ts = typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.parse(raw.updatedAt);
-    if (!all) {
-      if (!Number.isFinite(ts)) {
-        out.skippedInvalid.push({ id, reason: 'no valid updatedAt, age unknown' });
-        continue;
-      }
-      if (now - ts <= ageDays * DAY_MS) {
-        out.kept++;
-        continue;
-      }
-    }
-    out.candidates.push({ id, dir: dirPath, stage: raw.stage });
-  }
-  return out;
 }
 
 // What status and watch list. By default closed jobs are hidden and counted;
@@ -492,7 +442,6 @@ module.exports = {
   archiveDirOf,
   isClosed,
   hiddenLine,
-  selectClosedJobs,
   parseInterval,
   readJob,
   loadJobs,

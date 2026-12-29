@@ -1,11 +1,17 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+
+test('Evals documents where exercises run and what they cost', () => {
+  const row = /^\| Exercises \|.*$/m.exec(readme)?.[0] || '';
+  assert.match(row, /Linux or WSL 2.*your own API key.*paid model costs money/i);
+});
 
 test('global mode documents project input precedence and its age trade-off', () => {
   assert.match(readme, /project snippet or template[\s\S]*?project copy takes priority[\s\S]*?project copy is older[\s\S]*?update the project copy/i);

@@ -3,9 +3,4 @@ description: Rules for separating server and client code
 globs:
 alwaysApply: agent
 ---
-
-# Server-Client Separation
-
-Follow rules for separating server and client code.
-
-**CRITICAL: READ:** [.claude/rules-snippets/server-client-separation.md](../../.claude/rules-snippets/server-client-separation.md)
+Read and follow [server-client-separation](../../.claude/rules-snippets/server-client-separation.md).

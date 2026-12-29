@@ -1,5 +1,8 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
+require('./helpers/no-real-hosts.js');
+
 // Temp-project integration: an install from the current templates is edited the way an older install
 // would look (fit-review brief missing, plan guidance customised), then patched. Patch must add the new
 // brief, keep the customised guidance under review without overwriting it, and never re-add a retired path.

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "command": "resume",
+  "job": "onboarding-fix",
+  "repository": "github.com/example/app",
+  "revision": "3f2c9a1",
+  "requests": [
+    { "kind": "task", "ref": "docs/features/onboarding/task.md" }
+  ],
+  "workflow": {
+    "intakeRevision": "intake-1",
+    "assessmentRevision": "intake-1",
+    "implementation": { "id": "impl", "producer": "builder-session" }
+  },
+  "verification": [
+    {
+      "id": "ev_2be7870eddf73846c987a34a61277cd1ec0f79ffb81f876da112ed165ab49367",
+      "kind": "test",
+      "ref": "test-results/unit.txt",
+      "digest": "sha256:85c845be1197f2052a9c450f1c50434d9bc46dc680f0491a63f3ba60c098e39b",
+      "revision": "3f2c9a1"
+    }
+  ],
+  "actions": [
+    { "kind": "create_pr", "destination": "main" },
+    { "kind": "merge", "destination": "main" },
+    { "kind": "deploy", "environment": "production" }
+  ]
+}

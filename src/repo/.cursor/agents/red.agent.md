@@ -1,5 +1,5 @@
 ---
-description: "Write tests that define expected behavior. Tests MUST fail when first run."
+description: "Only the first TDD step: failing tests that define expected behavior. For the whole cycle use tdd."
 globs:
 alwaysApply: agent
 ---

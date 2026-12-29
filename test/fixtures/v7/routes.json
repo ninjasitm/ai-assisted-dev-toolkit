@@ -1,0 +1,12 @@
+{
+  "revision": "v7-ac12-1",
+  "baseline": "10e79980cfee37db122fc8181d2f4f598897ad40",
+  "routes": [
+    {"id":"intake", "task":"Clarify the outcome of adding a search capability to an existing application."},
+    {"id":"planning", "task":"Plan an existing application's search capability with testable acceptance criteria."},
+    {"id":"build", "task":"Implement the approved search plan and verify its acceptance criteria."},
+    {"id":"review", "task":"Independently review the implementation against the approved search criteria."},
+    {"id":"repair", "task":"Repair an independently identified missing search acceptance criterion and reverify."},
+    {"id":"resume", "task":"Resume the interrupted search job and reconcile its recorded evidence."}
+  ]
+}

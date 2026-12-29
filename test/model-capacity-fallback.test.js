@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Model capacity fallback guidance in the subagent workflow snippet, for both layouts. Checks that the
 // section exists, that the two layouts carry the same text (source parity), and that the rules keep the
 // agent fixed, change only the model, bound the attempts, and disclose the switch. It does not compare prose.
@@ -25,14 +26,6 @@ function section(content) {
   return (next === -1 ? content.slice(start) : content.slice(start, next)).trim();
 }
 
-function assertOrder(content, first, second) {
-  const a = content.indexOf(first);
-  const b = content.indexOf(second);
-  assert.notEqual(a, -1, `missing: ${first}`);
-  assert.notEqual(b, -1, `missing: ${second}`);
-  assert.ok(a < b, `"${first}" must come before "${second}"`);
-}
-
 for (const layout of LAYOUTS) {
   test(`model fallback: ${layout} subagent-workflow has the capacity fallback section`, () => {
     assert.notEqual(section(read(`${layout}/${REL}`)), '', 'section missing');
@@ -44,41 +37,17 @@ test('model fallback: both layouts carry the same section text', () => {
   assert.equal(repo, monorepo);
 });
 
-test('model fallback: the agent stays fixed and only the model changes', () => {
-  const s = section(read(`src/repo/${REL}`));
-  assert.match(s, /same agent/i);
-  assert.match(s, /do not substitute an equivalent agent/i);
-  assert.match(s, /switch its \*\*model\*\* and keep its \*\*agent\*\*/);
-});
+const RULES = {
+  'same agent and task': /keep the agent and task[\s\S]*do not substitute an equivalent agent/i,
+  'configured chain once, then the default once, then BLOCKED': /configured chain once, then the tool's default once\. Then report BLOCKED/,
+  'no retry, cycle or waiting': /never wait for the reset[\s\S]*Never retry the unavailable model or cycle back/i,
+  'no config edits or invented IDs': /Never edit config[\s\S]*do not invent model IDs/,
+  'check partial work, one writer, independent review': /Check the partial work[\s\S]*never with two writers[\s\S]*reviewer stays a separate agent from the builder/,
+  'models disclosed': /name the models used/,
+};
 
-test('model fallback: configured order comes before the harness default, then a blocker', () => {
+test('model fallback: each rule is present', () => {
   const s = section(read(`src/repo/${REL}`));
-  assertOrder(s, 'configured fallback order', 'harness\'s known available default');
-  assertOrder(s, 'harness\'s known available default', 'Blocker when nothing is left');
-});
-
-test('model fallback: attempts are bounded and the same model is never retried or waited on', () => {
-  const s = section(read(`src/repo/${REL}`));
-  assert.match(s, /one attempt each/i);
-  assert.match(s, /do not cycle back/i);
-  assert.match(s, /never\*\* retry the same unavailable model/i);
-  assert.match(s, /never wait blindly for a quota reset/i);
-});
-
-test('model fallback: no invented model IDs, no persistent config or account edits, no Slim-specific fields', () => {
-  const s = section(read(`src/repo/${REL}`));
-  assert.match(s, /do not invent model IDs/i);
-  assert.match(s, /do not edit persistent or global config, accounts, or billing/i);
-  assert.doesNotMatch(s, /slim/i);
-});
-
-test('model fallback: the work is inspected before resume and review stays independent', () => {
-  const s = section(read(`src/repo/${REL}`));
-  assertOrder(s, 'Inspect before resuming', 'Never run two writers');
-  assert.match(s, /reviewer stays a separate agent from the builder/i);
-});
-
-test('model fallback: the switch is disclosed in the final report', () => {
-  const s = section(read(`src/repo/${REL}`));
-  assert.match(s, /Disclose\.\*\* The final report names the original model, each fallback attempted/);
+  for (const [name, re] of Object.entries(RULES)) assert.match(s, re, name);
+  assert.ok(Buffer.byteLength(s) < 1600, 'size ceiling');
 });

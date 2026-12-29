@@ -1,134 +1,59 @@
-You are helping to generate professional release notes from git commits.
+# Generate Release Notes
 
-## Your Task
+Generate release notes from git commits.
 
-1. **Ask the user** which format they need:
+## Usage
 
-   - **Web** — Customer-facing changelog for a website, blog post, or announcement
-   - **Git Tag** — Concise summary for a git tag annotation or GitHub release
-   - **Documentation** — Detailed technical notes for RELEASE_NOTES.md or internal changelog
+```
+/nitm:release-notes web | tag | docs
+```
 
-2. **Ask for the scope** — entire monorepo, specific app, or specific package
+1. **Ask which format** if not given, the scope (whole monorepo, app or package) and the range:
 
-3. **Ask for the commit range** (date range, tag range, or number of commits)
+   - **Web**: customers, 200-500 words. Plain language and benefits; no hashes, paths or code.
+   - **Git Tag**: tag or release page, 100-300 words. At most 5 bullets, user-facing, upgrade notes only for breaking changes.
+   - **Documentation**: `RELEASE_NOTES.md`, 500-2000 words. Per change: commit hash and message, impact, files, benefits.
 
-4. **Gather commit data** using terminal commands:
+2. **Gather** with `git log --format="%h|%s|%b|%an|%ad" --date=short` over the range (scope with `-- apps/[APP_NAME]/` or `-- packages/[NAME]/`) and `git diff --stat <start>..<end>`.
+3. **Analyze**: group related commits by conventional type and scope.
+4. **Write** using the format's shape:
 
-   ```bash
-   # All commits in range
-   git log --oneline --since="[START_DATE]" --until="[END_DATE]"
+   Web:
 
-   # Scoped to a specific app/package
-   git log --oneline --since="[START_DATE]" -- apps/[APP_NAME]/
-   git log --oneline --since="[START_DATE]" -- packages/[PACKAGE_NAME]/
-
-   # Detailed info
-   git log --since="[START_DATE]" --format="%h|%s|%b|%an|%ad" --date=short
-   git diff --stat [START_REF]..[END_REF]
+   ```markdown
+   # What's New in {{PROJECT_NAME}} [Version]
+   **Released [Date]**
+   [Overview]
+   ## Highlights
+   ### [Feature]
+   ## Improvements
+   ## Bug Fixes
    ```
 
-5. **Analyze commits**:
+   Git tag:
 
-   - Extract conventional commit types (feat, fix, perf, refactor, etc.)
-   - Identify scopes
-   - Group related commits together
-   - Determine user/developer impact
-   - Note which apps/packages are affected
+   ```markdown
+   ## [Version] - [Date]
+   ### Summary
+   ### Key Changes
+   - 🚀 ✨ 🐛 🔧
+   ### Upgrade Notes
+   ```
 
-6. **Generate release notes** in the selected format:
+   Documentation:
 
-### Web Format
+   ```markdown
+   # Release Notes - [Month Year]
+   ## Version: [Version] ([Date])
+   ### Summary
+   ## [emoji Category] ([Date])
+   ### [Title]
+   **Commit**: `[hash]` - `[message]`
+   **Impact**: [statement]
+   #### Changes
+   #### Benefits
+   ```
 
-```markdown
-# What's New in {{PROJECT_NAME}} [Version]
+   Docs categories: 🚀 Performance, 🎨 UI, 🔒 Security, 🐛 Fixes, ✨ Features, 🔧 Config/Deploy, 📚 Docs.
 
-**Released [Date]**
-
-[1-2 sentence overview for end users]
-
-## Highlights
-
-### [Feature Title]
-
-[2-3 sentences in plain language]
-
-## Improvements
-
-- [User-visible improvement]
-
-## Bug Fixes
-
-- Fixed an issue where [problem description]
-```
-
-- Write for non-technical users
-- No commit hashes, file paths, or code references
-- Focus on benefits and outcomes
-
-### Git Tag Format
-
-```markdown
-## [Version] - [Date]
-
-### Summary
-
-[1-2 sentence overview]
-
-### Key Changes
-
-- 🚀 [Major improvement]
-- ✨ [New feature]
-- 🐛 [Important fix]
-
-### Upgrade Notes
-
-[Only for breaking changes]
-```
-
-- Maximum 5 bullet points
-- No file details or commit hashes
-- Include upgrade notes only for breaking changes
-
-### Documentation Format
-
-```markdown
-# Release Notes - [Month Year]
-
-## Version: [Version] ([Date])
-
-### Summary
-
-[2-3 sentence overview]
-
----
-
-## [Category with Emoji] ([Date])
-
-### [Feature/Fix Title]
-
-**Commit**: `[hash]` - `[message]`
-**Impact**: [Impact statement]
-
-#### Changes
-
-- [Change with file reference]
-
-#### Benefits
-
-- ✅ [Benefit]
-```
-
-- Include commit hashes and file paths
-- Use emoji category headers (🚀 🎨 🔒 🐛 ✨ 🔧 📚)
-- Full technical detail
-
-7. **Present the release notes** and ask if adjustments are needed
-
-## Guidelines
-
-- Use conventional commit types to categorize changes
-- Group related commits that address the same feature/fix
-- Reference {{ISSUE_TRACKER}} tickets when applicable
-- Never include sensitive information (credentials, internal URLs)
-- Verify version number and date accuracy
-- For scoped releases, filter commits to only those affecting the target app/package
+Include {{ISSUE_TRACKER}} references. Call out breaking changes, check version and date, and include no credentials or internal URLs.

@@ -9,8 +9,89 @@
 		".agents/skills",
 		".claude/skills"
 	],
+	"commands": {
+		"nitm:bootstrap": {
+			"description": "Bootstrap AI instructions by inferring project details and customizing templates",
+			"template": "# Bootstrap AI Instructions\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Standard bootstrap — project analysis and template customization |\n| `planner` | Complex bootstrap — needs requirements gathering and architecture decisions first |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/bootstrap.md` before executing this command."
+		},
+		"nitm:bootstrap-patch": {
+			"description": "Patch AI instructions by fetching updates from the toolkit repo and applying new/updated/missing guidance",
+			"template": "# Patch AI Instructions\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Standard patch — incremental changes to existing config |\n| `reviewer` | Independent read-only review before approval and after apply |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/bootstrap-patch.md` before executing this command."
+		},
+		"nitm:bootstrap-upgrade": {
+			"description": "Upgrade AI instructions to the installed toolkit release",
+			"template": "# Bootstrap Upgrade\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Standard upgrade between releases |\n| `planner` | Upgrade with many customized files |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/bootstrap-upgrade.md` before executing this command."
+		},
+		"nitm:constitution": {
+			"description": "Create or update the project constitution defining core principles and guidelines",
+			"template": "# Project Constitution\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `oracle` | Project principles and governance — architectural decisions |\n| `planner` | Project conventions and standards — team norms and practices |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/constitution.md` before executing this command."
+		},
+		"nitm:create-skill": {
+			"description": "Create a new agent skill following VS Code and agentskills.io specifications",
+			"template": "# Create Skill\n\n## Agent Dispatch\n\n> **Recommended agent:** `fixer`\n> Skill file creation\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/create-skill.md` before executing this command."
+		},
+		"nitm:specify": {
+			"description": "Create a feature specification from a natural language description",
+			"template": "# Create Feature Specification\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `planner` | Standard feature specification — requirements and acceptance criteria |\n\n## Arguments\n\n$ARGUMENTS\n\nIn a monorepo, use the relevant `apps/<app>/docs/features/` or `packages/<package>/docs/features/` in place of `docs/features/` (ask if unclear), and keep each task within one app or package, shared package work first.\n\nRead and follow `.claude/prompt-snippets/specify.md` before executing this command."
+		},
+		"nitm:plan": {
+			"description": "Create an implementation plan from a feature specification or requirement",
+			"template": "# Create Implementation Plan\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `planner` | Standard implementation plan — breaking work into tasks |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/plan.md` before executing this command.\nThe planner writes the reusable `## Approach note for C` in `plan.md` as directed there. Oracle provides read-only advice, never authors the note. This command stops after plan approval; an applicable independent C runs later before implementation."
+		},
+		"nitm:tasks": {
+			"description": "Generate an actionable task list from a specification or plan",
+			"template": "# Generate Task List\n\n## Agent Dispatch\n\n> **Recommended agent:** `planner`\n> Task breakdown and management\n\n## Arguments\n\n$ARGUMENTS\n\nIn a monorepo, use the relevant `apps/<app>/docs/features/` or `packages/<package>/docs/features/` in place of `docs/features/` (ask if unclear), and keep each task within one app or package, shared package work first.\n\nRead and follow `.claude/prompt-snippets/tasks.md` before executing this command."
+		},
+		"nitm:assign-tasks": {
+			"description": "Create {{ISSUE_TRACKER}} tickets from requirements or task files",
+			"template": "# Assign Tasks\n\n## Agent Dispatch\n\n> **Recommended agent:** `fixer`\n> Task assignment and execution\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/assign-tasks.md` before executing this command."
+		},
+		"nitm:implement": {
+			"description": "Execute implementation tasks from a task list or specification",
+			"template": "# Execute Implementation Tasks\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Bounded implementation — clear spec, known target |\n| `oracle` | Ambiguous implementation — needs architectural judgment first |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/implement.md` before executing this command."
+		},
+		"nitm:implement-feature": {
+			"description": "Implement a feature by completing tasks sequentially",
+			"template": "# Implement Feature\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Bounded feature work — spec is clear, files are known |\n| `feature-builder` | Complex feature build — builder only; the orchestrator still runs the review |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/implement-feature.md` before executing this command."
+		},
+		"nitm:implement-fixes": {
+			"description": "Implement bug fixes with proper tracking and validation",
+			"template": "# Implement Fixes\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Bounded fixes — clear root cause, known scope |\n| `oracle` | Ambiguous fixes — root cause unclear, needs investigation first |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/implement-fixes.md` before executing this command."
+		},
+		"nitm:playwright-test": {
+			"description": "Run or create E2E tests using Playwright",
+			"template": "# Playwright E2E Tests\n\n## Agent Dispatch\n\n> **Recommended agent:** `fixer`\n> Test generation and execution\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/playwright-test.md` before executing this command."
+		},
+		"nitm:review": {
+			"description": "Review code for quality, consistency, and adherence to project patterns",
+			"template": "# Code Review\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `reviewer` | Standard code review — correctness, style, patterns |\n\nReview code for quality, security, and adherence to project patterns.\n\nRead and follow `.claude/prompt-snippets/review.md` before executing this command.\n\n$ARGUMENTS"
+		},
+		"nitm:review-pr": {
+			"description": "Review pull request for code quality and best practices",
+			"template": "# PR Review\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `reviewer` | Standard PR review — correctness, test coverage, patterns |\n\nConduct comprehensive code review for pull requests.\n\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/review-pr.md` before executing this command."
+		},
+		"nitm:review-staged": {
+			"description": "Review currently staged files before committing",
+			"template": "# Review Staged Files\n\n## Agent Dispatch\n| Agent | When to use |\n|-------|-------------|\n| `reviewer` | Standard pre-commit review — correctness, style, patterns |\n\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/review-staged.md` before executing this command."
+		},
+		"nitm:commit-push": {
+			"description": "Commit and push changes with conventional commit messages",
+			"template": "# Commit & Push\n\n## Agent Dispatch\n\n> **Recommended agent:** `fixer`\n> Git operations, execution-focused\n\nCommit and push changes using conventional commit format.\n\nRead and follow `.claude/prompt-snippets/commit-push.md` before executing this command.\n\n$ARGUMENTS"
+		},
+		"nitm:release-notes": {
+			"description": "Generate release notes from git commits (web, git tag, or documentation)",
+			"template": "# Generate Release Notes\n\n## Agent Dispatch\n\n> **Recommended agent:** `fixer`\n> Release notes generation\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/release-notes.md` before executing this command."
+		},
+		"nitm:factory": {
+			"description": "Run an opt-in factory job: intake assessment and routing, PRD, spec and plan gates as routed, build in a worktree or in place, reviews, approval, merge (local, or a merge request on the forge)",
+			"template": "If `.claude/prompt-snippets/factory.md` exists in the current project, read and follow it instead of the text below.\n\nLoad the `factory` skill and follow it. You are the coordinator: run it in this session. Arguments: $ARGUMENTS\n\nWith no arguments, show the skill's invocations and ask which."
+		},
+		"nitm:autonomously": {
+			"description": "Work on your own until a time or until nothing is left. Oracle answers questions; what only you can decide waits for the end",
+			"template": "Read and follow `.claude/prompt-snippets/autonomously.md` if it exists in this project instead of the text below.\n\nLoad the `autonomous-mode` skill, then read and follow its `run.md`. You are the coordinator: run it in this session. Arguments: $ARGUMENTS"
+		}
+	},
 	"plugins": [
-		"@tarquinen/opencode-dcp@latest"
 		// "opentmux": V1-only; enable only after it supports V2.
 	],
 	"lsp": true

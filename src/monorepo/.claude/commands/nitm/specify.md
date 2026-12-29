@@ -1,0 +1,14 @@
+---
+description: Create a feature specification from a natural language description
+allowed-tools: "Read, Write, Edit, Bash(*)"
+argument-hint: feature description
+---
+
+# Create Feature Specification
+
+## Agent Dispatch
+| Agent | When to use |
+|-------|-------------|
+| `planner` | Standard feature specification — requirements and acceptance criteria |
+
+Follow the prompt defined in [.claude/prompt-snippets/specify.md](../../prompt-snippets/specify.md).

@@ -3,14 +3,8 @@ applyTo:
   - "src/server/**"
   - "src/api/**"
   - "**/*.server.*"
-description: "API and server-side development standards."
 ---
 
-# API & Server
+Read and follow [api-server](../rules-snippets/api-server.md) when working on API or server code.
 
-Follow the rules defined in [.claude/rules-snippets/api-server.md](../rules-snippets/api-server.md).
-
-Key points:
-- Follow {{API_ROUTE_PATTERN}} for API route conventions.
-- Validate all input data before processing.
-- Return consistent response formats with proper HTTP status codes.
+- Validate all input and follow {{API_ROUTE_PATTERN}} with proper status codes.

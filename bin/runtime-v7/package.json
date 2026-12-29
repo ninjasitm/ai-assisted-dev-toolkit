@@ -1,0 +1,9 @@
+{
+  "name": "nitm-runtime-v7",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./server": "./server.js",
+    "./tui": "./tui.js"
+  }
+}

@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 // Prompt-contract regression checks, not a live harness or destructive patch run.
 // Run: node --test test/bootstrap-patch-review.test.js
 const { test } = require('node:test');
@@ -9,17 +10,20 @@ const path = require('node:path');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const wrappers = [
-  '.claude/commands/bootstrap-patch.md',
-  '.cursor/commands/bootstrap-patch.md',
-  '.github/prompts/bootstrap-patch.prompt.md',
-  '.opencode/commands/bootstrap-patch.md',
+  '.claude/commands/nitm/bootstrap-patch.md',
+  '.cursor/commands/nitm-bootstrap-patch.md',
+  '.github/prompts/nitm-bootstrap-patch.prompt.md',
+  '.opencode/opencode.jsonc',
 ];
 
 for (const layout of ['repo', 'monorepo']) {
-  test(`${layout}: global review and 5.x migration contract`, () => {
+  test(`${layout}: global review contract`, () => {
     const base = `src/${layout}/.claude/prompt-snippets/`;
     const patch = read(`${base}bootstrap-patch.md`);
     const upgrade = read(`${base}bootstrap-upgrade.md`);
+    // Global mode is OpenCode-only: the rules live in bootstrap-opencode.md and patch must send the agent there first.
+    assert.match(patch, /## Global-mode review and migration\n\nConfirmed OpenCode global mode \(saved or `--mode global`, `--global-update`, or a mode switch\): before any global preview or change, read and follow the Global-mode sections of `bootstrap-opencode\.md`\./);
+    const global = read(`${base}bootstrap-opencode.md`);
     for (const text of [
       'use `--global-update` to include global content',
       'apply the same invocation with `--expect <token>`',
@@ -31,7 +35,7 @@ for (const layout of ['repo', 'monorepo']) {
       'global resolve <item> --merge <dir|file> --dry-run',
       'global resolve <item> --keep-mine --dry-run',
       'The incoming version becomes the baseline, never the merge',
-      'The CLI never edits global or project OpenCode config',
+      'Apart from an approved setup-plugin entry, the CLI never edits global or project OpenCode config',
       'one key at a time',
       'obtain separate approval, back up the config, and recheck its hash immediately before writing',
       'without claiming LSP works',
@@ -42,11 +46,9 @@ for (const layout of ['repo', 'monorepo']) {
       'hiding the skill from the model was not verified',
       'Record only toolkit-added project deny rules',
       'recorded unchanged rule when the skill is no longer excluded or its global copy no longer exists',
-      'treat every edited 5.x skill file as customized and preserve its bytes',
-      'do not download an original 5.x source',
       'Before any folder removal, check references and propose fixes',
-    ]) assert.ok(patch.includes(text), `missing contract: ${text}`);
-    assert.ok(upgrade.includes('read and follow the Global-mode review and migration section in `bootstrap-patch.md`'));
+    ]) assert.ok(global.includes(text), `missing contract: ${text}`);
+    assert.ok(upgrade.includes('read and follow `bootstrap-patch.md`, including its Global-mode review section'));
   });
 }
 
@@ -73,11 +75,10 @@ for (const layout of ['repo', 'monorepo']) {
     assert.match(loadSection, /templates and data, not the criteria for judging this work/);
   });
 
-  test(`${layout}: source gate pins the exact npm archive or refs/tags/<version> tag, 5.2.0 minimum, identity reused on resume`, () => {
-    assert.match(fetch, /Minimum\*\*: the target must be \*\*5\.2\.0 or later\*\*/);
-    assert.match(fetch, /5\.0\.1 added the dry run and selection flags, but a 5\.0\.1 to 5\.1\.x patch ignores retirements/);
-    assert.match(fetch, /direct the user to that release's own guidance/);
-    assert.match(fetch, /npm pack "nitm-ai-dev-toolkit@<version>"/);
+  test(`${layout}: source gate pins the exact npm archive or refs/tags/<version> tag, 7.0.0 minimum, identity reused on resume`, () => {
+    assert.match(fetch, /Minimum\*\*: the target must be \*\*7\.0\.0 or later\*\*\. For an older target, \*\*STOP\*\*/);
+    assert.match(fetch, /older than 7\.0\.0, is an existing project: read and follow `bootstrap\.md`[^\n]*never downgrade/);
+    assert.match(fetch, /npm pack "nitm-ai-assisted-dev-toolkit@<version>"/);
     assert.match(fetch, /"refs\/tags\/<version>:refs\/tags\/<version>"/);
     assert.match(fetch, /checkout --detach "refs\/tags\/<version>"/);
     assert.doesNotMatch(fetch, /--branch/, 'a same-named branch must never be checked out');
@@ -85,7 +86,7 @@ for (const layout of ['repo', 'monorepo']) {
     assert.match(fetch, /Never fall back to another version, a default branch, or a hand-copied file/);
     assert.match(fetch, /Source availability gate:/);
     assert.match(fetch, /Source identity gate/);
-    assert.match(fetch, /`name` must be `nitm-ai-dev-toolkit`/);
+    assert.match(fetch, /`name` must be `nitm-ai-assisted-dev-toolkit`/);
     assert.match(fetch, /dist\.integrity/);
     assert.match(fetch, /rev-parse "refs\/tags\/<version>\^\{commit\}"/);
     assert.match(fetch, /Keep the temp source until the terminal cleanup/);
@@ -111,7 +112,7 @@ for (const layout of ['repo', 'monorepo']) {
     assert.match(prompt, /repeatable `--skip-path <literal-repo-relative-file-or-directory>`/);
     assert.match(prompt, /without changing saved `\.nitm\/toolkit\.json` categories/);
     assert.match(fetch, /node "\$SOURCE_ROOT\/bin\/cli\.js" patch/);
-    assert.doesNotMatch(prompt, /npx nitm-ai-dev-toolkit patch/, 'no unpinned second resolution');
+    assert.doesNotMatch(prompt, /npx nitm-ai-assisted-dev-toolkit patch/, 'no unpinned second resolution');
     assert.doesNotMatch(prompt, /upgrade@<version>/, 'the CLI pin is `upgrade <version>` or `--version <version>`');
     assert.match(prompt, /`--category` narrows only the guided review and agent merge\. It never maps to the CLI's `--only`/);
   });
@@ -229,11 +230,14 @@ for (const layout of ['repo', 'monorepo']) {
 
   for (const file of wrappers) {
     test(`${layout}: ${file} links shared policy and supports reviewer dispatch`, () => {
-      const wrapper = read(`${root}/${file}`);
+      const source = read(`${root}/${file}`);
+      const wrapper = file.startsWith('.opencode/')
+        ? JSON.parse(source.replace(/^\s*\/\/.*$/gm, '')).commands['nitm:bootstrap-patch'].template
+        : source;
       assert.match(wrapper, /prompt-snippets\/bootstrap-patch\.md/);
       assert.match(wrapper, /`reviewer`.*Independent read-only review/);
       assert.doesNotMatch(wrapper, /`planner`/);
-      const frontmatter = wrapper.match(/^---\n([\s\S]*?)\n---/)[1];
+      const frontmatter = wrapper.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
       if (file.startsWith('.claude/')) assert.match(frontmatter, /allowed-tools:.*\bTask\b/);
       const tools = frontmatter.match(/^tools:.*$/m);
       if (tools) assert.match(tools[0], /"agent"/);

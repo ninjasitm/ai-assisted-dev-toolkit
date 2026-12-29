@@ -1,5 +1,5 @@
 ---
-description: "Build responsive, accessible, and performant user interfaces."
+description: "Build UI: components, state, accessibility, performance and browser tests, following the project's design system. Not for server work (backend-architect, implementer)."
 globs:
 alwaysApply: agent
 ---

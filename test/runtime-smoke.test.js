@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,7 +14,7 @@ const { once } = require('node:events');
 
 test('OpenCode accepts installed global content (no model call)', { timeout: 60000 }, async (t) => {
   if (process.env.NITM_RUNTIME_SMOKE !== '1') return t.skip('not run: set NITM_RUNTIME_SMOKE=1 to opt in');
-  assert.equal(process.platform, 'linux', 'socket ownership check requires Linux /proc');
+  if (process.platform !== 'linux') return t.skip('socket ownership check requires Linux /proc');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-runtime-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, 'home');

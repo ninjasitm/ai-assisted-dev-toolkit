@@ -1,6 +1,6 @@
 ---
 name: Red
-description: "Write failing tests that define expected behavior. Part of the TDD red-green-refactor cycle."
+description: "Only the first TDD step: failing tests that define expected behavior. For the whole cycle use tdd."
 tools: ["read", "search", "edit", "runInTerminal", "terminalLastCommand"]
 user-invocable: false
 ---

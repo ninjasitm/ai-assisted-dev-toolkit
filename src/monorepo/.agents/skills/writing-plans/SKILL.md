@@ -7,46 +7,29 @@ In a monorepo, identify each affected app or package, read its applicable `AGENT
 
 # Writing Plans
 
-## Overview
+Write for a skilled developer who knows nothing about this codebase, toolset or domain, and is weak on test design. DRY, YAGNI, TDD, frequent commits.
 
-Write comprehensive implementation plans assuming the engineer has zero context for our codebase and questionable taste. Document everything they need to know: which files to touch for each task, code, testing, docs they might need to check, how to test it. Give them the whole plan as bite-sized tasks. DRY. YAGNI. TDD. Frequent commits.
+Announce at start: "I'm using the writing-plans skill to create the implementation plan."
 
-Assume they are a skilled developer, but know almost nothing about our toolset or problem domain. Assume they don't know good test design very well.
+Run in a dedicated worktree. Save to `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`.
 
-**Announce at start:** "I'm using the writing-plans skill to create the implementation plan."
-
-**Context:** This should be run in a dedicated worktree (created by brainstorming skill).
-
-**Save plans to:** `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`
-
-## Bite-Sized Task Granularity
-
-**Each step is one action (2-5 minutes):**
-- "Write the failing test" - step
-- "Run it to make sure it fails" - step
-- "Implement the minimal code to make the test pass" - step
-- "Run the tests and make sure they pass" - step
-- "Commit" - step
-
-## Plan Document Header
-
-**Every plan MUST start with this header:**
+## Header
 
 ```markdown
 # [Feature Name] Implementation Plan
 
-> **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
+> **For Claude:** REQUIRED SUB-SKILL: Use executing-plans to implement this plan task-by-task.
 
-**Goal:** [One sentence describing what this builds]
-
-**Architecture:** [2-3 sentences about approach]
-
-**Tech Stack:** [Key technologies/libraries]
+**Goal:** [One sentence]
+**Architecture:** [2-3 sentences]
+**Tech Stack:** [Key technologies]
 
 ---
 ```
 
-## Task Structure
+## Tasks
+
+Each step is one 2-5 minute action.
 
 ```markdown
 ### Task N: [Component Name]
@@ -56,45 +39,14 @@ Assume they are a skilled developer, but know almost nothing about our toolset o
 - Modify: `exact/path/to/existing.py:123-145`
 - Test: `tests/exact/path/to/test.py`
 
-**Step 1: Write the failing test**
-
-```python
-def test_specific_behavior():
-    result = function(input)
-    assert result == expected
+**Step 1: Write the failing test** (complete code)
+**Step 2: Run it** - Run: `pytest tests/path/test.py::test_name -v` - Expected: FAIL with "function not defined"
+**Step 3: Write minimal implementation** (complete code)
+**Step 4: Run it again** - Expected: PASS
+**Step 5: Commit** (only if the executing flow commits: the coordinator, with the user's authorization, never a worker) - `git add <exact files> && git commit -m "feat: add specific feature"`
 ```
 
-**Step 2: Run test to verify it fails**
-
-Run: `pytest tests/path/test.py::test_name -v`
-Expected: FAIL with "function not defined"
-
-**Step 3: Write minimal implementation**
-
-```python
-def function(input):
-    return expected
-```
-
-**Step 4: Run test to verify it passes**
-
-Run: `pytest tests/path/test.py::test_name -v`
-Expected: PASS
-
-**Step 5: Commit**
-
-```bash
-git add tests/path/test.py src/path/file.py
-git commit -m "feat: add specific feature"
-```
-```
-
-## Remember
-- Exact file paths always
-- Complete code in plan (not "add validation")
-- Exact commands with expected output
-- Reference relevant skills with @ syntax
-- DRY, YAGNI, TDD, frequent commits
+Give complete code (not "add validation"), exact commands with expected output, docs to check, and reference relevant skills by name.
 
 ## Plan Review Before Handoff
 
@@ -102,21 +54,12 @@ Before the execution handoff, run the plan goal-fit check (B) (fit-review) on th
 
 ## Execution Handoff
 
-After saving the plan, offer execution choice:
+Offer the choice:
 
-**"Plan complete and saved to `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md`. Two execution options:**
+> Plan complete and saved to `<path>`. Two execution options:
+> 1. **Subagent-Driven (this session):** fresh subagent per task, review between tasks
+> 2. **Parallel Session:** open a new session in the worktree with executing-plans, batches with checkpoints
+>
+> Which approach?
 
-**1. Subagent-Driven (this session)** - I dispatch fresh subagent per task, review between tasks, fast iteration
-
-**2. Parallel Session (separate)** - Open new session with executing-plans, batch execution with checkpoints
-
-**Which approach?"**
-
-**If Subagent-Driven chosen:**
-- **REQUIRED SUB-SKILL:** Use superpowers:subagent-driven-development
-- Stay in this session
-- Fresh subagent per task + code review
-
-**If Parallel Session chosen:**
-- Guide them to open new session in worktree
-- **REQUIRED SUB-SKILL:** New session uses superpowers:executing-plans
+Use `subagent-driven-development` for 1; for 2 the new session uses `executing-plans`.

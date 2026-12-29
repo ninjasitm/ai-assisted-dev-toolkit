@@ -1,3 +1,4 @@
+require('./helpers/tmp-clean.js');
 const assert = require('node:assert/strict');
 const { existsSync, readFileSync } = require('node:fs');
 const path = require('node:path');
@@ -17,7 +18,8 @@ const preservedSettings = {
   lsp: true,
 };
 const skills = ['.agents/skills', '.claude/skills'];
-const plugins = ['@tarquinen/opencode-dcp@latest'];
+// Toolkit-owned config registers no plugins (DCP removed in v7); user plugins are preserved at install.
+const plugins = [];
 
 for (const [name, file, template] of [
   ['root', '.opencode/opencode.jsonc', false],
@@ -37,13 +39,16 @@ for (const [name, file, template] of [
         'template must not register the Ponytail OpenCode plugin');
     }
 
+    assert.doesNotMatch(source, /dcp|dynamic.context/i, 'DCP must not be registered or recommended');
     assert.ok(Array.isArray(config.skills), 'skills must use the native V2 array');
     assert.equal(Object.hasOwn(config, 'plugin'), false, 'legacy plugin key must be absent');
     if (!template) {
       // Root intentionally removed external plugin registration in commit 7750629.
       assert.equal(Object.hasOwn(config, 'plugins'), false, 'root must not register plugins');
     }
-    assert.deepEqual(config, {
+    const { commands, ...otherSettings } = config;
+    assert.ok(commands && typeof commands === 'object');
+    assert.deepEqual(otherSettings, {
       ...preservedSettings,
       skills,
       ...(template ? { plugins } : {}),

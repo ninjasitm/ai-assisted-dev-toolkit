@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "initiatives": [
+    {
+      "id": "I-1",
+      "title": "Recommend skill improvements and new skills for each project from its own history and performance",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Improve existing skills and recommend changes for the project, based on historical behavior and performance",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Identify new skills that could help the project",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-2",
+      "title": "Set up, upgrade and look after a project visually in the app, from a new dashboard page",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages; first in the menu, on phones too",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Setup banner on the dashboard while bootstrap isn't finished, with every bootstrap step to go through",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Side-by-side comparison of toolkit files that would change, with both sides scrolling together and a choice per file",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Automatic bootstrap that stops only for questions and key decisions, such as the file comparison and production setup",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Checklist for setup decisions: AI tools, project facts with their source, issue tracker, deployment and merging per environment, Factory settings, agent permissions, Analytics",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Toolkit version on the dashboard: installed and latest version, what's new, preview, upgrade and undo",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "Review after an upgrade: customized files by group, and skills that could be shortened, each compared with the original",
+          "dependsOn": [
+            "P-3"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-8",
+          "title": "Health check with fixes: missing or outdated tools, unfinished setup, damaged or interrupted installs",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-9",
+          "title": "Manage what's installed: AI tools, features, skills that don't fit the project, unneeded files, and the plugins and app panel on this computer",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-3",
+      "title": "Report toolkit bugs from any project, with or without a GitHub account",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Command /nitm:report-bug: shows the full report with private details left out, then creates a GitHub issue through gh or a filled-in GitHub page",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Service for reports without a GitHub account: opens the issue under a bot account, with spam protection and its token kept on the service",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-4",
+      "title": "Project history that travels with the repository: analytics, jobs, progress and how well the toolkit works, on every machine (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Commit one small summary file per job to .nitm/analytics, in a folder for each machine, written before review: stages, results, times, review rounds, rework and tokens, plus the toolkit version, setup checks and exercise results. Files are never edited, so machines and branches can't conflict; results that come after the review go along with the next job",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Settings in .nitm/toolkit.json: Analytics on or off and how much to share, with a personal opt-out and less detail in public repositories. Approvals, live jobs and keys stay on each computer",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Local SQLite database for a fast dashboard: never committed, kept up to date in the background and rebuilt from the files when needed",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Analytics and history in the app and panel for all machines together or one at a time, with milestones taken from the roadmap",
+          "dependsOn": [
+            "P-1",
+            "P-3"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Bring over the history that 7.0.0 keeps on each computer, without counting anything twice",
+          "dependsOn": [
+            "P-1",
+            "P-2"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-5",
+      "title": "See at a glance where all jobs stand, what's due and how long work really takes (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Overview at the top of the Jobs page: a progress bar for merged jobs out of the total, and counts for Spec, Plan, Build, Review, Approve and Stuck that show only those jobs when clicked",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Filters like in Analytics: all, day, week, month or year, by due date or last activity, plus For you, Stuck, Overdue and Closed. The bar and counts follow the filters, and the page says when jobs waiting for you fall outside the chosen dates",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Estimated and actual time compared by type and size of job, with the time spent in each stage, and better estimates for new jobs based on similar finished ones",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-6",
+      "title": "Start an accepted job from the app, without going back to the chat (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "New status \"Ready to start\" between Plan and Build for a job whose plan is accepted but that no agent has picked up; when an agent is already waiting, the build starts by itself as before. The status has its own column on the board, its own group in the list and under Needs you, and its own count in the Jobs overview",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Start button on the job and its card, in the app and the panel: the job's agent begins the build in its own chat, or in a new one if that chat is gone. The job then shows Starting and Building, or why it couldn't start. Autonomous runs carry on by themselves",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    }
+  ],
+  "features": []
+}

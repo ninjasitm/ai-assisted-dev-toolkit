@@ -1,0 +1,14 @@
+{
+  "name": "nitm-tools",
+  "description": "Sets up the toolkit in a project. Workflow skills are installed there.",
+  "owner": {
+    "name": "ninjasitm"
+  },
+  "plugins": [
+    {
+      "name": "nitm-setup",
+      "source": "./plugins/nitm-setup",
+      "description": "Sets up the toolkit in a project. Workflow skills are installed there."
+    }
+  ]
+}

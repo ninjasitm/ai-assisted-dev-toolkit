@@ -58,9 +58,9 @@ This is a monorepo managed with {{BUILD_SYSTEM}}.
 
 ### Native OpenCode V2
 
-Toolkit 4.0.0 and later require **OpenCode V2 (major >=2)** for OpenCode use; oh-my-opencode-slim >=3.0.0 requires OpenCode >=2.0.7. Bootstrap, patch, and upgrade run `opencode --version` before changes (optional leading `v` accepted). V1 must stop before OpenCode customization/migration or marking toolkit 4.0.0: upgrade OpenCode or remain on toolkit 3.x. A missing CLI or unparseable version stops OpenCode steps and version marking until confirmed/installed. Confirm harness use from runtime evidence or ask, not scaffold directories; other-harness-only setup is unaffected.
+The toolkit requires **OpenCode V2 (major >=2)** for OpenCode use; oh-my-opencode-slim >=3.0.0 requires OpenCode >=2.0.7. Bootstrap, patch, and upgrade run `opencode --version` before changes (optional leading `v` accepted). V1 must stop before OpenCode customization/migration or writing the version marker: upgrade OpenCode to V2. A missing CLI or unparseable version stops OpenCode steps and version marking until confirmed/installed. Confirm harness use from runtime evidence or ask, not scaffold directories; other-harness-only setup is unaffected.
 
-The template's local `plugins` array registers `@tarquinen/opencode-dcp@latest`; `opentmux` remains commented as V1-only. The OpenCode Ponytail plugin (`@dietrichgebert/ponytail`) is installed globally by the operator and is not registered by the toolkit. Bootstrap may check for it and tell the operator to install it globally, but never adds it to project config. The obsolete local Ponytail plugin is no longer bundled; no local API port or bridge is used. For existing projects, back up and obtain approval before removing only known toolkit `.opencode/plugins/ponytail.js`, `.mjs`, or `.ts` copies; preserve unrelated local plugins and global plugins. Native local plugins are discovered automatically. The Claude Code hooks in `hooks/*.json` use `${CLAUDE_PLUGIN_ROOT}` and are plugin-only: they fire only when installed through the Ponytail plugin, not from project settings.
+This template does not register or recommend Dynamic Context Pruning (DCP). If your user or global OpenCode configuration registers it, remove that entry there yourself; the toolkit reports inherited registrations and leaves them unchanged. `opentmux` remains commented as V1-only. The OpenCode Ponytail plugin (`@dietrichgebert/ponytail`) is installed globally by the operator and is not registered by the toolkit. Bootstrap may check for it and tell the operator to install it globally, but never adds it to project config. The obsolete local Ponytail plugin is no longer bundled; no local API port or bridge is used. For existing projects, back up and obtain approval before removing only known toolkit `.opencode/plugins/ponytail.js`, `.mjs`, or `.ts` copies; preserve unrelated local plugins and global plugins. Native local plugins are discovered automatically. The Claude Code hooks in `hooks/*.json` use `${CLAUDE_PLUGIN_ROOT}` and are plugin-only: they fire only when installed through the Ponytail plugin, not from project settings.
 
 With approval, merge `"plugins": ["oh-my-opencode-slim@3.0.0"]` locally without replacing other registrations. Slim's separate strict schema retains `prompt`, `permission`, and `variant`; do not host-migrate it. The external starter is a separate package, not automatically upgraded. Plugin/runtime integration has not been tested.
 
@@ -76,7 +76,7 @@ Ambient root/nested `AGENTS.md` works. Config `instructions` entries load only w
 
 Codex reads root/nested `AGENTS.md` instructions and `.agents/skills/` natively. The optional comment-only `.codex/config.toml` preserves inherited defaults and is loaded only after explicit user trust; it does not grant trust or activate MCP servers. Codex MCP uses native `[mcp_servers.name]` TOML, not `.mcp.json`.
 
-For npm setup, ask Codex to read and follow `.nitm/BOOTSTRAP.md`. For manual copies without `.nitm/`, provide `.claude/prompt-snippets/bootstrap.md` as a task document (copy the shared snippets too). For AI-guided updates, provide `.claude/prompt-snippets/bootstrap-patch.md`. Toolkit slash commands and other tools' custom-agent formats are not native Codex commands or agent definitions. Bootstrap must identify the actual running harness or ask, not infer it from scaffolded directories.
+For npm setup, ask Codex to read and follow `.nitm/BOOTSTRAP.md`. For manual copies without `.nitm/`, provide `.claude/prompt-snippets/bootstrap.md` as a task document (copy the shared snippets too). For AI-guided updates, provide `.claude/prompt-snippets/bootstrap-patch.md`. The commands are typed `/nitm:<name>` in Claude Code, OpenCode and Copilot, `/nitm-<name>` in Cursor and `$nitm-<name>` in Codex; other tools' custom-agent formats are not native Codex agent definitions. Bootstrap must identify the actual running harness or ask, not infer it from scaffolded directories.
 
 ### Prerequisites
 
@@ -173,30 +173,78 @@ Create `.env` files in each app directory:
 - [apps/{{APP_NAME_1}}/README.md](apps/{{APP_NAME_1}}/README.md) - App documentation
 - [packages/{{PACKAGE_NAME_1}}/README.md](packages/{{PACKAGE_NAME_1}}/README.md) - Package documentation
 
+## Toolkit v7: Outcome-Driven Development
+
+Toolkit v7 plans from the intended outcome. Factory and `/nitm:plan` route each request, keep a product artifact trail and use a standalone `nitm` engine for deterministic decisions. Agents keep interpretation and review. The Factory pipeline is described in `factory/README.md` when Factory is installed.
+
+### Outcome planning
+
+- Full features and multi-phase initiatives: PRD → Spec → Plan. Small eligible new features: a confirmed plan-only route. Fixes and maintenance: their existing workflows.
+- A PRD holds outcomes, supporting goals, stable `### US-<n>` stories, exclusions and decisions. An approved PRD is reused. A PRD never carries roadmap delivery status; that lives in `docs/roadmap.json`.
+- `/nitm:plan` stops after artifact approval. Nothing executes from `/nitm:plan`.
+- Spec and Plan confirmations stay mandatory in every mode.
+- Trace outcomes through goals, stories, requirements, acceptance criteria and evidence where applicable.
+
+### Roadmap and features
+
+- Bootstrap creates exactly one root `docs/roadmap.json` (authoritative) and one `docs/roadmap.md` (generated by the engine), covering every app and package. Never edit the Markdown. An empty roadmap is valid.
+- Statuses are `planned`, `active`, `deferred`, `delivered` and `archived`. `delivered` requires completion and verification evidence; closed tickets alone are not enough. Delivery does not imply acceptance.
+- Every managed feature has one disposition: an initiative association, or an explicit operational classification for genuinely non-product work. Feature folders may live in an app, but the roadmap stays at the root. Unresolved features are kept as pending entries, which never block PR creation or authorized deployment. See "Pending feature reconciliation" in `factory/README.md`.
+- Check the roadmap read-only with `nitm roadmap validate --root .`. Bootstrap and sync write only with an explicit `--write`, and writing grants no approval or publication authority.
+- Tracker discovery is read-only and produces a preview. Tracker changes need authorization. Tracker status alone never sets roadmap delivery or acceptance.
+
+### Operator authorization
+
+In interactive Factory `push-mr` mode, a fresh `/nitm:factory approve <id>` after the scope preview can cover one reviewed job-branch push and opening one PR. See `factory/README.md` for the session limits. Automated actions still require protected authority.
+
+Operator policy sets the maximum authority. It lives in protected storage outside the repository. Project settings and workflow records can only narrow it, and they cannot supply grants or credentials. Each grant is bound to one action, repository, revision, destination, environment and expiry, and it is checked again immediately before the effect. Acceptance, publication and deployment are separate decisions. The Operator authorization section of `factory/README.md` has the full model.
+
+### Functional QA
+
+Every acceptance criterion gets every feasible automated check. A process that starts, a page that loads or a passing build is not evidence. A human check needs an explicit `PASS` and `accept` for the tree under review. No answer is never sign-off. The Functional QA section of `factory/README.md` has the full rules.
+
+### Runtime integrations and DCP
+
+`doctor` reports effective status separately from your saved preferences. No platform is qualified yet. The first target is Linux amd64. The proposed isolated profile has its own home directory, so Git settings and provider logins may be unavailable. Only use it with trusted workspaces and reviewed plugins. Leave existing settings intact if setup reports a conflict.
+
+- Runtime hooks (workflow checks, app answers at once, notices, allowlisted shell environment, local skill counts and context advice at 90% or more) are **off** by default; `hooks on` turns them on for one project (OpenCode only, needs the setup plugin).
+- The toolkit never forces context compaction; native compaction stays in charge.
+- DCP is not registered, recommended or shipped by this template. Remediation only: if your user or global configuration registers it, remove the entry there yourself.
+
+### Disable and rollback
+
+- Installing the v7 package requires a verified `nitm` engine for your platform (Linux, macOS or Windows, on amd64 or arm64). Node is needed only for the npm installer; the engine runs without it.
+- Nothing else needs removing to disable the engine. If its bundle is missing or altered, Factory refuses and writes nothing; reinstall the package rather than editing its files.
+- To roll back, return the project to a tag or commit taken before the upgrade and reinstall the earlier release. Commit or tag the project before every toolkit upgrade so the rollback is a git operation.
+
+### CI continuation
+
+`docs/guides/ci-continuation.md` documents `nitm ci resume`, the opt-in protected `nitm host` invocation, exit codes 0–4, replay and the protected-host boundary. The toolkit creates no CI workflow. The example in that guide stays inactive until you review and register it.
+
 ## AI Instructions and Commands
 
 This monorepo includes AI instruction files to standardize development workflows across tools. The `.cursor/` and `.github/` folders define how AI assistants should analyze, plan, implement, and review changes across apps and packages.
 
 ### Planning
 
-- `/specify` — Create or refine a feature specification.
-- `/plan` — Produce an implementation plan with steps and dependencies.
-- `/tasks` — Break work into actionable tasks.
-- `/assign-tasks` — Convert requirements into tickets in `{{ISSUE_TRACKER}}`.
+- `/nitm:specify` — Create or refine a feature specification.
+- `/nitm:plan` — Outcome intake, then approved planning artifacts (PRD, Spec and Plan as the route requires). Stops after approval and never executes.
+- `/nitm:tasks` — Break work into actionable tasks.
+- `/nitm:assign-tasks` — Convert requirements into tickets in `{{ISSUE_TRACKER}}`.
 
 ### Implementing
 
-- `/implement-feature` — Implement a feature from tasks/specs with validation.
-- `/implement-fixes` — Apply focused bug fixes with testing and PR notes.
+- `/nitm:implement-feature` — Implement a feature from tasks/specs with validation.
+- `/nitm:implement-fixes` — Apply focused bug fixes with testing and PR notes.
 
 ### Reviewing
 
-- `/review` — Run a structured code review checklist for changes.
-- `/review-pr` — Review pull requests with architecture, testing, and security checks.
+- `/nitm:review` — Run a structured code review checklist for changes.
+- `/nitm:review-pr` — Review pull requests with architecture, testing, and security checks.
 
 ### Code Management
 
-- `/commit-push` — Create conventional commits and push safely to a feature branch.
+- `/nitm:commit-push` — Create conventional commits and push safely to a feature branch.
 
 ## Contributing
 

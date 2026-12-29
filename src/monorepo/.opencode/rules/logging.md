@@ -6,6 +6,6 @@ Read and follow `.claude/rules-snippets/logging.md` when these standards apply.
 
 ## Key points
 
-- Include app or package context in all log messages: `[App:Name]` or `[Pkg:Name]`.
+- Use `[ServiceOrClass]: message`, with details as separate fields and the app or package name as a field.
 - Use appropriate log levels: error, warn, info, debug.
 - Never log passwords, API keys, tokens, or PII — sanitize before logging.
