@@ -199,7 +199,7 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "New status \"Ready to start\" between Plan and Build for a job whose plan is accepted but whose build hasn't started: its own column on the board, its own group in the list and under Needs you, and its own count in the Jobs overview",
+          "title": "New status \"Ready to start\" between Plan and Build for a job whose plan is accepted but that no agent has picked up; when an agent is already waiting, the build starts by itself as before. The status has its own column on the board, its own group in the list and under Needs you, and its own count in the Jobs overview",
           "dependsOn": [],
           "stories": []
         },
