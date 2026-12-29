@@ -221,3 +221,51 @@ test('a 6.x project: preview, one question, the upgrade, then the prompt naming 
   assert.equal(count(yes.out, APPLY), 1, yes.out);
   assert.ok(promptLines(yes.out).includes(`This project was upgraded from toolkit 6.0.0 to ${VERSION}.`), yes.out);
 });
+
+const ENGINE = path.join(__dirname, 'helpers', 'stub-engine.js');
+const stubbed = (f, args, answers) => inTerminal(f, args, answers, { NODE_OPTIONS: `--require=${JSON.stringify(ENGINE)}` });
+const GLOBAL = ['--mode', 'global', '--only', 'opencode'];
+
+test('global mode: a no writes nothing anywhere, the engine included; a yes applies; a rerun asks nothing', (t) => {
+  for (const command of ['install', 'patch']) {
+    const f = fixture(t);
+    const before = f.snapshot();
+    const no = stubbed(f, [command, ...GLOBAL], 'n\n');
+    assert.equal(no.status, 0, no.out);
+    assert.match(no.out, /This change affects every OpenCode project[\s\S]*Apply these changes\? \[y\/N\][\s\S]*Nothing was changed\./);
+    assert.ok(!no.out.includes('Review token:') && !no.out.includes(PROMPT), no.out);
+    assert.deepEqual(f.snapshot().filter((line) => line !== 'tty.js' && !line.startsWith('tty.js ')), before);
+    const yes = stubbed(f, [command, ...GLOBAL], 'y\n');
+    assert.equal(yes.status, 0, yes.out);
+    assert.equal(count(yes.out, APPLY), 1, yes.out);
+    assert.ok(fs.existsSync(path.join(f.home, '.nitm', 'engines', 'stub')), yes.out);
+    assert.ok(promptLines(yes.out), yes.out);
+    const applied = f.snapshot();
+    const again = stubbed(f, [command === 'install' ? 'patch' : command, ...GLOBAL, ...(command === 'install' ? ['--global-update'] : [])], '');
+    assert.equal(again.status, 0, again.out);
+    assert.ok(!again.out.includes(APPLY), again.out);
+    assert.match(again.out, /Nothing to change: already at/);
+    assert.ok(promptLines(again.out), again.out);
+    assert.deepEqual(f.snapshot(), applied);
+  }
+});
+
+test('global mode: --apply needs no token; without it and without a terminal the token is still required', (t) => {
+  const f = fixture(t);
+  const refused = f.cli(['install', ...GLOBAL]);
+  assert.equal(refused.status, 1, refused.out);
+  assert.match(refused.out, /Review token mismatch; preview again\. Nothing was written\./);
+  const applied = f.cli(['install', ...GLOBAL, '--apply']);
+  assert.equal(applied.status, 0, applied.out);
+  assert.ok(promptLines(applied.out), applied.out);
+});
+
+real('global mode: a file changed while waiting refuses and writes nothing', (t) => {
+  const f = fixture(t);
+  const r = inPty(f, ['install', ...GLOBAL], [[APPLY, 'y\n', [path.join(f.project, 'AGENTS.md'), 'mine\n']]],
+    { NODE_OPTIONS: `--require=${JSON.stringify(ENGINE)}` });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /Files changed while waiting for your answer\. Nothing was written; run it again\./);
+  assert.deepEqual(fs.readdirSync(f.project), ['AGENTS.md']);
+  assert.ok(!fs.existsSync(path.join(f.home, '.nitm', 'engines')), r.out);
+});

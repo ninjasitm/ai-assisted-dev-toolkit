@@ -3403,14 +3403,10 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
   }
   const expect = reviewedToken(plan, summary);
   if (expect === null) return plan;
-  let applied;
-  try {
-    applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
-  } catch (ex) {
-    // The same token comparison as --expect, worded for someone who just answered a question.
-    if (guide && /Review token|after preview|preview again/.test(ex.message)) throw new Error(`${CHANGED_WHILE_WAITING} (${ex.message})`);
-    throw ex;
-  }
+  // Before anything is created: what was reviewed still stands.
+  if (guide && (writes.some((w) => !sameState(w.reviewed, pathState(cwd, w.path))) || global.preview(options).token !== plan.token))
+    throw new Error(CHANGED_WHILE_WAITING);
+  const applied = global.apply({ ...options, expect, projectStep: applyGlobalProject });
   if (migration) info(guide ? summary : describeTransaction(applied, false));
   finishReviewedSetup(applied);
   return applied;
