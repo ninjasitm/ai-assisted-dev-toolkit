@@ -83,8 +83,10 @@ func (f *factoryRun) guideAt(sha string) deployGuide {
 	return parseDeployGuide(string(text))
 }
 
+var deployGuideFields = []string{"Deploys", "Starts when", "First", "Checks before", "Proof"}
+
 func (g deployGuide) missing(environment string) (out []string) {
-	for _, key := range []string{"Deploys", "Starts when", "First", "Checks before", "Proof"} {
+	for _, key := range deployGuideFields {
 		if g[environment][key] == "" {
 			out = append(out, key)
 		}

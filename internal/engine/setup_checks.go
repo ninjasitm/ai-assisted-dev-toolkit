@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -22,14 +23,15 @@ const maxSetupItems = 1000
 
 type setupCheck struct {
 	*setupFiles
-	facts      *setupFacts
-	out        setupFindings
-	ran        []string
-	configs    []map[string]json.RawMessage // OpenCode's, that could be read
-	badConfig  bool
-	gone       map[[2]string]bool // links links() judged: from, to
-	claudeDeny []string
-	bytes      *int
+	facts                   *setupFacts
+	out                     setupFindings
+	ran                     []string
+	configs                 []map[string]json.RawMessage // OpenCode's, that could be read
+	badConfig               bool
+	gone                    map[[2]string]bool // links links() judged: from, to
+	claudeDeny              []string
+	claudeReadsSharedSkills bool
+	bytes                   *int
 }
 
 func add(list *[]setupFinding, id string, items ...string) {
@@ -123,6 +125,7 @@ func (c *setupCheck) runAll() {
 	if c.cut || c.ctx.Err() != nil {
 		c.open("time")
 	}
+	c.guides() // optional reads never consume the required checks' budget
 	for _, id := range c.ran {
 		group, _, _ := strings.Cut(id, ".")
 		failed := slices.ContainsFunc(c.out.Gaps, func(g setupFinding) bool { return g.ID == id })
@@ -239,7 +242,7 @@ func (c *setupCheck) filesFound() {
 			return slices.Contains(g.Items, p) || g.ID == "skills.missing" && slices.Contains(g.Items, skill)
 		})
 		switch {
-		case isFactoryPart(p) || named: // factory() reports its own
+		case p == "DEPLOY.md" || isFactoryPart(p) || named: // dedicated checks report these
 		case c.unread(inProject + p):
 			c.open("files.unread", p)
 		case !c.missing(inProject + p):
@@ -248,7 +251,12 @@ func (c *setupCheck) filesFound() {
 			c.gap("files.missing", p)
 		}
 	}
-	for id, list := range map[string][]string{"files.placeholders": f.Files.Placeholders, "files.undecided": f.Files.Undecided, "files.stale": f.Files.Stale,
+	for _, item := range f.Files.Placeholders {
+		if item.Path != "DEPLOY.md" {
+			c.gap("files.placeholders", "{{"+item.Name+"}} in "+item.Path)
+		}
+	}
+	for id, list := range map[string][]string{"files.undecided": f.Files.Undecided, "files.stale": f.Files.Stale,
 		"files.held": f.Files.Left} {
 		if len(list) > 0 {
 			c.gap(id, list...)
@@ -261,6 +269,81 @@ func (c *setupCheck) filesFound() {
 		c.open("files.unread", f.Files.Unchecked...)
 	}
 	c.checked("files.missing", "files.placeholders", "files.undecided", "files.wrappers", "files.stale", "files.held")
+}
+
+var deployPlaceholder = regexp.MustCompile(`\{\{[A-Z][A-Z0-9_]*\}\}`)
+
+func (c *setupCheck) guides() {
+	if c.facts.Guides.Deploy {
+		const mergeDestinations = "Merging into the default branch deploys to"
+		at := inProject + "DEPLOY.md"
+		data, ok := c.file(at)
+		switch {
+		case c.unread(at) || !plainText(data):
+			c.open("deploy.guide.unread")
+		case !ok:
+			c.gap("deploy.guide", guideMissing)
+		default:
+			g := parseDeployGuide(string(data))
+			// Setup can call more text unfinished without changing what an
+			// existing deploy guide authorizes or the gate understands.
+			for _, section := range g {
+				for name, value := range section {
+					if strings.HasPrefix(strings.TrimSpace(value), "not known yet") || deployPlaceholder.MatchString(value) {
+						section[name] = ""
+					}
+				}
+			}
+			mergeTargets := g["merging"][mergeDestinations]
+			envs := slices.DeleteFunc(slices.Sorted(maps.Keys(g)), func(name string) bool { return oneOf(name, "rules", "merging") })
+			if mergeTargets == "" {
+				c.gap("deploy.guide", "Merging target")
+			}
+			if len(envs) == 0 && !strings.EqualFold(mergeTargets, "none") {
+				c.gap("deploy.guide", "Deployment environments")
+			}
+			for _, env := range envs {
+				for _, field := range g.missing(env) {
+					if oneOf(env, "staging", "production") {
+						field += " in " + env
+					}
+					c.gap("deploy.guide", field)
+				}
+			}
+			if mergeTargets != "" && !strings.EqualFold(mergeTargets, "none") {
+				for target := range strings.SplitSeq(strings.ToLower(mergeTargets), ",") {
+					if g[strings.TrimSpace(target)] == nil {
+						c.gap("deploy.guide", "Merging names an environment without a section")
+					}
+				}
+			}
+			c.checked("deploy.guide")
+		}
+	}
+	if len(c.facts.Guides.Design) > 0 {
+		unread, empty := false, false
+		for _, rel := range c.facts.Guides.Design {
+			at := inProject + rel
+			data, ok := c.file(at)
+			switch {
+			case c.unread(at) || !plainText(data):
+				unread = true
+			case ok && !blank(data):
+				c.checked("design.guide")
+				return
+			case ok:
+				empty = true
+			}
+		}
+		switch {
+		case unread:
+			c.open("design.guide.unread")
+		case empty:
+			c.gap("design.guide")
+		default:
+			c.gap("design.guide", guideMissing)
+		}
+	}
 }
 
 // leadLine is how the toolkit's thin files hand over to the text they stand for.
@@ -318,8 +401,11 @@ func handsOver(rel, text, target string) bool {
 const maxImportDepth = 5
 
 var (
-	importMark = regexp.MustCompile(`(?:^|\s)@([^\s` + "`" + `]+)`)
-	setupCode  = regexp.MustCompile("`[^`]*`")
+	importMark      = regexp.MustCompile(`(?:^|\s)@([^\s` + "`" + `]+)`)
+	setupCode       = regexp.MustCompile("`[^`]*`")
+	sharedSkillPath = regexp.MustCompile(`(?:^|[\s` + "`" + `('"])((?:\.\.?/)*\.agents/skills)(?:/|[\s` + "`" + `)'".,;:]|$)`)
+	skillDirection  = regexp.MustCompile(`(?i)\b(?:read|use|open|consult|load|follow|see)\b`)
+	skillNegation   = regexp.MustCompile(`(?i)\b(?:(?:can)?not|never|avoid|\w+n['’]t)\b`)
 )
 
 // ambient collects one tool's always-loaded files, each once.
@@ -328,6 +414,7 @@ type ambient struct {
 	seen   map[string]bool
 	bytes  int
 	unread bool
+	skills bool
 }
 
 func (a *ambient) load(rel string) (string, bool) {
@@ -351,7 +438,19 @@ func (a *ambient) imports(rel, text string, depth int) {
 			fenced = !fenced
 			continue
 		}
-		if fenced || !strings.Contains(line, "@") {
+		if fenced {
+			continue
+		}
+		for _, m := range sharedSkillPath.FindAllStringSubmatchIndex(line, -1) {
+			target := line[m[2]:m[3]]
+			lead := line[:m[2]]
+			lead = lead[strings.LastIndexAny(lead, ".!?;\n")+1:]
+			if (target == ".agents/skills" || path.Join(path.Dir(rel), target) == ".agents/skills") &&
+				skillDirection.MatchString(lead) && !skillNegation.MatchString(lead) {
+				a.skills = true
+			}
+		}
+		if !strings.Contains(line, "@") {
 			continue
 		}
 		for _, m := range importMark.FindAllStringSubmatch(setupCode.ReplaceAllString(line, "``"), -1) {
@@ -413,6 +512,7 @@ func (c *setupCheck) instructions() {
 			}
 			if ok {
 				a.imports(entry, text, maxImportDepth)
+				c.claudeReadsSharedSkills = a.skills
 				if c.missing(inProject + agents) {
 					// Its own text may be all there is; an import of nothing is not.
 					if strings.Contains(text, "@"+agents) {
@@ -851,7 +951,9 @@ func (c *setupCheck) skills() {
 			_, shipped := c.file(inProject + s.Path)
 			switch {
 			case h == "claude" && shipped:
-				c.gap("skills.claude")
+				if !c.claudeReadsSharedSkills {
+					c.gap("skills.claude")
+				}
 			case c.unread(inProject+s.Path) || c.unread(inGlobal+s.Path) && s.Scope == "global":
 			default:
 				c.gap("skills.missing", name)

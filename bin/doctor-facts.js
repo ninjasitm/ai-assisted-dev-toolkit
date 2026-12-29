@@ -25,6 +25,81 @@ const MAX_BYTES = 32 << 20;
 const MAX_LIST = 2000; // the contract's
 const VERSION_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]{1,64})?(\+[0-9A-Za-z.-]{1,64})?$/;
 
+// Runtime names are exempt only on shipped example lines, never wherever the
+// same name happens to occur. Project values on mixed lines still need filling.
+const runtimeNames = require('./global-inventory.json').runtimePlaceholders;
+const exampleNames = {
+  '.claude/prompt-snippets/assign-tasks.md': 'APP_NAME',
+  '.claude/prompt-snippets/implement-feature.md': 'APP_NAME SCOPE DESCRIPTION',
+  '.claude/prompt-snippets/implement-fixes.md': 'SCOPE FIX_DESCRIPTION',
+  '.claude/prompt-snippets/plan.md': 'APP_NAME',
+  '.claude/prompt-snippets/playwright-test.md': 'TEST_DESCRIPTION',
+  '.claude/prompt-snippets/specify.md': 'APP_NAME',
+  '.claude/prompt-snippets/tasks.md': 'APP_NAME',
+  '.claude/prompt-snippets/create-skill.md': 'PROJECT_TEAM',
+  '.claude/rules-snippets/documentation.md': 'APP_NAME PACKAGE_NAME FIX_NAME NNNN DECISION_TITLE',
+  '.claude/rules-snippets/documentation-reference.md': 'VERSION',
+  '.claude/rules-snippets/workflows.md': 'PACKAGE_NAME',
+  '.agents/skills/logging/SKILL.md': 'APP_2',
+  '.agents/skills/project-documentation/SKILL.md': 'LICENSE_TYPE APP_NAME PACKAGE_NAME YOUR_APP',
+  'AGENTS.md': 'APP_NAME',
+};
+const placeholder = () => /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function examples(key, type) {
+  const names = [...runtimeNames, ...(exampleNames[key] || '').split(' ')];
+  const reference = /^(?:templates\/README|docs\/(?:api|architecture|features|fixes)\/README|\.claude\/prompt-snippets\/(?:bootstrap(?:-[a-z-]+)?|constitution))\.md$/.test(key);
+  if (!reference && key !== 'README.md' && !Object.hasOwn(exampleNames, key) &&
+      !/^\.agents\/skills\/(?:brainstorming|writing-plans)\/SKILL\.md$/.test(key)) return [];
+  let source;
+  try { source = fs.readFileSync(path.join(__dirname, '..', 'src', type, key), 'utf8'); }
+  catch (_) { return []; }
+  let glossary = false;
+  return source.split(/\r?\n/).flatMap((line) => {
+    if (key === 'README.md' && line.startsWith('## ')) glossary = /^## (?:Common|Template) Placeholders$/.test(line);
+    const tokens = [...line.matchAll(placeholder())];
+    const literal = reference || key === 'README.md' && (glossary && line.startsWith('|') || line.startsWith('Templates use `{{PLACEHOLDER}}` syntax'));
+    const kept = tokens.filter((m) => literal || names.includes(m[1])).map((m) => m[1]);
+    if (!kept.length) return [];
+    // Exact lines first; shipped mixed lines may have their project-specific
+    // values filled in, while the runtime placeholders stay on that same line.
+    const mixed = tokens.filter((m) => !kept.includes(m[1]));
+    let last = 0, pattern = '';
+    for (const m of mixed) {
+      pattern += escape(line.slice(last, m.index)) + `(?:${escape(m[0])}|[^{}]+?)`;
+      last = m.index + m[0].length;
+    }
+    return [{ line, kept, mixed: mixed.length > 0 && mixed.length <= 3 ? new RegExp(`^${pattern}${escape(line.slice(last))}$`) : null }];
+  });
+}
+
+function scanPlaceholderDetails(root, files, reader = createReader(root), unchecked = [], type = 'repo') {
+  const found = [];
+  for (const rel of files) {
+    const key = toKey(rel);
+    if (key === 'DEPLOY.md' || /^(?:templates\/|\.agents\/skills\/factory\/templates\/)[^/]+\.template\.md$/.test(key) ||
+        type === 'monorepo' && /^(?:apps\/app-template\/(?:AGENTS|README)|packages\/package-template\/README)\.md$/.test(key)) continue;
+    const state = reader.read(key);
+    if (state.kind === 'unreadable') unchecked.push(rel);
+    if (state.kind !== 'file') continue;
+    const source = examples(key, type);
+    const names = new Set();
+    for (const line of state.buf.toString('utf8').split(/\r?\n/)) {
+      if (!line.includes('{{')) continue;
+      const match = source.findIndex((ex) => ex.line === line || line.length <= 1024 && ex.mixed?.test(line));
+      const kept = match < 0 ? [] : source.splice(match, 1)[0].kept;
+      for (const [, name] of line.matchAll(placeholder())) {
+        const at = kept.indexOf(name);
+        if (at < 0) names.add(name);
+        else kept.splice(at, 1);
+      }
+    }
+    for (const name of names) found.push({ path: key, name });
+  }
+  return found;
+}
+
 // One read per path, remembered: every decision uses the same bytes, and the record says which bytes.
 function recorder(root) {
   const reader = createReader(root);
@@ -308,7 +383,8 @@ function inspect(cwd, flags = {}) {
     return { ...picked, saved: cli().configFrom(config) || {},
       retired: relevance.parseRetired(list.kind === 'file' ? list.buf.toString('utf8') : null) };
   });
-  const facts = relevance.detectProject(root, retired, project);
+  const workspaces = {};
+  const facts = relevance.detectProject(root, retired, project, workspaces);
   if (project.partial()) facts.partial = true;
 
   let global = null;
@@ -354,7 +430,7 @@ function inspect(cwd, flags = {}) {
     if (kind === 'file') {
       present++;
       if (e.action === 'irrelevant') notRelevant.push(e.rel);
-    } else if (e.action === 'irrelevant') {
+    } else if (e.key === 'DEPLOY.md' || e.action === 'irrelevant') {
       continue;
     } else if (e.action === 'review') {
       undecided.push({ rel: e.rel, reason: e.reason });
@@ -362,15 +438,27 @@ function inspect(cwd, flags = {}) {
       missingFiles.push(e.rel);
     }
   }
-  const placeholders = cli().scanPlaceholders(root, files, io);
+  if (type === 'monorepo') {
+    // Active instruction files, not README or source templates that can have
+    // their own placeholder syntax. The same bounded reader checks each path.
+    for (const dir of workspaces.dirs) {
+      if (dir === 'apps/app-template' || dir === 'packages/package-template') continue;
+      for (const entry of ['AGENTS.md', 'AGENTS.override.md', 'CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md', '.github/copilot-instructions.md']) {
+        const key = `${dir}/${entry}`;
+        if (!relevance.retiredFor(key, retired.entries)) files.push(path.normalize(key));
+      }
+    }
+  }
+  const placeholderDetails = scanPlaceholderDetails(root, [...new Set(files)], io, [], type);
+  const placeholders = [...new Set(placeholderDetails.map((item) => path.normalize(item.path)))];
   const version = cli().toolkitVersionStatus(root, io);
   const stale = cli().findStale(root, type, view(io)).filter((rel) => env || sharedByAll(rel));
   const customized = cli().customizedOwned(root, manifest, io);
   const wrappers = relevance.auditWrappers(root, plan, io);
   const dangling = danglingLinks(plan, retired, io);
-  const unchecked = [...io.unchecked].map(([rel, reason]) => ({ rel, reason }));
-  return { root, type, selection, explicit, harnesses, unverified, saved, retired, global, facts, project, plan, options, manifest, present, missingFiles,
-    undecided, retiredFiles, notRelevant, placeholders, version, stale, customized, wrappers, dangling, unchecked, io };
+  const unchecked = [...io.unchecked].filter(([rel]) => rel !== 'DEPLOY.md').map(([rel, reason]) => ({ rel, reason }));
+  return { root, type, selection, explicit, harnesses, unverified, saved, retired, global, facts, uiWorkspaces: workspaces.ui, project, plan, options, manifest, present, missingFiles,
+    undecided, retiredFiles, notRelevant, placeholders, placeholderDetails, version, stale, customized, wrappers, dangling, unchecked, io };
 }
 
 // ---- The plain facts of the setup check contract ----
@@ -529,11 +617,11 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
     // Evidence that is incomplete is reported by its unchecked path, not as a choice for the user to make.
     files.undecided = found.undecided.filter((u) => !(found.facts.partial && u.reason === 'a stack manifest could not be read')
       && !(io.unchecked.has('.git') && String(relevance.topicOf(u.rel)).startsWith('tracker:'))).map((u) => toKey(u.rel));
-    files.placeholders = found.placeholders.map(toKey);
+    files.placeholders = found.placeholderDetails;
     files.wrappers = found.wrappers.map((w) => ({ path: toKey(w.rel), status: w.status }));
     files.stale = found.stale.map(toKey);
     files.customized = found.customized;
-    files.unchecked = [...io.unchecked.keys()].slice(0, MAX_LIST);
+    files.unchecked = [...io.unchecked.keys()].filter((p) => p !== 'DEPLOY.md').slice(0, MAX_LIST);
     files.dangling = found.dangling.slice(0, MAX_LIST); // the engine reads a full list as cut short
     // Only when there are some: what an interrupted removal left aside.
     const left = cli().heldFiles(root);
@@ -542,6 +630,12 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
     notRelevant = require('./remove-unneeded.js').plan(found, io.read).map(({ states, ...topic }) => topic);
   }
   const global = found && found.global;
+  const inputs = io.inputs();
+  inputs.files = inputs.files.filter(({ path }) => path !== 'DEPLOY.md'); // read by the optional engine check
+  const design = found?.facts.ui ? ['DESIGN.md', 'docs/DESIGN.md'] : [];
+  if (design.length && type === 'monorepo') {
+    for (const p of found.uiWorkspaces) design.push(`${p}/DESIGN.md`, `${p}/docs/DESIGN.md`);
+  }
   return {
     schema: 1,
     definitions: definitions(),
@@ -552,6 +646,7 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
     mode: saved.mode === 'global' ? 'global' : 'project',
     selection: { state: found ? 'ok' : 'unreadable', harnesses, exclude: selection.exclude, only: selection.only },
     files,
+    guides: { deploy: Boolean(found?.plan.some((e) => e.key === 'DEPLOY.md' && e.action !== 'retired')), design: design.slice(0, MAX_LIST) },
     notRelevant,
     ...lists,
     factory: { requested: selection.only.includes('factory'), engine: factoryEngine() },
@@ -567,8 +662,8 @@ function setupFacts(cwd, { env, opencode = null, ...flags } = {}) {
         u.key.startsWith('commands/nitm:') && Object.hasOwn(global.snapshot[u.key].before, '')),
         ...(global.configUnchecked ? [{ key: global.configUnchecked, state: 'review' }] : [])],
     },
-    inputs: io.inputs(),
+    inputs,
   };
 }
 
-module.exports = { setupFacts, inspect, definitions, originUrl };
+module.exports = { setupFacts, inspect, definitions, originUrl, scanPlaceholderDetails };

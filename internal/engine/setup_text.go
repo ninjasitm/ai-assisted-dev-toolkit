@@ -47,9 +47,15 @@ var setupGaps = map[string]setupGapText{
 	"files.missing": {blocker, "Files that apply to this project are present", "Files this project needs are missing",
 		"Parts you chose can’t work without them.", "Missing:",
 		"Some toolkit files this project needs are missing. Preview the toolkit's patch command with --dry-run and explain what it would add. Missing:"},
-	"files.placeholders": {blocker, "Blanks in the instructions are filled in", "Some instructions still have blanks",
-		"Agents get a {{NAME}} where a real value belongs.", "With blanks:",
-		"Some files still have unfilled {{PLACEHOLDER}} values. Find each value in this project's own files. If you can't find one, ask me. Files:"},
+	"files.placeholders": {blocker, "Placeholders are filled in", "Some placeholders aren’t filled in",
+		"Agents get a {{NAME}} where a real value belongs.", "Unfilled placeholders:",
+		"Find each unfilled placeholder’s value in this project's own files. If you can't find one, ask me. Unfilled placeholders:"},
+	"deploy.guide": {suggestion, "DEPLOY.md says how this project deploys", "Document how this project deploys",
+		"Agents need a guide before deploying.", "DEPLOY.md is unfinished.",
+		"Propose DEPLOY.md from CI, platform files and deploy scripts. Ask me about anything you can’t find, never guess, and do not deploy."},
+	"design.guide": {suggestion, "DESIGN.md describes this project's design", "Document this project’s design",
+		"Agents need the project’s own design guidance.", "DESIGN.md is empty.",
+		"Propose DESIGN.md from existing tokens, theme files, shared components and design docs. Link instead of copying. Invent no styles; ask me about gaps and show me the proposal before writing."},
 	"files.undecided": {suggestion, "It is clear which optional parts apply", "Choose whether some optional parts apply",
 		"They were left out because the project doesn’t say.", "Undecided:",
 		"The toolkit couldn't tell whether some optional files apply here, for example because no issue tracker was detected. Ask me which apply, then propose the entry in .nitm/retired.json. Files:"},
@@ -80,7 +86,7 @@ var setupGaps = map[string]setupGapText{
 	"skills.denied": {blocker, "No chosen skill is blocked by settings", "Settings block a chosen skill",
 		"The agent isn’t allowed to use it.", "Blocked:",
 		"This project's AI tool settings deny skills that are also chosen for it. Ask me whether to allow each or to leave it out of the selection. Skills:"},
-	"skills.claude": {suggestion, "Claude Code lists the chosen skills", "Claude Code doesn’t list the chosen skills by itself",
+	"skills.claude": {suggestion, "Claude Code can find the chosen skills", "Claude Code doesn’t list the chosen skills by itself",
 		"It uses them only when its instructions point to them.", "They are in .agents/skills. Claude Code looks in .claude/skills.",
 		"Claude Code only discovers project skills in .claude/skills, and this project keeps them in .agents/skills. Check that CLAUDE.md tells Claude Code when to read them, and propose what is missing."},
 	"skills.other": {suggestion, "Your own skills say what they are", "One of your own skills may be skipped",
@@ -156,14 +162,16 @@ var setupUnchecked = map[string]setupUncheckedText{
 	"commands.unlisted": {true, "Some workflow commands", "The toolkit named no command for a chosen tool.", "Run the toolkit’s doctor command" + checkAgain},
 	"commands.unsupported": {true, "Commands that chain or build shell steps", "Setup checks can’t tell what those end up running.",
 		"Run them yourself once, or make each a named project script."},
-	"commands.scripts":   {true, "The project’s scripts", "A package.json couldn’t be read.", "Fix the file" + checkAgain},
-	"factory.unverified": {true, "Factory’s engine", "It couldn’t be verified on this computer.", "Run the toolkit’s “engine verify” command" + checkAgain},
-	"hooks.version":      {true, "Whether OpenCode supports the runtime plugin", "The OpenCode version couldn’t be read.", "Run “opencode --version”" + checkAgain},
-	"hooks.config":       {true, "Whether the runtime plugin is registered", "An OpenCode settings file couldn’t be read.", "Fix the settings file" + checkAgain},
-	"global.record":      {true, "The record of the shared toolkit files", "It is missing, couldn’t be read, or changed during the check.", "Run the toolkit’s global preview" + checkAgain},
-	"global.pending":     {true, "The shared toolkit files for all projects", "An earlier update of them didn’t finish.", "Run the toolkit’s global preview to recover" + checkAgain},
-	"global.units":       {true, "Some shared toolkit files", "The toolkit’s record of them needs a review before they can be trusted.", "Run the toolkit’s global preview" + checkAgain},
-	"time":               {true, "Part of the project", "Reading it took too long.", "Check again."},
+	"commands.scripts":    {true, "The project’s scripts", "A package.json couldn’t be read.", "Fix the file" + checkAgain},
+	"factory.unverified":  {true, "Factory’s engine", "It couldn’t be verified on this computer.", "Run the toolkit’s “engine verify” command" + checkAgain},
+	"hooks.version":       {true, "Whether OpenCode supports the runtime plugin", "The OpenCode version couldn’t be read.", "Run “opencode --version”" + checkAgain},
+	"hooks.config":        {true, "Whether the runtime plugin is registered", "An OpenCode settings file couldn’t be read.", "Fix the settings file" + checkAgain},
+	"global.record":       {true, "The record of the shared toolkit files", "It is missing, couldn’t be read, or changed during the check.", "Run the toolkit’s global preview" + checkAgain},
+	"global.pending":      {true, "The shared toolkit files for all projects", "An earlier update of them didn’t finish.", "Run the toolkit’s global preview to recover" + checkAgain},
+	"global.units":        {true, "Some shared toolkit files", "The toolkit’s record of them needs a review before they can be trusted.", "Run the toolkit’s global preview" + checkAgain},
+	"time":                {true, "Part of the project", "Reading it took too long.", "Check again."},
+	"deploy.guide.unread": {false, "The deployment guide", "DEPLOY.md couldn’t be checked.", "Check that DEPLOY.md is a readable plain file" + checkAgain},
+	"design.guide.unread": {false, "The design guide", "A possible DESIGN.md couldn’t be checked.", "Check that DESIGN.md is a readable plain file" + checkAgain},
 }
 
 // setupPasses are checks without a gap: they only pass or stay unchecked.
@@ -187,16 +195,31 @@ var setupTopics = map[string][2]string{
 const (
 	setupShown     = 5   // names in one text
 	setupShownText = 360 // and their length together
+	guideMissing   = "missing"
 )
 
 var plainName = regexp.MustCompile(`^[A-Za-z0-9._@/:+-]{1,120}$`)
+var placeholderName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+
+func placeholderItem(item string) bool {
+	name, file, ok := strings.Cut(item, "}} in ")
+	return ok && strings.HasPrefix(name, "{{") && placeholderName.MatchString(strings.TrimPrefix(name, "{{")) && plainName.MatchString(file)
+}
+
+func deployGuideItem(item string) bool {
+	if oneOf(item, "Merging target", "Deployment environments", "Merging names an environment without a section") {
+		return true
+	}
+	field, env, _ := strings.Cut(item, " in ")
+	return oneOf(field, deployGuideFields...) && oneOf(env, "", "staging", "production")
+}
 
 // shownItems names a few items. One that is not a plain name is counted only.
-func shownItems(items []string) string {
+func shownItems(items []string, valid func(string) bool) string {
 	var named []string
 	length := 0
 	for _, item := range items {
-		if plainName.MatchString(item) && len(named) < setupShown && length+len(item) <= setupShownText {
+		if valid(item) && len(named) < setupShown && length+len(item) <= setupShownText {
 			length += len(item)
 			named = append(named, item)
 		}
@@ -290,7 +313,7 @@ func (f setupFindings) render() *SetupState {
 			out.Status = "unknown"
 		}
 		reason := text.reason
-		if items := shownItems(g.Items); items != "" {
+		if items := shownItems(g.Items, plainName.MatchString); items != "" {
 			reason += items
 		}
 		out.Unchecked = append(out.Unchecked, SetupUnchecked{g.ID, text.title, reason, text.next})
@@ -304,8 +327,23 @@ func (f setupFindings) render() *SetupState {
 			if level == blocker {
 				out.Status = "gaps"
 			}
-			items := shownItems(g.Items)
-			out.Gaps = append(out.Gaps, SetupGap{g.ID, level, text.title, text.effect, text.detail + items, text.prompt + items + setupAsk})
+			valid := plainName.MatchString
+			detail := text.detail
+			switch g.ID {
+			case "files.placeholders":
+				valid = placeholderItem
+			case "deploy.guide":
+				valid = deployGuideItem
+				if slices.Contains(g.Items, guideMissing) {
+					detail, g.Items = "DEPLOY.md is missing.", nil
+				}
+			case "design.guide":
+				if slices.Contains(g.Items, guideMissing) {
+					detail, g.Items = "No DESIGN.md was found.", nil
+				}
+			}
+			items := shownItems(g.Items, valid)
+			out.Gaps = append(out.Gaps, SetupGap{g.ID, level, text.title, text.effect, detail + items, text.prompt + items + setupAsk})
 		}
 	}
 	for _, t := range f.NotRelevant {

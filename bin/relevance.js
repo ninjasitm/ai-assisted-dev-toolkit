@@ -283,14 +283,18 @@ function workspaceDirs(io) {
   return [...found].filter((dir) => !excluded.some((pattern) => matches(pattern, dir.split('/'))));
 }
 
-// package.json at the root, one level down (apps/*, packages/*) and in the declared workspaces.
-function packageJsons(io) {
+function packageDirs(io) {
   const dirs = new Set(['']);
   for (const parent of ['apps', 'packages']) {
     for (const name of io.dirs(parent)) dirs.add(`${parent}/${name}`);
   }
   for (const dir of workspaceDirs(io)) dirs.add(dir);
-  return [...dirs].map((dir) => {
+  return [...dirs];
+}
+
+// package.json at the root, one level down (apps/*, packages/*) and in the declared workspaces.
+function packageJsons(io, dirs) {
+  return dirs.map((dir) => {
     const rel = dir ? `${dir}/package.json` : 'package.json';
     const pkg = io.json(rel);
     if (pkg === null) return null;
@@ -300,7 +304,7 @@ function packageJsons(io) {
       io.unsupported(rel, 'package declarations are not plain string maps');
       return null;
     }
-    return pkg;
+    return { dir, pkg };
   }).filter(Boolean);
 }
 
@@ -352,9 +356,16 @@ function originHosts(url) {
 
 // Facts the relevance rules read. `trackers` is null when unknown (the rules then ask for a decision),
 // an array otherwise (possibly empty when the project has no tracker).
-function detectProject(cwd, retired, io = diskIo(cwd)) {
-  const packages = packageJsons(io);
+function detectProject(cwd, retired, io = diskIo(cwd), workspaces) {
+  const dirs = packageDirs(io);
+  const manifests = packageJsons(io, dirs);
+  const packages = manifests.map(({ pkg }) => pkg);
   const deps = dependencyNames(packages);
+  if (workspaces) {
+    workspaces.dirs = dirs.slice(1);
+    workspaces.ui = manifests.filter(({ dir, pkg }) => dir &&
+      UI_DEPS.some((name) => Object.hasOwn(pkg.dependencies || {}, name) || Object.hasOwn(pkg.devDependencies || {}, name))).map(({ dir }) => dir);
+  }
   const configured = retired && retired.trackers !== undefined;
   // `undefined` means this reader could not work the origin out, so no host's guide can be ruled out.
   const origin = io.origin();

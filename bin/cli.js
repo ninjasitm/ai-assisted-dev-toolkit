@@ -1192,6 +1192,12 @@ function printDcp(dcp) {
   return dcp;
 }
 
+function previewRoadmapExit(done, conflicts = 0) {
+  if (!conflicts && done?.roadmap.roadmap === 'conflict') {
+    warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
+  }
+}
+
 // Doctor's read-only view: engine status and roadmap validation (no writes).
 function doctorEngine(cwd, flags = {}) {
   let engine;
@@ -1212,7 +1218,13 @@ function doctorEngine(cwd, flags = {}) {
     let out = null;
     try { out = JSON.parse(r.stdout); } catch (_) { /* reported below */ }
     if (r.status === 0) ok(`Roadmap consistent (${ROADMAP_KEYS.join(', ')}).`);
-    else warn(`Roadmap validation: ${out ? `${out.status || out.outcome}; ${(out.requiredActions || []).join('; ')}` : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
+    else {
+      const details = out && [
+        ...(Array.isArray(out.findings) ? out.findings.map((f) => f?.message) : []),
+        out.message, ...(Array.isArray(out.requiredActions) ? out.requiredActions : []),
+      ].filter((s) => typeof s === 'string' && s.trim()).slice(0, 5).map(safe);
+      warn(`Roadmap validation: ${out ? [out.status || out.outcome, ...details].filter(Boolean).join('; ') : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
+    }
     report = { ...engineMod.identity(engine), roadmap: out && out.status, roadmapExit: r.status };
     try {
       const facts = require('./doctor-facts.js').setupFacts(cwd, flags);
@@ -1343,6 +1355,7 @@ function cmdInstall(cwd, flags) {
     if (plugin) setupPlugin.describe(plugin, info);
     if (!cf.length) info(`Review token: ${token}`);
     if (cf.length) process.exitCode = 1;
+    previewRoadmapExit(done, cf.length);
     return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done };
   }
   // A stale token is reported before anything the change behind it causes.
@@ -1953,6 +1966,7 @@ function cmdPatch(cwd, flags) {
         : 'Apply with the same command. Add --expect <token> to bind the apply to this exact plan.');
     }
     const done = blocked ? null : finishSetup(cwd, engineState, true);
+    previewRoadmapExit(done);
     return { setup: done, copied: 0, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: review.conflicts.length, stale, wrappers, facts: review.facts, dryRun: true, planned: counts, token: blocked ? null : review.token };
   }
   if (blocked) {
@@ -1990,42 +2004,9 @@ function cmdPatch(cwd, flags) {
   return { setup: done, plugin: registered, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
 
-// Placeholders the agent fills per task or feature at runtime, so they are not bootstrap leftovers.
-const RUNTIME_PLACEHOLDERS = new Set(require('./global-inventory.json').runtimePlaceholders);
-// Placeholders are intentional in these: `templates/` and `docs/` ship blank forms and reference
-// docs; bootstrap*.md, constitution.md and create-skill.md document placeholder syntax.
-const PLACEHOLDER_EXEMPT_DIRS = ['templates', 'docs'];
-const PLACEHOLDER_EXEMPT_FILES = [/^bootstrap.*\.md$/, /^constitution\.md$/, /^create-skill\.md$/];
-
-function placeholderExempt(rel) {
-  const n = path.normalize(rel);
-  return PLACEHOLDER_EXEMPT_DIRS.includes(n.split(path.sep)[0])
-    || PLACEHOLDER_EXEMPT_FILES.some((re) => re.test(path.basename(n)));
-}
-
-function hasUnresolvedPlaceholder(content) {
-  const names = content.match(/\{\{[A-Z][A-Z0-9_]*\}\}/g) || [];
-  return names.some((name) => !RUNTIME_PLACEHOLDERS.has(name.slice(2, -2)));
-}
-
 function scanPlaceholders(cwd, relFiles, reader, unchecked = []) {
-  const found = [];
-  for (const rel of relFiles) {
-    if (placeholderExempt(rel)) continue;
-    if (reader) {
-      const state = reader.read(rel.split(path.sep).join('/'));
-      if (state.kind === 'unreadable') unchecked.push(rel);
-      else if (state.kind === 'file' && hasUnresolvedPlaceholder(state.buf.toString('utf8'))) found.push(rel);
-      continue;
-    }
-    const p = path.join(cwd, rel);
-    if (!fs.existsSync(p)) continue;
-    try {
-      const content = fs.readFileSync(p, 'utf8');
-      if (hasUnresolvedPlaceholder(content)) found.push(rel);
-    } catch (_) { /* ignore */ }
-  }
-  return found;
+  const { scanPlaceholderDetails } = require('./doctor-facts.js');
+  return [...new Set(scanPlaceholderDetails(cwd, relFiles, reader, unchecked).map(({ path: key }) => path.normalize(key)))];
 }
 
 // Read-only. Missing means a file that applies to the project and is absent. Retired paths, files that do
@@ -2063,7 +2044,7 @@ function cmdDoctor(cwd, flags) {
   cwd = root;
   const found = require('./doctor-facts.js').inspect(cwd, flags);
   const { type, selection, explicit, saved, global, facts, present, missingFiles, undecided, retiredFiles,
-    notRelevant, placeholders, version, stale, customized, wrappers, dangling, unchecked, harnesses, unverified } = found;
+    notRelevant, placeholders, placeholderDetails, version, stale, customized, wrappers, dangling, unchecked, harnesses, unverified } = found;
   info(`Mode: ${saved.mode || 'project'}; harness scope: ${harnesses ? harnesses.join(', ') : 'not recorded'}.`);
   info(`Toolkit-added deny rules: ${JSON.stringify(saved.denyRules || [])}.`);
   if (global) {
@@ -2121,8 +2102,9 @@ function cmdDoctor(cwd, flags) {
   if (placeholders.length === 0) ok(`No unresolved {{PLACEHOLDER}} values found${unchecked.length ? ' in the files that could be read' : ''}.`);
   else {
     warn(`${placeholders.length} file(s) still contain {{PLACEHOLDER}} values (AI handoff replaces these):`);
-    placeholders.slice(0, 20).forEach((f) => console.log('     - ' + f));
-    if (placeholders.length > 20) console.log(`     ...and ${placeholders.length - 20} more.`);
+    placeholderDetails.slice(0, 20).forEach((item) => console.log(/^[A-Za-z0-9._@/:+-]{1,120}$/.test(item.path)
+      ? `     - {{${item.name}}} in ${item.path}` : '     - Placeholder in a path not shown here.'));
+    if (placeholderDetails.length > 20) console.log(`     ...and ${placeholderDetails.length - 20} more.`);
   }
   printStale(stale);
   printHeld(heldFiles(cwd));
@@ -3061,7 +3043,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (flags.expect !== undefined) throw new Error('--expect cannot be combined with --dry-run.');
     info(summary);
     info(`Review token: ${plan.token}`);
-    finishSetup(cwd, engineState, true, command === 'install');
+    previewRoadmapExit(finishSetup(cwd, engineState, true, command === 'install'));
     return plan;
   }
   const expect = reviewedToken(plan, summary);
