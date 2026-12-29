@@ -8,8 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
-const { findOnPath, hostCommand } = require('./host-command.js');
+const { findOnPath } = require('./host-command.js');
 const crypto = require('crypto');
 const { createReader } = require('./doctor-reader.js');
 const relevance = require('./relevance.js');
@@ -504,12 +503,20 @@ const COMMAND_DIRS = [
 const SKILL_RE = /^\.[^/]+\/skills\/([^/]+)\/SKILL\.md$/;
 const openCodeCommands = require('./opencode-commands.js');
 
+function globalOpenCodeReader(root) {
+  const dir = require('./engine.js').systemPath(root || process.env.OPENCODE_CONFIG_DIR ||
+    path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'opencode'));
+  const base = path.parse(dir).root, reader = createReader(base);
+  // Check the global folder's ancestors, too. Read known paths only.
+  return (key) => reader.read(toKey(path.relative(base, path.join(dir, key))));
+}
+
 // Skills and commands that are selected and apply, from the project or from the global install.
 function workflow(found) {
   const skills = [];
   const commands = [];
   const commandTemplates = openCodeCommands.entries('project', found.type);
-  const globalReader = found.global && fs.existsSync(found.global.root) ? createReader(found.global.root) : null;
+  const readGlobal = found.global && globalOpenCodeReader(found.global.root);
   const own = new Set(found.plan.map((e) => e.key));
   // Without the global filter: what a global install covers is in here and not in the plan.
   const all = found.global
@@ -529,7 +536,7 @@ function workflow(found) {
       const command = pattern.exec(e.key);
       if (command) {
         const key = scope === 'global' ? `commands/${command[1]}.md` : e.key;
-        if ((scope === 'global' ? globalReader?.read(key) : found.io.read(key))?.kind !== 'file') continue;
+        if ((scope === 'global' ? readGlobal(key) : found.io.read(key))?.kind !== 'file') continue;
         const renamed = harness === 'claude' && e.key.startsWith('.claude/commands/nitm/') || harness === 'codex';
         const copilot = harness === 'copilot' && command[1].startsWith('nitm-');
         const name = renamed ? `${harness === 'codex' ? '$nitm-' : 'nitm:'}${command[1]}`
@@ -570,10 +577,9 @@ function workflow(found) {
         } catch (_) { found.io.flag(key, 'OpenCode commands are not valid JSONC'); }
       }
     }
-    if (found.global && fs.existsSync(found.global.root)) {
-      const reader = createReader(found.global.root);
+    if (readGlobal) {
       for (const key of openCodeCommands.GLOBAL_CONFIGS) {
-        const state = reader.read(key);
+        const state = readGlobal(key);
         if (state.kind === 'missing') continue;
         try {
           const expected = found.global.configs.find((entry) => entry.path === key);
@@ -599,10 +605,7 @@ function absentCommands(found) {
   if (retired(openCodeCommands.TEMPLATE_CONFIG)) return [];
   const defined = new Set();
   const configs = openCodeCommands.PROJECT_CONFIGS.map((key) => found.io.read(key));
-  if (found.global && fs.existsSync(found.global.root)) {
-    const reader = createReader(found.global.root);
-    configs.push(...openCodeCommands.GLOBAL_CONFIGS.map((key) => reader.read(key)));
-  }
+  configs.push(...openCodeCommands.GLOBAL_CONFIGS.map(globalOpenCodeReader()));
   for (const state of configs) {
     if (state.kind === 'missing') continue;
     if (state.kind !== 'file') return [];
@@ -634,14 +637,23 @@ function openCodeVersion(root) {
   const file = findOnPath('opencode', root);
   if (!file) return null;
   try {
-    const found = spawnSync(...hostCommand(file, ['--version'],
-      { cwd: os.homedir(), encoding: 'utf8', timeout: 3000 }, process.platform, root));
-    return /(?:^|[\sv])(\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z.-]{1,64})?)\s*$/.exec(found.status === 0 ? found.stdout : '')?.[1] || null;
+    const real = fs.realpathSync(file);
+    for (let dir = path.dirname(real), i = 0; i < 8; i++, dir = path.dirname(dir)) {
+      const record = createReader(dir, { maxBytes: 64 << 10 }).read('package.json');
+      if (record.kind === 'missing' && path.dirname(dir) !== dir) continue;
+      if (record.kind !== 'file') return null;
+      const pkg = require('./strict-json.js').strictJson(record.buf.toString('utf8'));
+      const bin = typeof pkg?.bin === 'string' ? pkg.bin : pkg?.bin?.opencode;
+      if (pkg?.name !== '@opencode/cli' || typeof bin !== 'string' ||
+          path.isAbsolute(bin) || path.resolve(dir, bin) !== real) return null;
+      return typeof pkg.version === 'string' && VERSION_RE.test(pkg.version) ? pkg.version : null;
+    }
+    return null;
   } catch (_) { return null; }
 }
 
 // The facts object of the contract. `opencode` is the version the caller knows; without one it is asked for
-// when the runtime plugin is expected, which is the only thing this module starts.
+// from the installed package metadata when the runtime plugin is expected.
 function setupFacts(cwd, { env, opencode, ...flags } = {}) {
   let found = null;
   try { found = inspect(cwd, { ...flags, env }); } catch (error) {

@@ -48,7 +48,9 @@ var errBusy = apiError{409, "busy", "A check is already running. Wait for it to 
 
 var errMarkElsewhere = apiError{409, "other_project", "This check is from another project. Nothing was changed."}
 
-var errNotSaved = apiError{409, "not_saved", "Couldn’t save this. .nitm/toolkit.json was left as it is."}
+var errNotSaved = apiError{409, "not_saved", "This choice is not saved in .nitm/toolkit.json."}
+
+var errMarkUnconfirmed = apiError{409, "save_unconfirmed", "Couldn’t check whether the choice was saved. Check again."}
 
 // setupMark records that a suggestion is not needed, or takes that back.
 type setupMark struct {
@@ -228,16 +230,23 @@ func (s *server) evalsMark(ctx context.Context, w http.ResponseWriter, data []by
 	}
 	facts, done := s.setup.parent.setupMark(ctx, setupMark{id, notNeeded})
 	if !done {
-		fail(w, errNotSaved)
-		return
+		marked, known := engine.ReadSetupMark(ctx, root, id)
+		if !known {
+			fail(w, errMarkUnconfirmed)
+			return
+		}
+		if marked != notNeeded {
+			fail(w, errNotSaved)
+			return
+		}
+		facts = nil // the current choice is known, but the check did not finish
 	}
-	report, err := engine.CheckSetup(ctx, root, "", facts)
-	if err != nil {
-		fail(w, errUnavailable)
-		return
-	}
-	if facts == nil {
-		report.CheckedOn, report.Version = nil, ""
+	report := engine.UncheckedSetupMark(root, id, notNeeded)
+	if facts != nil {
+		if refreshed, err := engine.CheckSetup(ctx, root, "", facts); err == nil && refreshed.Setup != nil &&
+			!slices.ContainsFunc(refreshed.Setup.Unchecked, func(check engine.SetupUnchecked) bool { return check.ID == "facts" }) {
+			report = refreshed
+		}
 	}
 	report.Project = projectID(root)
 	s.sendEvals(ctx, w, root, report)
@@ -343,7 +352,7 @@ func (p *parentPipe) helper(ctx context.Context) engine.SetupHelper {
 type parentReply struct {
 	facts   []byte
 	removal *engine.SetupRemoval
-	ok      bool
+	saved   bool
 }
 
 var (
@@ -434,7 +443,7 @@ func (p *parentPipe) setupMark(ctx context.Context, mark setupMark) ([]byte, boo
 		return nil, false
 	}
 	reply := p.ask(ctx, processLine{Op: opMark, Mark: &mark})
-	return reply.facts, reply.ok
+	return reply.facts, reply.saved
 }
 
 // ask sends one setup request and waits for its answer, which is empty without one.
@@ -443,6 +452,7 @@ func (p *parentPipe) ask(ctx context.Context, request processLine) parentReply {
 	defer p.asking.Unlock()
 	var line struct {
 		OK      bool            `json:"ok"`
+		Saved   *bool           `json:"saved"`
 		Facts   json.RawMessage `json:"facts"`
 		Removal json.RawMessage `json:"removal"`
 	}
@@ -453,7 +463,8 @@ func (p *parentPipe) ask(ctx context.Context, request processLine) parentReply {
 	if !line.OK || json.Unmarshal(line.Facts, &from) != nil || engine.SetupHelper(from) != p.helper(ctx) {
 		line.Facts = nil
 	}
-	return parentReply{line.Facts, engine.DecodeSetupRemoval(line.Removal), line.OK}
+	return parentReply{facts: line.Facts, removal: engine.DecodeSetupRemoval(line.Removal),
+		saved: line.Saved != nil && *line.Saved || line.Saved == nil && line.OK}
 }
 
 // request sends one line and waits for the line that answers it, or nil.

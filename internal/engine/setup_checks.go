@@ -5,6 +5,7 @@ package engine
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io/fs"
 	"maps"
@@ -212,6 +213,37 @@ func (c *setupCheck) marked() {
 		c.ran = slices.DeleteFunc(c.ran, func(ran string) bool { return ran == id })
 		c.out.NotNeeded = append(c.out.NotNeeded, id)
 	}
+}
+
+// ReadSetupMark checks the current project choice after an interrupted reply.
+func ReadSetupMark(ctx context.Context, root, id string) (marked, known bool) {
+	if !ValidSetupMark(id) {
+		return false, false
+	}
+	c := setupCheck{setupFiles: newSetupFiles(ctx, root)}
+	config, ok := c.settings(".nitm/toolkit.json")
+	if !ok {
+		return false, false
+	}
+	raw, present := config["notNeeded"]
+	if !present {
+		return false, true
+	}
+	var marks []string
+	if !decodeSetting(raw, &marks) || slices.ContainsFunc(marks, func(mark string) bool { return !ValidSetupMark(mark) }) {
+		return false, false
+	}
+	return slices.Contains(marks, id), true
+}
+
+// UncheckedSetupMark shows the saved choice without claiming any check ran.
+func UncheckedSetupMark(root, id string, marked bool) SetupReport {
+	c := setupCheck{}
+	c.open("incomplete")
+	if marked && ValidSetupMark(id) {
+		c.out.NotNeeded = append(c.out.NotNeeded, id)
+	}
+	return setupReport(root, nil, c.out.render())
 }
 
 func (c *setupCheck) version() {

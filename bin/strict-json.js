@@ -62,6 +62,8 @@ function toolkitRecord(text) {
         if (!['claude', 'codex', 'opencode'].includes(host)) throw new Error(`Invalid setting ${shown(key)}: ${shown(host)}`);
       }
     }
+    if (key === 'notNeeded' && value.some((entry) => !['deploy.guide', 'design.guide'].includes(entry)))
+      throw new Error(`Invalid setting ${shown(key)}: ${shown(value)}`);
   }
   return config;
 }

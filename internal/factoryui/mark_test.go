@@ -56,6 +56,12 @@ func TestSetupMarkRoute(t *testing.T) {
 	}
 	p.refuses = true
 	r.want(r.do("POST", path, body, nil), 409, "not_saved")
+	// The parent can lose its reply after saving; the bounded checkout read is authoritative.
+	write(t, filepath.Join(r.main, ".nitm/toolkit.json"), `{"notNeeded":["design.guide"]}`)
+	if got := report(t, r.do("POST", path, body, nil)); got.Setup == nil || got.Setup.Status != "unknown" ||
+		len(got.Setup.NotNeeded) != 1 || got.Setup.NotNeeded[0].ID != "design.guide" || got.CheckedOn != nil {
+		t.Fatalf("saved choice without a fresh check: %+v", got.Setup)
+	}
 	r.s.useParent(&fakeParent{})
 	r.want(r.do("POST", path, body, nil), 503, "unavailable")
 }
