@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -50,16 +51,92 @@ func fifo(t *testing.T, path string) {
 func TestGitDoesNotWaitForAGrandchild(t *testing.T) {
 	bin := t.TempDir()
 	// git exits, and something it started keeps the output open.
-	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nsleep 4 &\n"), 0o700); err != nil {
+	script := `#!/bin/sh
+printf partial
+(
+  until [ -f "$NITM_STUB_RELEASE" ]; do sleep .02; done
+  if (trap '' PIPE; printf late) 2>/dev/null; then
+    echo open > "$NITM_STUB_RESULT"
+  else
+    echo closed > "$NITM_STUB_RESULT"
+  fi
+) &
+echo $! > "$NITM_STUB_PID"
+exit "$NITM_STUB_STATUS"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	within(t, 2*time.Second, func() {
-		if _, err := (gitRepo{GitDir: bin, Common: bin}).git("rev-parse", "HEAD"); !errors.Is(err, ErrGitUnavailable) ||
-			!strings.Contains(err.Error(), "output pipe stayed open") {
-			t.Errorf("want unavailable Git, got %v", err)
-		}
-	})
+	for _, tt := range []struct {
+		name, reason string
+		limit        time.Duration
+		timeout      time.Duration
+		status       string
+	}{
+		{"pipe grace", "output pipe stayed open", 4 * time.Second, commandGitTimeout, "0"},
+		{"nonzero pipe grace", "output pipe stayed open", 4 * time.Second, commandGitTimeout, "1"},
+		{"short read", "deadline exceeded", time.Second, gitTimeout, "0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pidfile, release, result := filepath.Join(dir, "pid"), filepath.Join(dir, "release"), filepath.Join(dir, "result")
+			t.Setenv("NITM_STUB_PID", pidfile)
+			t.Setenv("NITM_STUB_RELEASE", release)
+			t.Setenv("NITM_STUB_RESULT", result)
+			t.Setenv("NITM_STUB_STATUS", tt.status)
+			t.Cleanup(func() {
+				if _, err := os.Stat(result); err == nil {
+					return
+				}
+				if data, err := os.ReadFile(pidfile); err == nil {
+					if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
+						_ = syscall.Kill(pid, syscall.SIGKILL)
+					}
+				}
+			})
+			repo := gitRepo{GitDir: bin, Common: bin, check: &gitCheck{ctx: t.Context(), timeout: tt.timeout}}
+			within(t, tt.limit, func() {
+				if out, err := repo.git("rev-parse", "HEAD"); !errors.Is(err, ErrGitUnavailable) ||
+					!strings.Contains(err.Error(), tt.reason) || out != "" {
+					t.Errorf("want unavailable Git (%s), got %q, %v", tt.reason, out, err)
+				}
+			})
+			write(t, release, "")
+			for until := time.Now().Add(time.Second); ; {
+				if data, err := os.ReadFile(result); err == nil && len(data) > 0 {
+					if strings.TrimSpace(string(data)) != "closed" {
+						t.Fatalf("descendant could still write to the pipe: %q", data)
+					}
+					break
+				}
+				if time.Now().After(until) {
+					t.Fatal("descendant did not report the pipe state")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
+	}
+}
+
+func TestGitDrainsOutputAfterExit(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nprintf first; (sleep .3; printf last) &\nexit \"$NITM_STUB_STATUS\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, status := range []int{0, 1} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			t.Setenv("NITM_STUB_STATUS", strconv.Itoa(status))
+			repo := gitRepo{GitDir: bin, Common: bin, check: &gitCheck{ctx: t.Context(), timeout: commandGitTimeout}}
+			out, err := repo.output("rev-parse", "HEAD")
+			var exit *exec.ExitError
+			if string(out) != "firstlast" || (status == 0 && err != nil) ||
+				(status != 0 && (!errors.As(err, &exit) || exit.ExitCode() != status)) {
+				t.Fatalf("wanted complete output and exit %d, got %q, %v", status, out, err)
+			}
+		})
+	}
 }
 
 func TestGitHeadUnavailable(t *testing.T) {

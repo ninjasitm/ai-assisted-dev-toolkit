@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -125,7 +127,7 @@ var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 const (
 	gitTimeout        = 500 * time.Millisecond
 	commandGitTimeout = 10 * time.Second
-	gitPipeDelay      = 100 * time.Millisecond
+	gitPipeDelay      = 2 * time.Second
 	maxPointerBytes   = 4096 // a path and a prefix
 )
 
@@ -148,20 +150,64 @@ func (r gitRepo) output(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--git-dir=" + r.GitDir, "-c", "core.fsmonitor=false"}, args...)...)
-	cmd.Dir, cmd.WaitDelay = r.Common, gitPipeDelay
+	cmd.Dir = r.Common
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(v, "GIT_") {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
-	out, err := cmd.Output()
+	var out bytes.Buffer
+	err := runGitOutput(ctx, cmd, &out)
 	if fault := gitInterruption(ctx, err); fault != nil {
 		if r.check != nil {
 			r.check.failed = fault
 		}
 		return nil, fault
 	}
-	return out, err
+	return out.Bytes(), err
+}
+
+// Own the pipe so EOF can have both a grace period after Git exits and a hard
+// caller deadline. Cmd.WaitDelay alone can outlive the context after exit.
+func runGitOutput(ctx context.Context, cmd *exec.Cmd, out io.Writer) error {
+	read, write, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer read.Close()
+	cmd.Stdout = write
+	err = cmd.Start()
+	_ = write.Close()
+	if err != nil {
+		return err
+	}
+	copied := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(out, read)
+		_ = read.Close()
+		copied <- err
+	}()
+	waitErr := cmd.Wait()
+	timer := time.NewTimer(gitPipeDelay)
+	defer timer.Stop()
+	select {
+	case err := <-copied:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return err
+		}
+		// Some callers accept ordinary exit codes, but only with complete output.
+		return waitErr
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-timer.C:
+		err = exec.ErrWaitDelay
+	}
+	_ = read.Close()
+	<-copied
+	return err
 }
 
 type gitFailureReason struct{ error }
