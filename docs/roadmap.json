@@ -33,7 +33,7 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages",
+          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages; first in the menu, on phones too",
           "dependsOn": [],
           "stories": []
         },
