@@ -40,6 +40,7 @@
 package roadmaps
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -103,6 +104,10 @@ type Output struct {
 // Run executes command (bootstrap, sync, validate, status) for the repository
 // at root with the state directory stateDir (may be empty).
 func Run(root, stateDir, command string, write bool) (any, contract.ExitCode, error) {
+	return RunContext(context.Background(), root, stateDir, command, write)
+}
+
+func RunContext(ctx context.Context, root, stateDir, command string, write bool) (any, contract.ExitCode, error) {
 	switch command {
 	case "bootstrap", "sync", "validate", "status":
 	default:
@@ -111,7 +116,7 @@ func Run(root, stateDir, command string, write bool) (any, contract.ExitCode, er
 	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
 		return nil, contract.ExitFailure, fmt.Errorf("roadmaps: root %q is not a directory", root)
 	}
-	repo := roadmap.Open(root)
+	repo := roadmap.OpenContext(ctx, root)
 	out := &Output{SchemaVersion: SchemaVersion, Command: command, Findings: []roadmap.Finding{},
 		Actions: []string{}, Wrote: []string{}, Pending: []contract.PendingReconciliation{}}
 	mutating := (command == "bootstrap" || command == "sync")

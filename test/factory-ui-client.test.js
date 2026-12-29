@@ -141,6 +141,15 @@ for (const [name, make] of [['browser (fetch)', fetchDouble], ['panel (SDK)', sd
       return true;
     });
 
+    it('passes analytics not-ready and real errors through without a transport retry', async () => {
+      const { transport, server } = await paired();
+      for (const [status, code] of [[503, 'analytics_not_ready'], [403, 'analytics_permission'], [409, 'analytics_erase_unfinished']]) {
+        server.next = failure(status, code);
+        await rejects(transport.enableAnalytics(), { status, code });
+      }
+      assert.deepEqual(server.requests.map((r) => r.path), Array(3).fill('/api/analytics/on'));
+    });
+
     it('reads the list, a job and preferences', async () => {
       const { transport, server } = await paired();
       assert.equal((await transport.list()).jobs[0].id, '001-demo');
@@ -563,5 +572,53 @@ describe('createClient', () => {
       Object.assign(globalThis, real);
       if (!real.document) delete globalThis.document;
     }
+  });
+});
+
+describe('Analytics activation retries', () => {
+  async function exercise(results, leave = false) {
+    let now = 0, calls = 0, active = true; const waits = [], notices = [];
+    const run = () => { const value = results[calls++]; if (value?.code) return Promise.reject(value); return Promise.resolve(value); };
+    const value = await client.analyticsActivation(run, () => active, () => notices.push('waiting'), {
+      now: () => now, wait: async (ms) => { waits.push(ms); now += ms; if (leave) active = false; },
+    });
+    return { value, calls, waits, notices };
+  }
+  for (const count of [1, 2, 3]) it(`succeeds on attempt ${count}`, async () => {
+    const errors = Array.from({ length: count - 1 }, () => ({ code: 'unavailable', status: 503 }));
+    const out = await exercise([...errors, { enabled: true }]);
+    assert.equal(out.calls, count); assert.equal(out.value.enabled, true);
+    assert.deepEqual(out.waits, [500, 1500].slice(0, count - 1));
+  });
+  it('stops after three transient failures', async () => {
+    await assert.rejects(exercise(Array(3).fill({ code: 'unavailable', status: 503 })), (e) => e.code === 'unavailable');
+  });
+  it('does not retry unfinished erase or definite failures', async () => {
+    const out = await exercise([{ enabled: false, error: 'erase', left: ['x'] }]); assert.equal(out.calls, 1);
+    await assert.rejects(exercise([{ code: 'pair_required', status: 401 }]), (e) => e.code === 'pair_required');
+  });
+  it('does not send another request after the project changes', async () => {
+    const out = await exercise([{ code: 'unavailable', status: 0 }], true); assert.equal(out.calls, 1);
+  });
+  it('waits for not-ready without consuming attempts, but times out', async () => {
+    const out = await exercise([{ code: 'analytics_not_ready', status: 503 }, { code: 'analytics_not_ready', status: 503 }, { enabled: true }]);
+    assert.equal(out.calls, 3); assert.deepEqual(out.notices, ['waiting']);
+    await assert.rejects(exercise(Array(50).fill({ code: 'analytics_not_ready', status: 503 })), (e) => e.code === 'analytics_not_ready_timeout');
+  });
+});
+
+describe('Analytics report readiness', () => {
+  it('waits with a growing clock and returns the report', async () => {
+    let n = 0, time = 0; const waits = []; let notices = 0;
+    const got = await client.analyticsReportWhenReady(async () => { if (n++ < 2) throw { code: 'analytics_not_ready' }; return { enabled: true }; }, () => true, () => { notices++; }, { now: () => time, wait: async (ms) => { waits.push(ms); time += ms; } });
+    assert.equal(got.enabled, true); assert.deepEqual(waits, [500, 1500]); assert.equal(notices, 1);
+  });
+  it('stops waiting after thirty seconds or leaving', async () => {
+    let time = 0, active = true, calls = 0;
+    const run = () => { calls++; throw { code: 'analytics_not_ready' }; };
+    await assert.rejects(client.analyticsReportWhenReady(run, () => active, () => {}, { now: () => time, wait: async (ms) => { time += ms; } }), (e) => e.code === 'analytics_not_ready_timeout');
+    time = 0; calls = 0;
+    await client.analyticsReportWhenReady(run, () => active, () => {}, { now: () => time, wait: async () => { active = false; } });
+    assert.equal(calls, 1);
   });
 });

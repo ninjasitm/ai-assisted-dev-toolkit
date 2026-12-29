@@ -26,6 +26,14 @@ var reportRanges = map[string]int{"day": 1, "week": 7, "month": 30, "year": 365}
 // ErrReportRange reports a range or end date the report does not have.
 var ErrReportRange = errors.New("analytics: unknown range or date")
 
+// analyticsFinalCheck leaves the terminal's historical off-report behavior intact.
+func analyticsFinalCheck(err error, reportErrors bool) error {
+	if reportErrors && err != nil && !errors.Is(err, state.ErrAnalyticsOff) {
+		return err
+	}
+	return nil
+}
+
 // AnalyticsReport is the whole answer. A row is
 // [day, metric, key, job index, value].
 type AnalyticsReport struct {
@@ -218,6 +226,15 @@ func (b *reportBuilder) add(j state.Job, c state.Count) {
 // ReadAnalytics builds the report for a range ending on end ("latest" is
 // yesterday, UTC). It changes no job.
 func ReadAnalytics(ctx context.Context, root, stateDir, span, end string) (AnalyticsReport, error) {
+	return readAnalytics(ctx, root, stateDir, span, end, false)
+}
+
+// ReadAnalyticsUI reports settings errors to the local UI rather than hiding them.
+func ReadAnalyticsUI(ctx context.Context, root, stateDir, span, end string) (AnalyticsReport, error) {
+	return readAnalytics(ctx, root, stateDir, span, end, true)
+}
+
+func readAnalytics(ctx context.Context, root, stateDir, span, end string, reportErrors bool) (AnalyticsReport, error) {
 	now := time.Now().UTC()
 	today := now.Format("2006-01-02")
 	days := reportRanges[span]
@@ -248,10 +265,16 @@ func ReadAnalytics(ctx context.Context, root, stateDir, span, end string) (Analy
 	}
 	col, err := f.store.Collection()
 	if err != nil {
-		if errors.Is(err, state.ErrAnalyticsLost) {
-			empty.Warnings = []string{"corrupt"}
+		if errors.Is(err, state.ErrAnalyticsOff) {
+			return empty, nil
 		}
-		return empty, nil
+		if !reportErrors {
+			if errors.Is(err, state.ErrAnalyticsLost) {
+				empty.Warnings = []string{"corrupt"}
+			}
+			return empty, nil
+		}
+		return empty, err
 	}
 	b.out.Sources.History = true
 	jobs, err := f.store.ListJobs()
@@ -275,11 +298,11 @@ func ReadAnalytics(ctx context.Context, root, stateDir, span, end string) (Analy
 		empty.Enabled, empty.Warnings = true, []string{"reset"}
 		return empty, nil
 	case err != nil:
-		return empty, nil
+		return empty, analyticsFinalCheck(err, reportErrors)
 	}
 	for incarnation := range b.live {
 		if f.store.Purged(incarnation) {
-			return ReadAnalytics(ctx, root, stateDir, span, end) // without it
+			return readAnalytics(ctx, root, stateDir, span, end, reportErrors) // without it
 		}
 	}
 

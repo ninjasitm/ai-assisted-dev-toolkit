@@ -1,4 +1,5 @@
 // Shell, routing and events. Knows nothing about where data comes from: it is given a client.
+import { analyticsActivation, analyticsReportWhenReady } from './client.js';
 import { esc, button, clock, counted, pendingDecisions, needsCount, titleOf, kindOf, toResume, WAITING, STAGES, actions, repairSends, repairKey } from './ui.js';
 import { icon, logo } from './icons.js';
 import * as drafts from './drafts.js';
@@ -100,7 +101,7 @@ export function start(client) {
   let route = parse();
   ui.pick = route.pick;
   // The Analytics tab: the report on screen, what is opened in it, and where you were in it last.
-  const fresh = () => ({ key: null, load: { report: null, error: '', loading: false }, seq: 0, open: new Set(), last: '', sort: 'long' });
+  const fresh = () => ({ key: null, load: { report: null, error: '', loading: false }, seq: 0, open: new Set(), last: '', sort: 'long', enable: {} });
   let stats = fresh();
   // The Evals tab: its report, and the exercise level and request chosen on screen.
   const freshChecks = () => ({ read: false, load: { report: null, error: '' }, seq: 0, busy: false, open: new Set(), choice: new Map(), level: null, trigger: null, notice: null, sent: new Map(), talk: { draft: '', sending: null, failed: '', unsent: null, lost: false, heard: undefined, jump: false } });
@@ -199,25 +200,69 @@ export function start(client) {
   const toNow = () => (/^\d{4}-\d{2}-\d{2}$/.test(route.query.get('to') ?? '') ? route.query.get('to') : 'latest');
 
   // Read when the tab is opened, the period changes, or on Refresh. Never on the job poll.
-  async function readStats(force) {
+  async function readStats(force, announceRange = true) {
     if (current() !== 'analytics' || !state.view) { if (!route.item) stats.key = null; return; }
     const key = `${rangeNow()}|${toNow()}`;
     if (key === stats.key && !force) return;
+    if (stats.reading) { stats.queued = true; return; }
+    stats.reading = true;
     stats.key = key;
     const seq = (stats.seq += 1);
     const mine = stats;
     mine.load = { report: mine.load.report, error: '', loading: true };
     let next;
-    try { next = { report: await client.analytics(rangeNow(), toNow()), error: '', loading: false }; }
-    catch (error) { next = { report: null, error: error.message, loading: false }; }
-    if (mine !== stats || seq !== mine.seq) return;
+    try {
+      const active = () => mine === stats && seq === mine.seq && current() === 'analytics' && state.paired;
+      const report = await analyticsReportWhenReady(() => client.analytics(rangeNow(), toNow()), active, () => {
+        mine.load = { ...mine.load, waiting: true };
+        saidEl.textContent = 'Analytics is getting ready'; render();
+      });
+      if (!active()) {
+        mine.reading = false;
+        if (mine === stats && mine.queued && current() === 'analytics') { mine.queued = false; readStats(true); }
+        return;
+      }
+      next = { report, error: '', loading: false };
+    } catch (error) { next = { report: mine.load.report, error: error.message, errorCode: error.code, loading: false }; if (mine === stats && seq === mine.seq && current() === 'analytics') saidEl.textContent = `${mine.enable.on ? 'Analytics is on. ' : ''}${error.message}`; }
+    mine.reading = false;
+    if (mine !== stats) return;
+    if (seq !== mine.seq) {
+      if (mine.queued && current() === 'analytics') { mine.queued = false; readStats(true); }
+      return;
+    }
+    if (mine.queued) { mine.queued = false; readStats(true); return; }
     mine.load = next;
+    if (!next.error && next.report?.enabled === false) mine.enable.on = false;
     mine.range = key.split('|')[0];
-    if (next.report?.enabled) {
+    if (announceRange && next.report?.enabled) {
       const at = windows(mine.range, next.report.end);
       saidEl.textContent = `Showing ${span(at.from, at.to)}`;
     }
     render();
+  }
+
+  async function enableAnalytics() {
+    const mine = stats;
+    if (mine.enable.busy || mine.reading || (mine.load.errorCode !== 'analytics_settings' && (mine.enable.on || mine.load.report?.enabled))) return;
+    mine.enable = { busy: true }; render();
+    try {
+      const attempt = mine.enable;
+      const active = () => mine === stats && mine.enable === attempt && current() === 'analytics' && state.paired;
+      const result = await analyticsActivation(() => client.enableAnalytics(), active, () => {
+        mine.enable.waiting = true;
+        saidEl.textContent = 'Analytics is getting ready'; render();
+      });
+      if (!active() || !result) return;
+      if (!result.enabled) { mine.enable = { blocked: Boolean(result.left) }; if (!mine.enable.blocked) mine.enable.error = true; render(); return; }
+      mine.enable = { on: true };
+      mine.load = { report: null, error: '', loading: true };
+      saidEl.textContent = 'Analytics is on';
+      render();
+      await readStats(true, false);
+      if (mine === stats && current() === 'analytics') {
+        (mine.load.error ? document.querySelector('#main [data-period="refresh"]') : document.getElementById('view-title'))?.focus();
+      }
+    } catch (error) { if (mine === stats && current() === 'analytics') { mine.enable = error.code === 'analytics_erase_unfinished' ? { blocked: true, message: error.message } : { error }; saidEl.textContent = error.message || 'Couldn’t turn Analytics on.'; render(); } }
   }
 
   async function readChecks(recheck) {
@@ -641,7 +686,7 @@ export function start(client) {
   const statsContext = () => ({ report: stats.load.report, range: rangeNow(), sel: route.query.get('s') ?? '', sort: stats.sort, open: stats.open, live: { jobs: state.view.jobs, hidden } });
   function statsPage() {
     if (!route.item) stats.last = queryWith({ s: '', o: '' }).toString();
-    return analytics({ ...statsContext(), load: stats.load, range: stats.load.loading ? stats.range ?? rangeNow() : rangeNow(), latest: toNow() === 'latest',
+    return analytics({ ...statsContext(), enable: stats.enable, load: stats.load, range: stats.load.loading ? stats.range ?? rangeNow() : rangeNow(), latest: toNow() === 'latest',
       measure: route.query.get('m') === 'time' ? 'time' : 'count', unit: route.query.get('u') === 'tokens' ? 'tokens' : 'cost', titles: jobTitles(), narrow,
       resume: state.view.jobs.filter((job) => toResume(job)).length });
   }
@@ -1160,6 +1205,7 @@ export function start(client) {
     if (location.hash && !location.hash.startsWith('#/')) return;
     const previous = route;
     route = parse();
+    if (previous.view === 'analytics' && route.view !== 'analytics') { stats.seq += 1; stats.enable = {}; stats.key = null; }
     menu = null;
     // A refusal has been read once the person leaves where it was said.
     if (route.view !== previous.view || (previous.item && !route.item)) for (const [key, entry] of repairSends) if (entry.error) repairSends.delete(key);
@@ -1228,7 +1274,8 @@ export function start(client) {
     const d = currentDecision(openJob(), ui);
     if (current() === 'analytics' && el.closest('#main, #panel') && (data.sheet || data.sort || data.range || data.period || data.measure || data.unit || data.sel !== undefined || data.disclose || data.jump) && statsClick(el, data)) return;
     if (current() === 'evals' && (!route.item || el.closest('#main')) && el.closest('#main, #panel') && (data.sheet || data.sel || data.tab || data.recheck !== undefined || data.remove !== undefined || data.fix || data.exercise || data.level || data.choice || data.jump || data.disclose || data.send !== undefined || data.fill || data.card) && checksClick(el, data)) return;
-    if (data.action === 'menu') {
+    if (data.action === 'analytics-on') enableAnalytics();
+    else if (data.action === 'menu') {
       if (menu && (menu === 'theme') === (data.focus === 'theme')) closeMenu(false); else openMenu(data.focus);
     }
     else if (data.cleanup) openCleanup(data.cleanup);

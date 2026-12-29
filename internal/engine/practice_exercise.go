@@ -6,6 +6,7 @@ package engine
 // is over: the next one records it as stopped partway and removes its folder.
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -292,6 +293,10 @@ func (e *Exercise) Question(q PracticeQuestion) error {
 // Answer is AnswerFromBrowser for the exercise id the page showed: the only way to
 // approve anything in practice. The project is looked at just before.
 func (e *Exercise) Answer(id string, data []byte) (any, contract.ExitCode, error) {
+	return e.AnswerContext(context.Background(), id, data)
+}
+
+func (e *Exercise) AnswerContext(ctx context.Context, id string, data []byte) (any, contract.ExitCode, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.ready(); err != nil {
@@ -304,7 +309,7 @@ func (e *Exercise) Answer(id string, data []byte) (any, contract.ExitCode, error
 		return nil, contract.ExitRefused, err
 	}
 	at := len(e.run.Looks) - 1
-	out, exit, err := factoryTransition(e.Project(), "", data, browserSource, e)
+	out, exit, err := factoryTransition(ctx, e.Project(), "", data, browserSource, e)
 	if r, ok := out.(factoryResult); err == nil && ok && r.Reply != nil && consumed(r.Reply.Outcome) {
 		if _, again := e.answered[r.Reply.DecisionID]; !again {
 			e.answered[r.Reply.DecisionID] = at

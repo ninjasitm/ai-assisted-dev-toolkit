@@ -116,7 +116,7 @@ func (p *practiceRig) Now() (engine.ExerciseNow, error) {
 	defer p.mu.Unlock()
 	return p.now, nil
 }
-func (p *practiceRig) Answer(id string, data []byte) (any, contract.ExitCode, error) {
+func (p *practiceRig) AnswerContext(_ context.Context, id string, data []byte) (any, contract.ExitCode, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.answered = id + string(data)

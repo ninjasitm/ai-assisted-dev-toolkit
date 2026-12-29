@@ -1,7 +1,7 @@
 // Package factoryui serves the local Factory app for one checkout. It shows
 // private documents and records the user's answers, so every request is
 // checked before anything is read, only POST /api/answer, POST /api/cleanup,
-// POST /api/evals/remove and PUT /api/preferences write (the analytics report,
+// POST /api/evals/remove, POST /api/analytics/on and PUT /api/preferences write (the analytics report,
 // the setup checks and exercises also save their own private records), and
 // nothing is logged.
 // Only evals/remove changes files of the project, and the parent does it.
@@ -178,7 +178,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/pair" && !s.launcher:
 		s.post(w, r, maxPairBytes, s.pair)
 	case path == "/api/answer":
-		s.post(w, r, maxAnswerBytes, s.answer)
+		s.post(w, r, maxAnswerBytes, func(w http.ResponseWriter, data []byte) { s.answer(r.Context(), w, data) })
 	case path == "/api/cleanup/preview":
 		s.post(w, r, maxCleanupBytes, func(w http.ResponseWriter, data []byte) { s.cleanupPreview(r.Context(), w, data) })
 	case path == "/api/cleanup":
@@ -192,6 +192,23 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) {
 		default:
 			fail(w, errMethod)
 		}
+	case path == "/api/analytics/on":
+		s.post(w, r, 1024, func(w http.ResponseWriter, data []byte) {
+			if _, ok := object(data); !ok {
+				fail(w, errInvalid)
+				return
+			}
+			result, _, err := engine.EnableAnalytics(s.root)
+			if err != nil {
+				fail(w, analyticsError(err))
+				return
+			}
+			if value, ok := result.(map[string]any); ok && value["left"] != nil {
+				fail(w, unfinishedErase(value))
+				return
+			}
+			s.sendView(w, result)
+		})
 	case len(parts) == 3 && parts[0] == "analytics":
 		s.get(w, r, func() { s.analytics(r.Context(), w, parts[1], parts[2]) })
 	case path == "/api/evals":

@@ -355,7 +355,7 @@ func (f *factoryRun) recordPublication(j state.Job, w approvedWork, address stri
 				return failed
 			}
 		}
-		if _, err = f.writeMirror(now); err != nil {
+		if _, err = f.writeMirror(now, consentMirrorWait); err != nil {
 			return failed
 		}
 		return nil

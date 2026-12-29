@@ -4,6 +4,7 @@ package engine
 // subject shown, then consume one answer to it. No answer grants publication.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -37,8 +38,8 @@ var (
 
 // AnswerFromBrowser submits one answer from the local web page. It is the only
 // way to record that source, and it accepts no other operation.
-func AnswerFromBrowser(root, stateDir string, data []byte) (any, contract.ExitCode, error) {
-	return factoryTransition(root, stateDir, data, browserSource)
+func AnswerFromBrowser(ctx context.Context, root, stateDir string, data []byte) (any, contract.ExitCode, error) {
+	return factoryTransition(ctx, root, stateDir, data, browserSource)
 }
 
 const (
