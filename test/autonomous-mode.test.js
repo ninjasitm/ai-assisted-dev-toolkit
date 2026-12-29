@@ -2,7 +2,7 @@
 
 require('./helpers/tmp-clean.js');
 // Static contract checks for the autonomous-mode skill and its wiring into /implement and /implement-feature.
-// They read template text only: they show activation (trivial single task, multiple tasks, accepted input),
+// They read template text only: they show activation (single task, multiple tasks, accepted input),
 // gate placement and checkpoint positions, calling-flow authority, the canonical blocker classes, stable Oracle
 // keys, parking, gated completion, both entry boundaries, mirror parity, and link integrity. They also check
 // that no task, plan, or spec file is created. They do not prove runtime behavior.

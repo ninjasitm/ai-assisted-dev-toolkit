@@ -145,12 +145,27 @@ for (const layout of LAYOUTS) {
     assert.match(read(feature), /Tasks with an unknown or undeclared write set → keep sequential/);
   });
 
-  test(`implement loop: ${layout} nontrivial ad-hoc changes route through the loop, direct work needs an independent reviewer`, () => {
+  test(`implement loop: ${layout} ad-hoc changes follow the small-fix rule; the loop needs an independent reviewer`, () => {
     const content = read(implement);
-    assert.match(content, /Nontrivial ad-hoc code changes outside these commands follow the same loop/);
-    assert.match(content, /Context-heavy nontrivial work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED/);
-    assert.match(content, /Trivial changes \(typos, one-line edits\) stay outside this loop/);
-    assert.doesNotMatch(content, /Trivial or context-heavy work/);
+    assert.match(content, /Outside these commands, a small fix follows AGENTS\.md's small-fix rule; any larger code change runs this loop, even with one builder/);
+    assert.match(content, /Context-heavy work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED/);
+    assert.doesNotMatch(content, /Trivial|Nontrivial|nontrivial/);
+  });
+
+  test(`implement loop: ${layout} AGENTS states the small-fix rule before any other rule, for every behaviour change`, () => {
+    const agents = read(`${layout}/AGENTS.md`);
+    const rule = agents.match(/^- \*\*Small-fix rule\*\*.*$/m);
+    assert.ok(rule, 'small-fix rule bullet');
+    assert.ok(agents.indexOf(rule[0]) < agents.indexOf('**Delegate by default**'), 'rule first in the checkpoint list');
+    assert.match(rule[0], /any behaviour change, even one line/);
+    assert.match(rule[0], /not comments, docs, typos or version bumps/);
+    assert.match(rule[0], /check who calls or depends on the changed code first/);
+    assert.match(rule[0], /test that fails first \(for a bug, one reproducing it\)/);
+    assert.match(rule[0], /independent review before calling it done/);
+    assert.match(rule[0], /Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions/);
+    assert.match(rule[0], /Affected code elsewhere: test and review it too/);
+    assert.match(rule[0], /only the review must be independent/);
+    assert.match(rule[0], /A Factory job keeps its own route/);
   });
 
   test(`implement loop: ${layout} the run stops only when no authorized work remains or a mandatory gate applies`, () => {

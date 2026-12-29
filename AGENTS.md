@@ -4,6 +4,10 @@
 **Purpose:** Provide AI instruction templates for single repos and monorepos
 **Audience:** Developers setting up AI-assisted development workflows
 
+## Small-fix rule (read first)
+
+**Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Anything larger: [implement](src/repo/.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
+
 ## Overview
 
 This is a **meta-repository** containing templates for AI development instructions. The templates in `src/` are meant to be copied to target projects and customized.
@@ -283,7 +287,7 @@ For toolkit-maintainer work, branch from the current `dev` branch, including rel
 
 ### Maintainer change loop
 
-Every toolkit-maintainer change beyond a trivial fix (typo, version bump, isolated doc line) runs a Factory-style loop before it is committed for a PR, merged or released:
+Every toolkit-maintainer change that is neither a small fix (small-fix rule above) nor one with no behaviour (typo, version bump, isolated doc line) runs a Factory-style loop before it is committed for a PR, merged or released:
 
 1. **Requirements** — Save the user's request(s) verbatim, plus later decisions, in a scratchpad requirements file. That file is the review baseline.
 2. **Build** — Builders own disjoint paths. For shipped template changes, update both `src/repo` and `src/monorepo`; for maintainer-only changes, leave the templates untouched. Update the CHANGELOG, `package.json` version and `bin/skill-integrity.manifest.json` when affected.

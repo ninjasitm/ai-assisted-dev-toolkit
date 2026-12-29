@@ -5,7 +5,7 @@ You orchestrate: derive acceptance criteria from the supplied task, delegate the
 ## Orchestrator Checkpoint
 
 > **🛑 Before starting:** every task or fix runs the delivery loop below. Dispatch the builder directly, with no planning skill and no spec or plan first. Split work per [Split Before Dispatch](../rules-snippets/subagent-workflow.md#split-before-dispatch) and dispatch all ready tasks with disjoint write sets as one batch (`dispatching-parallel-agents`); each runs its own loop.
-> Nontrivial ad-hoc code changes outside these commands follow the same loop. Context-heavy nontrivial work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED. Trivial changes (typos, one-line edits) stay outside this loop.
+> Outside these commands, a small fix follows AGENTS.md's small-fix rule; any larger code change runs this loop, even with one builder. Context-heavy work may be built directly, but acceptance still needs an independent reviewer; without one it is BLOCKED.
 
 ## Roles
 
@@ -140,7 +140,7 @@ Acceptance needs both a `PASS` result and an explicit `accept` for the tree the 
 ## Your Task
 
 1. **Analyze** files, dependencies and each task's write set. At the start and after each reconciled batch, dispatch every dependency-ready task with disjoint scope and settled inputs. `[P]` markers, when present, are optional hints to verify; their absence never makes a task sequential. Sequential: shared writable path or dependency on another's output. A task whose write set is unknown or undeclared runs serially until its changed-file list shows its scope. An unsplittable fixture, generated output or migration has one owner.
-2. **Run the loop** per task in dependency order, scheduled with `autonomous-mode`: run every ready authorized task, get read-only Oracle guidance once per technical unknown, park only the blocked task and its dependents, queue human-only items for the end. A single trivial task loads it at its first blocker. No spec, plan or task file is created; check C still gates each first build where it applies.
+2. **Run the loop** per task in dependency order, scheduled with `autonomous-mode`: run every ready authorized task, get read-only Oracle guidance once per technical unknown, park only the blocked task and its dependents, queue human-only items for the end. A single task loads it at its first blocker. No spec, plan or task file is created; check C still gates each first build where it applies.
 3. **Track:** tick a task only after you accept it. A run with a parked mandatory item is not finished. Save each lane's handle, writable paths, and status in the existing progress record (task list or conversation), with no new record format. On resume, reread the task and inspect the tree; do not re-dispatch a lane's writer until the prior writer is known stopped or done.
 
 Follow `AGENTS.md`, keep changes atomic, update docs, and use conventional commit messages when a commit is requested.

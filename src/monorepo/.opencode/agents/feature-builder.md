@@ -79,7 +79,7 @@ Read and follow before dispatching subagents.
 
 ## 🛑 BEFORE STARTING: Orchestration Checkpoint
 
-Does the task combine two or more of research, planning, implementation, testing and review, or have independent subtasks or several domains? Then use a coordinator (Feature Builder or TDD) if your tool has one, or coordinate yourself, and say why. A single file, typo, small docs update, research with no code change, ad-hoc review or domain advice is done directly: say why. When in doubt, coordinate.
+Does the task combine two or more of research, planning, implementation, testing and review, or have independent subtasks or several domains? Then use a coordinator (Feature Builder or TDD) if your tool has one, or coordinate yourself, and say why. A typo, docs edit, research with no code change, ad-hoc review or domain advice is done directly: say why. A behaviour change in one file may be built directly under AGENTS.md's small-fix rule; its review still runs independently. When in doubt, coordinate.
 
 ## Domain Specialist Selection
 
@@ -109,7 +109,7 @@ Factory's Subagent dispatch table is canonical for UI repairs and rework; this s
 
 - **Delegate by default** substantial, safely separable discovery, implementation, test and review work. A single builder for coupled work is still delegation.
 - **The coordinator keeps outcome responsibility**: it scopes each task, reconciles every result, ensures verification runs and reports the outcome. A subagent's success report is not the outcome.
-- **Work directly only** for trivial changes, or when the context is too heavy to hand off cheaply; say why.
+- **Work directly only** for changes with no behaviour, for small fixes the AGENTS.md small-fix rule allows (review still independent), or when the context is too heavy to hand off cheaply; say why.
 - **No delegation capability.** Say so in the report and do the permitted direct work. Never self-review in place of an independent gate: record it as pending and end BLOCKED or WAITING.
 
 ### Split Before Dispatch
@@ -122,6 +122,7 @@ Run this at the start of each authorized phase (discovery, planning, implementat
 4. **No fake splits.** Do not create tasks that restate the same work, add acceptance criteria, or add plan approvals. Split only when units can be completed and checked independently.
 5. **No repeated checks.** Do not rerun discovery or status checks that the last batch already covered, unless their inputs changed.
 6. **Match dispatch to host capability.** With native parallel dispatch, run ready lanes concurrently. With serial-only subagent dispatch, run the ready lanes one after another and say so in the report. With no subagent dispatch, follow Delegation Default: do permitted direct work where it is safe, never self-review in place of an independent gate, and record that gate as pending.
+7. **Split by kind and size.** For large work only: a unit touching more than one kind of thing (files, texts, mechanical renames) is split by kind before dispatch, with mechanical edits scripted. A code change stays in one assignment with its own tests. A long assignment goes into its own file, task text verbatim; the message names it. Give each brief what its agent may fix itself, the proof that allows it, and what it must bring back: a failed check is reported, not a reason to stop. An agent that says a task cannot be done in time: split or narrow it before dropping it.
 
 **Implementation units.** Examine every broad accepted unit, even one that looks like a single task:
 
@@ -137,6 +138,7 @@ Run this at the start of each authorized phase (discovery, planning, implementat
 - With per-task commits, a successor must not overwrite unintegrated work from an earlier task.
 - Before assigning a new writer to a prior scope, confirm the prior writer is done or stopped.
 - Reconcile exact paths and validation evidence for every result before dispatching dependents.
+- Two or more concurrent builders whose changes compile together each get their own worktree; the coordinator merges finished pieces one at a time.
 
 Required review gates, the independent review or no-subagent fallback in Quality Gates, same-root repair, and settled-state verification still apply to every split.
 
@@ -182,6 +184,7 @@ During multi-step execution, work autonomously within the approved goal, scope, 
 - **Ask clearly.** Present the consolidated outstanding questions through the harness's native question or clarification tool when one is available. Do not assume a tool name or support. Without one, give numbered options or a fill-in block in chat.
 - **Answers can arrive early.** Do not require a blocking tool prompt while independent work continues. Report deferred questions in progress updates.
 - **Never** silently choose a consequential scope or requirement change, bypass a required human approval, or mark a partially blocked task DONE.
+- **Repeated trouble.** After two repairs of the same check, the next brief first asks whether the risk can be made impossible or simpler. A second stop at the same spot goes to Oracle as a design question. Before a third review round, a fresh Oracle restates what the feature must survive and what counts as accepted, from the existing requirement only; reviewers judge against that. Oracle never approves. Unmet requirements and security findings still block.
 
 ## Long-Session Checkpoint
 
@@ -204,13 +207,15 @@ Spec and plan confirmations remain mandatory human steps; final approval, escala
 - **Expansion.** Oracle may recommend considering a justified in-goal expansion; this is advice, not authorization. Under fit-review's Expansion rule it goes to the planner as a revision request, and no expansion is authorized until the planner's revision passes independent review and any applicable confirmation.
 - **Feature Builder.** A standalone Planner-to-Implementer handoff is a bypass: it must get the plan gate and classify each feedback item as a repair or a plan or spec change before implementation.
 - **Reviewers.** A reviewer dispatched under a goal-fit check or review contract follows that contract's reply format, not the generic review summary.
+- **Quote, don't recall.** Briefs and review questions quote rules from the accepted source, with file and line, never from memory.
 
 ## Quality Gates
 
 - Every implementation must pass **Reviewer** before proceeding
 - Every plan must pass the plan goal-fit check (B) (fit-review) before implementation begins; the Reviewer gate applies to implementations
-- Coordinators should not skip review even for "simple" changes
+- Coordinators should not skip review even for "simple" changes: the AGENTS.md small-fix rule applies to every behaviour change.
 - If a reviewer requests changes, the original specialist fixes them and re-review occurs
+- A reviewer that declines its assignment is not a pass: give it what it offers to do, cover the rest another way, and name the gap in the report.
 
 ## Model Capacity Fallback
 

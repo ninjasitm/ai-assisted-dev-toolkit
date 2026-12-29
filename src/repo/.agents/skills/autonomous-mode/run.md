@@ -25,8 +25,9 @@ Typed names: `/nitm:autonomously` in Claude Code, OpenCode and Copilot, `/nitm-a
    The command also turns on automatic PRs where the project publishes them. Before starting, say they stay on after the run for every approved job of this project; `nitm factory auto-pr off` turns them off, and stopping the run does not. Without the engine, do only work needing no Factory job.
 
    A second `on` from another chat, while a run is active, is refused and names the active run, its words and end time. Tell the user and ask whether to replace it. Replace only when they type `/nitm:autonomously` in this chat themselves (a reply is not that); then run `on` again with the same JSON plus `"replace":"<startedAt from status>"`. A repeated `on` from the run's own chat extends it.
-4. **Wake-up:** if this host can schedule a prompt into this same chat (OpenCode automation, Claude Code `CronCreate`), schedule one every 30 minutes until one hour after the end: "Autonomous run: run `nitm factory autonomous status`, read autonomous-mode/run.md, continue or finish." Never start a second worker while one runs.
-5. Send one message: the work in order, the end time, `allow`, the step-3 questions, and what could stop it (no wake-up here, permission prompts, the computer sleeping). Before any writer starts, resume each Factory job of this run once with `/nitm:factory start <job>` in this chat, or earlier app questions may never wake it. Then start; don't wait for a reply.
+4. **Wake-up:** if this host can schedule a prompt into this same chat (OpenCode automation, OpenChamber's scheduled task aimed at this session, Claude Code `CronCreate`), schedule one every 30 minutes until one hour after the end, its check stopping at that time: "Autonomous run: run `nitm factory autonomous status`, read autonomous-mode/run.md, continue or finish." Never start a second worker while one runs. If no such tool is offered here, say so in the first message.
+5. Send one message: the work in order, the end time, `allow`, what could stop it (no wake-up here, permission prompts, the computer sleeping), and each approval the run is likely to need as a one-click card with your recommendation: the step-3 questions, and each check's card saying how many tries it covers ("up to 3 tries, same limits"). Without cards, number the choices in chat. Before any writer starts, resume each Factory job of this run once with `/nitm:factory start <job>` in this chat, or earlier app questions may never wake it. Then start; don't wait for a reply.
+6. **Settings check:** note the state of each real user settings folder the run's tests could write to (the user's home configuration, for example). Tests run with a private home and a temporary directory of their own. Compare the folders again at End and report any change.
 
 ## Work
 
@@ -34,9 +35,13 @@ Feature-sized work is a Factory job where Factory is set up; the rest uses the n
 
 Never run `nitm factory wait` in a run, except Claude Code's background wait (Keep going). Never end a turn to ask.
 
+**Tests and tries.** At most two heavy test suites run at a time, from one queue. When code changes, stop the checks of the older version and note that they must be repeated. A branch other systems must test (another OS, CI) is pushed early, once it first works, only if this run's consent already covers pushing it (without force); otherwise it goes on a card. If the run changes instructions or inputs that a model will read, try them once, early, before polishing, with a free model the user already uses, on made-up or public content; paid or further tries need a card. Run each toolkit command that binds to this chat directly, never inside a script or wrapper: a wrapper can hide which chat owns a job, so its answers never arrive. Factory jobs in a run also follow the subagent workflow's Split Before Dispatch, Repeated trouble, Quote and declined-review rules ([subagent-workflow](subagent-workflow.md)), within Factory's gates and three rounds.
+
 ## Questions
 
-Every question goes to a **fresh, read-only Oracle** first: intake, PRD, Spec, Plan, product decisions, findings marked for the user, approval, stuck jobs. Without an Oracle agent use a fresh reviewer and start its reason with "By a fresh reviewer acting as Oracle:". It must not have written, built or checked the thing it decides.
+Unanswered cards stay open; a later answer from the user replaces Oracle's for the work that remains. Ask Oracle about an item only when it is reached. A check's approval covers only the tries its card names; when they are used up, a new card asks. Oracle never approves what only the user may, and a declined review never counts as a pass.
+
+Every question goes to a **fresh, read-only Oracle** first: intake, PRD, Spec, Plan, product decisions, findings marked for the user, approval, stuck jobs. Without an Oracle agent use a fresh reviewer and start its reason with "By a fresh reviewer acting as Oracle:". It must not have written, built or checked the thing it decides. Without an independent agent, save the decision for the user and continue other work.
 
 For Spec and Plan, a first fresh Oracle session runs goal-fit check A or B. In a `/nitm:autonomously` run, a **second, fresh** Oracle session then decides, given the request, the artifact and that check's report. The check asks whether the artifact fits the request; the decision asks whether the user would want to choose.
 
@@ -61,7 +66,7 @@ Give it the user's original request and amendments verbatim, the run's words, th
 
 ## Merge and deploy
 
-Only what `allow` names. Read and follow `DEPLOY.md` in the project root.
+Only what `allow` names. Read and follow `DEPLOY.md` in the project root. Before using a stored approval, check the current state of that merge or deploy; if it is already done, report "already done" and do nothing more with it.
 
 - **Questions** that `deploy-log` returns (an unclear environment, "Ask first", permission, a missing guide) are the user's, never Oracle's. Run op `check` when a build is finished and before the deploy. Clear an item only with a verified reason. For each remaining question, op `ask` with its `kind`, `items`, environment, commit and `job` if there is one; without `choice` and `words` it returns the user's answer or, with `job`, publishes the question; without a job, ask in chat. Notify the user if this host can. Only that deploy, and a merge that starts it, waits; continue only as "Recording a choice" below allows.
 - **Merge** each job when its PR is ready, before starting the next. Only the objector or the user settles a PR objection. Run `nitm factory merge <job>`: `merged` returns the merge commit. `waiting` (exit 2): do other work and retry at the next wake-up. A failed required check: repair it in the job. `wrong_commit` or `base_moved`: bring the base in, test, review and ask approval again (this doesn't use up the extra round). Then record it as `factory/references/push-mr.md` says and update the local default branch. Passing an optional failed check takes the user's choice and `--anyway <commit>`.
@@ -134,6 +139,6 @@ If this chat still owns the run, run `nitm factory autonomous off`; a replaced c
 3. **Waiting for you**, numbered: the decision, Oracle's recommendation, why it was not taken, how to answer. Deploy questions first, with the environment and that their choice continues the deploy.
 4. **Live now**, per environment: what the user gets, and how you know. Include repaired deploys with their cause, and what you cleared without asking, with the reason. Then PRs opened, with links, PRs merged, and PRs still open with why.
 5. Decided by Oracle: what and why, one line each. Undo with `/nitm:factory rework <job> <note>`.
-6. Checks not run, human checks included.
+6. Checks not run, human checks included; each review that declined its assignment (a declined review is never a pass); and the settings check, changed or not.
 
 Name open app-only Factory decisions; they reach you only at the answer check.

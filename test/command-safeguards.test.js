@@ -85,7 +85,7 @@ const RULES = {
 // Bytes, about 10% over the current size. Raise one only for a new rule.
 const CEILING = {
   implement: 19600, 'implement-feature': 7200, 'implement-fixes': 3300, specify: 4600, plan: 7100, tasks: 3100,
-  'assign-tasks': 5500, review: 3200, 'review-pr': 3550, 'review-staged': 1500, 'create-skill': 4300,
+  'assign-tasks': 5500, review: 3200, 'review-pr': 3840, 'review-staged': 1500, 'create-skill': 4300,
   constitution: 2200, 'release-notes': 2200, 'commit-push': 2800,
 };
 

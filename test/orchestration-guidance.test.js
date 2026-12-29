@@ -104,11 +104,12 @@ for (const layout of LAYOUTS) {
     assert.match(s, /write set is unknown or undeclared runs serially/);
   });
 
-  test(`orchestration: ${layout} snippet keeps the coordinator responsible and allows direct trivial work`, () => {
+  test(`orchestration: ${layout} snippet keeps the coordinator responsible and allows direct work only under the small-fix rule`, () => {
     const s = read(`${layout}/${SNIPPET}`);
     assert.match(s, /Delegate by default/);
     assert.match(s, /The coordinator keeps outcome responsibility/);
     assert.match(s, /Work directly only/);
+    assert.match(s, /AGENTS\.md's small-fix rule/);
     assert.match(s, /No delegation capability/);
     assert.match(s, /Never self-review in place of an independent gate/);
   });

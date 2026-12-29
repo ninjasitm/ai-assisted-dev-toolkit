@@ -66,6 +66,6 @@ Never simplify away: input validation at trust boundaries, error handling that p
 
 Hardware is never ideal (clocks drift, sensors read off): leave the calibration knob.
 
-Lazy code without its check is unfinished: non-trivial logic (branch, loop, parser, money or security path) leaves ONE runnable check, the smallest that fails if it breaks (`assert`-based self-check or one small test file; no frameworks, fixtures or suites unless asked). Trivial one-liners need none.
+Lazy code without its check is unfinished: every behaviour change, even one line, leaves ONE runnable check, the smallest that fails if it breaks (`assert`-based self-check or one small test file; no frameworks, fixtures or suites unless asked). The AGENTS.md small-fix rule also requires the review.
 
 Ponytail governs what you build, not how you talk.

@@ -215,11 +215,11 @@ test('autonomous run: every /autonomously wrapper only loads the run, and stays 
   }
 });
 
-test('autonomous run: an agent reads at most 27 KiB of instructions for a run', () => {
+test('autonomous run: an agent reads at most 30 KiB of instructions for a run', () => {
   const size = (f) => fs.statSync(path.join(ROOT, f)).size;
   const reads = ['src/repo/.agents/skills/autonomous-mode/SKILL.md', `src/repo/${RUN}`, 'src/repo/DEPLOY.md', 'src/repo/.claude/prompt-snippets/autonomously.md'];
   const total = reads.reduce((n, f) => n + size(f), 0);
-  assert.ok(total <= 27 * 1024, `${total} bytes`);
+  assert.ok(total <= 30 * 1024, `${total} bytes`);
 });
 
 test('deployment guide: both layouts tell the agent to record each deploy in the deploy log', () => {

@@ -642,7 +642,7 @@ Questions arrive in your first message or under Needs you. Answer them there. An
 
 **Known limits**
 
-- Consent is recorded by your agent from what you type. Another program running as you could record consent or a confirmation without you, as it could for publishing.
+- Consent is recorded by your agent from what you type, so another program running as you, or outside text, could record consent or a confirmation without you; branch protection on the forge is the stronger guard.
 - Outside OpenCode, only the instructions enforce the deploy log. Nothing stops a deploy that skips it except the platform.
 - The engine can't check which environment a command really reaches. A wrong "Starts when" line can deploy to the wrong place. Protect production on the platform: separate logins and environment approvals.
 - Merging on Bitbucket is not automatic, and nothing merges through a merge queue or merge train. Those jobs open their PR, and you merge them yourself.

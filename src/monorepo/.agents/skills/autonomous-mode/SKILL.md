@@ -17,7 +17,7 @@ Run an accepted plan forward. Autonomous mode never picks an agent: each task ro
 
 Load this skill only when an accepted source exists: a supplied authorized task (`/nitm:implement`), a supplied authorized feature or task list, or an accepted one (`/nitm:implement-feature`, no plan required), or a plan that has passed its human confirmation gate (Factory's build stage).
 
-- Trivial single task (`/nitm:implement`, one task, no dependencies): do not load this skill up front. Load this skill at the first blocker.
+- Single task (`/nitm:implement`, one task, no dependencies): do not load this skill up front. Load this skill at the first blocker.
 - **Multiple tasks:** load this skill only after the accepted input exists.
 - **Units** are the task list's lines, or on a plan-only job without one, the plan's numbered steps.
 
