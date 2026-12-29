@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Project-only OpenCode upgrades ignore unrelated global files and links; changes to managed files and relevant configuration still invalidate the review token.
+- Analytics retries briefly when Windows has a file open; a batch that remains in use is kept without double-counting and cleaned up during the next day’s maintenance.
 - Windows file replacements briefly retry when another program temporarily holds a Factory job mirror, handoff, roadmap, or UI settings file open.
 - Upgrades from older monorepo projects list old Cursor, Copilot and Claude skill links that were kept, say which ones no longer lead to a skill, and no longer stop at an unreadable skills folder.
 - Factory checks the requested commit, request and known deployment environment against open deployments. It refuses recognizable credentials in new job input and public request text. Installer failures leave out host command output. Keep credentials out of documents and evidence: the local app shows them as written.
