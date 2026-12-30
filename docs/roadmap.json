@@ -713,6 +713,22 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-19",
+      "title": "A better console install (planned for 7.3)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Improve how install, patch and upgrade look and read in the terminal. What to change is worked out with the user first, from mockups of the real screens",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
