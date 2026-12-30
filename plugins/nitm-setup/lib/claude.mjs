@@ -74,31 +74,43 @@ function opening(text) {
   return Object.fromEntries([...head.matchAll(/"(session_id|hook_event_name|agent_id|tool_name)":\s*"([^"\\]{1,256})"/g)].map(([, name, value]) => [name, value]))
 }
 
+// Ends by itself: process.exit() can hang for good in Node (nodejs/node#64274), and
+// then Claude Code never gets the exit code. Only something left open is cut off.
+function leave(code) {
+  process.exitCode = code
+  setTimeout(() => process.exit(code), 250).unref()
+}
+
 // `home` and the times are for tests.
 export async function main(mode, options = {}) {
   let input
   try { input = await readInput() } catch {}
   const directory = process.env.CLAUDE_PROJECT_DIR || input?.cwd
-  if (!input || !hooksState(directory).enabled) return process.exit(0)
+  if (!input || !hooksState(directory).enabled) return leave(0)
   const chat = { input, directory, options, job: false, unsure: false }
   if (mode === "watch") {
     let said
     try { said = await watch(Object.assign(chat, await prepare(chat, true))) } catch {}
     if (said) writeSync(2, `nitm: ${said}\n`)
-    process.exit(said ? 2 : 0) // 2 wakes Claude with what is on stderr
+    return leave(said ? 2 : 0) // 2 wakes Claude with what is on stderr
   }
+  let timer
   const answer = (out) => {
+    clearTimeout(timer)
     const { deny, lines = [] } = out ?? {}
     const text = lines.length ? clip(`nitm: ${lines.join(" ")}`, out.limit) : undefined
     if (deny || text) {
       writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: input.hook_event_name,
         ...(deny ? { permissionDecision: "deny", permissionDecisionReason: `nitm: ${deny}` } : {}), ...(text ? { additionalContext: text } : {}) } }))
     }
-    process.exit(0)
+    leave(0)
   }
   // Out of time or broken: refused with evidence of a job, let through without.
   const giveUp = () => answer(input.hook_event_name === "PreToolUse" && chat.job ? { deny: DOWN } : undefined)
-  setTimeout(giveUp, options.deadlineMs ?? DEADLINE_MS)
+  timer = setTimeout(() => {
+    giveUp()
+    process.exit(0) // what is still running must not answer too
+  }, options.deadlineMs ?? DEADLINE_MS)
   try {
     Object.assign(chat, await prepare(chat))
     if ((input.odd || input.large) && input.hook_event_name !== "PreToolUse") return answer()

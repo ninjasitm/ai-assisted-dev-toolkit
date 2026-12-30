@@ -181,13 +181,51 @@ test('the private folder is used only while it is private', posix, async (t) => 
 });
 
 test('running out of time refuses with a job and allows without one', posix, (t) => {
-  for (const bound of [true, false]) {
-    const f = setup(t);
-    if (bound) f.bind();
-    const r = f.before('Write', write(f), {}, { deadlineMs: bound ? 1 : 0 });
-    assert.equal(Boolean(r.denied), bound);
+  const f = setup(t);
+  f.bind();
+  // A hanging engine whose own child keeps its output open costs the hook two seconds by itself.
+  fs.rmSync(path.join(f.home, '.nitm'), { recursive: true });
+  f.install(f.script('sleep 20'));
+  const timed = (options) => {
+    const began = Date.now();
+    const r = f.before('Write', write(f), {}, options);
+    assert.match(r.denied, /could not be checked/);
     assert.equal(r.status, 0);
-  }
+    return Date.now() - began;
+  };
+  const engine = timed({});
+  const deadline = timed({ deadlineMs: 900 });
+  assert.ok(deadline < engine - 500, `the deadline ends it first: ${deadline} and ${engine} ms`);
+  const free = setup(t).before('Write', { file_path: '/x', content: '' }, {}, { deadlineMs: 0 });
+  assert.deepEqual([free.denied, free.status], [undefined, 0]);
+});
+
+test('hooks end without process.exit, which can hang in Node (nodejs/node#64274)', posix, async (t) => {
+  const f = setup(t);
+  const stuck = path.join(f.base, 'stuck.cjs');
+  fs.writeFileSync(stuck, 'process.exit = () => { for (;;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); };\n');
+  f.env.NODE_OPTIONS = `--require=${JSON.stringify(stuck)}`;
+  const quick = (run) => {
+    const began = Date.now();
+    const r = run();
+    assert.equal(r.status, 0);
+    assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+    return r;
+  };
+  assert.equal(quick(() => f.before('Bash', { command: 'ls' })).stdout, '');
+  f.bind();
+  assert.equal(quick(() => f.before('Write', write(f))).denied, undefined);
+  f.reply('gate', { decision: 'refuse', next: 'No.' });
+  assert.equal(quick(() => f.before('Write', write(f))).denied, 'nitm: No.');
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
+  const waiting = f.watch();
+  const limit = setTimeout(() => waiting.child.kill('SIGKILL'), 5000);
+  const { status, stderr } = await waiting.done;
+  clearTimeout(limit);
+  assert.equal(status, 2);
+  assert.match(stderr, /--decision d1/);
+  fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"hooks":false}');
+  assert.equal(quick(() => f.before('Write', write(f))).stdout, '');
 });
 
 test('private records and user-only commands are refused without a job', (t) => {
@@ -587,6 +625,7 @@ test('the engine is chosen by version, system and digest, from the global instal
   fs.writeFileSync(now, 'tampered');
   assert.equal(find(), old, 'one whose bytes do not match its name is never used');
 
+  fs.mkdirSync(path.join(f.home, '.config'), { recursive: true });
   fs.chmodSync(path.join(f.home, '.config'), 0o700);
   const shared = add('.config/opencode/nitm/engines', '7.1.0', 'linux-amd64', 'nitm', 'shared');
   f.put(path.join(f.home, '.local/state/nitm-ai-assisted-dev-toolkit/state.json'), '{"version":"7.1.0"}');

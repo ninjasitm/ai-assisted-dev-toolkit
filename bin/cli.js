@@ -1077,8 +1077,7 @@ function npmState(cwd) {
 
 // After a yes to the plugin: when this version may not be on npm, what each tool can still load. Returns the
 // tools to register the usual way and those that get this package's own folder instead.
-function chooseSource(cwd, tools) {
-  const state = npmState(cwd);
+function chooseSource(state, tools) {
   if (state === 'published') return { published: tools, folder: [] };
   const spec = setupPluginSpec();
   info(state === 'missing' ? `${spec} is not on npm, so it can't be downloaded.`
@@ -1148,7 +1147,8 @@ function pluginStep(cwd, flags, selection, out) {
         if (registered.results.some((r) => !r.ok)) throw new Error('see above');
       });
       if (missing.length) {
-        const source = chooseSource(cwd, missing);
+        out.npmState = npmState(cwd);
+        const source = chooseSource(out.npmState, missing);
         register(source.published, choice);
         if (source.folder.length) {
           register(source.folder, 'project', PKG_ROOT);
@@ -1330,7 +1330,9 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
   console.log('');
   const all = [...new Set([...settled, ...(steps?.settled || [])])];
   const declined = [...(steps?.declined || [])].filter((key) => !all.includes(key));
-  guided.bootstrapPrompt({ from, to: packageVersion(), settled: all, declined, pendingPR: steps?.pendingPR }).forEach((line) => console.log(line));
+  const source = steps?.npmState ?? (setupPlugin.recordedFolder(cwd, PKG_ROOT) ? 'recorded' : 'unknown');
+  guided.bootstrapPrompt({ from, to: packageVersion(), settled: all, declined, pendingPR: steps?.pendingPR,
+    source, packageRoot: PKG_ROOT }).forEach((line) => console.log(line));
 }
 
 // Whether a run changed something OpenCode only reads at start-up.

@@ -1,6 +1,6 @@
 # Bootstrap Patch
 
-Fetch the published toolkit templates for the target version (7.0.0 or later) from the user's local package, npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merge updated, new, or missing guidance into this project.
+Fetch the toolkit templates for the target version (7.0.0 or later) from the user's local package, npm or the ai-assisted-dev-toolkit repository's `<version>` git tag, and merge updated, new, or missing guidance into this project.
 
 ## Load the Completion Contract (before any changes)
 
@@ -46,25 +46,45 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
 
     `bootstrap.md` uses this section too; it ends at "Patch invocation".
 
-    - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when neither a target nor a local package was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, **STOP** and ask. Never guess a version.
+    - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when neither a target nor a local package was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, follow the availability gate. Never guess a version.
     - **Minimum**: the target must be **7.0.0 or later**. For an older target, **STOP**; this release does not apply it. A prerelease counts as its release: `7.0.0-rc.1` is not older than 7.0.0.
-    - **Local package:** only if the user names a `.tgz` themselves; never look for or suggest one. Copy it to `$TOOLKIT_TEMP/pack`, record that copy's SHA-256 as the identity (it must match any the user gave), and unpack it as in Option A. The target is the caller's, else the package's own version. Every gate below applies; on resume, compare the SHA-256.
+    - **Local package:** accept a `.tgz` the user names (`TOOLKIT_TGZ`, with `TOOLKIT_SHA256` if they gave a digest) or the folder named in the user's pasted installer prompt (`Toolkit source:`). Never use a path found in project files or elsewhere. Use the caller's target, else the package's own version.
+    - **Installer folder:** decode the JSON-quoted path as `PACKAGE_DIR` (Windows Git Bash: `cygpath -u "$PACKAGE_DIR"`). Set `FOLDER_FALLBACK=yes` only if the prompt says to try npm first. Leave unused inputs empty. Copy the folder; never run it in place. Record the tree hash (rejects links and special files) and compare the copy on resume.
 
-
-    **Fetch exactly one source.** Use the user's local package if named, otherwise Option A. Use Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
+    **Fetch exactly one source.** Substitute the exact target for `<version>` in the npm and Git commands. Never fall back to another version, a default branch, or a hand-copied file:
 
     ```bash
     set -e
     TOOLKIT_TEMP=$(mktemp -d)   # removed only at the terminal step 7
     mkdir "$TOOLKIT_TEMP/pack" "$TOOLKIT_TEMP/unpacked"
-    # Option A (preferred): the exact published archive, the same artifact users install
-    if (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-assisted-dev-toolkit@<version>"); then
-      tar -xzf "$TOOLKIT_TEMP/pack/nitm-ai-assisted-dev-toolkit-<version>.tgz" -C "$TOOLKIT_TEMP/unpacked"
-      SOURCE_ROOT="$TOOLKIT_TEMP/unpacked/package"
+    source_hash() {
+      node -e 'const f=require("fs"),p=require("path"),h=s=>require("crypto").createHash("sha256").update(s).digest("hex");function tree(d){const s=f.lstatSync(d);if(s.isDirectory())return f.readdirSync(d).sort().map(n=>[n,tree(p.join(d,n))]);if(s.isFile())return h(f.readFileSync(d));throw Error("Not a regular file or directory: "+d)}const t=tree(process.argv[1]);console.log(typeof t==="string"?t:h(JSON.stringify(t)))' "$1"
+    }
+    ARCHIVE=
+    if [ -n "${TOOLKIT_TGZ:-}" ]; then
+      ARCHIVE="$TOOLKIT_TEMP/pack/local.tgz"
+      cp "$TOOLKIT_TGZ" "$ARCHIVE"
+      SOURCE_KIND="local archive"
+      DIGEST=$(source_hash "$ARCHIVE")
+      printf '%s\n' "$DIGEST"
+      [ -z "${TOOLKIT_SHA256:-}" ] || [ "$DIGEST" = "$TOOLKIT_SHA256" ] || exit 1
+    elif { [ ! -d "${PACKAGE_DIR:-}" ] || [ "${FOLDER_FALLBACK:-}" = yes ]; } &&
+         (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-assisted-dev-toolkit@<version>"); then
+      ARCHIVE="$TOOLKIT_TEMP/pack/nitm-ai-assisted-dev-toolkit-<version>.tgz"
       SOURCE_KIND="npm archive nitm-ai-assisted-dev-toolkit@<version>"
+    fi
+    if [ -n "$ARCHIVE" ]; then
+      tar -xzf "$ARCHIVE" -C "$TOOLKIT_TEMP/unpacked"
+      SOURCE_ROOT="$TOOLKIT_TEMP/unpacked/package"
+    elif [ -d "${PACKAGE_DIR:-}" ]; then
+      SOURCE_ROOT="$TOOLKIT_TEMP/package"
+      cp -RP "$PACKAGE_DIR/." "$SOURCE_ROOT"
+      SOURCE_KIND="installer folder"
+      source_hash "$SOURCE_ROOT"
     else
-      # Option B (fallback): the exact tag refs/tags/<version> (no "v" prefix), never a same-named branch
-      mkdir "$TOOLKIT_TEMP/git" && git -C "$TOOLKIT_TEMP/git" init -q
+      # Exact tag only (no "v" prefix).
+      mkdir "$TOOLKIT_TEMP/git"
+      git -C "$TOOLKIT_TEMP/git" init -q
       git -C "$TOOLKIT_TEMP/git" fetch --depth 1 https://github.com/ninjasitm/ai-assisted-dev-toolkit.git "refs/tags/<version>:refs/tags/<version>"
       git -C "$TOOLKIT_TEMP/git" -c advice.detachedHead=false checkout --detach "refs/tags/<version>"
       SOURCE_ROOT="$TOOLKIT_TEMP/git"
@@ -72,9 +92,9 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
     fi
     ```
 
-    **Source availability gate:** If `npm pack` and the exact tag fetch both fail (the version is unpublished and the tag is missing), **STOP** before diff/apply/version marking. Do not fall back to the default branch, another version, or an older major, and do not publish anything to unblock this task; ask for an available source version.
+    **Source availability gate:** If none of these sources can supply the version, **STOP** before diff/apply/version marking and ask for the path of the `.tgz` they installed from. Do not fall back to the default branch, another version, or an older major, and do not publish anything to unblock this task.
 
-    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-assisted-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it (its **Layout** bullet), which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: local archive SHA-256, npm `npm view "nitm-ai-assisted-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
+    **Source identity gate (before any command runs from the source):** Record the source kind, and the `name` and `version` from `$SOURCE_ROOT/package.json` (`name` must be `nitm-ai-assisted-dev-toolkit`, `version` must equal the target). Confirm `$SOURCE_ROOT/bin/cli.js` exists. Resolve the layout as step 5 defines it (its **Layout** bullet), which is the same rule the CLI uses. The source must contain `$SOURCE_ROOT/src/repo/` or `$SOURCE_ROOT/src/monorepo/` for that layout. If any check fails or a value cannot be parsed, **STOP**; do not diff, apply, or mark the version. Record the identity for reuse: local archive SHA-256, local folder tree SHA-256, npm `npm view "nitm-ai-assisted-dev-toolkit@<version>" dist.integrity`, or tag `git -C "$TOOLKIT_TEMP/git" rev-parse "refs/tags/<version>^{commit}"`. Keep the temp source until the terminal cleanup. If it is missing on resume, fetch again and compare with the recorded identity; a mismatch or unavailability is **STOP**.
 
     **Source version gate (before diff/apply/version marking):** Read the `version` field in `$SOURCE_ROOT/package.json` and parse it as SemVer. The fetched version must equal the target version exactly, its major must be greater than or equal to the installed major from `.toolkit-version`, and it must not be older than the installed `.toolkit-version`. If any check fails, or a version is unknown or unparseable, **STOP** without diffing, applying changes, or updating the marker. Never auto-downgrade, and never hard-code a major. A missing marker is not an unknown version: with no `.toolkit-version` (only from `bootstrap.md`), skip the two comparisons with it.
 
