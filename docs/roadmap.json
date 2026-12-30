@@ -460,6 +460,38 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-13",
+      "title": "Review requests come with the thing to review (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Every card that asks the user to review something opens it from the card: image, document, mockup or a page of the app. An agent can't ask for a review without naming what to open and what to check",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "When a mockup or the app has to run first, the card offers to start it from the job's own worktree and ports, shows when it is ready or why it failed, and opens it at the right page. It says so when it is already running",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The user answers on the same card after looking, and what was started for the review is stopped once it is no longer needed. When the panel runs on another computer, the card only offers what can be opened from there",
+          "dependsOn": [
+            "P-2"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
