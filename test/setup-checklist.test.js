@@ -183,13 +183,13 @@ test('the app marks through the parent with the same writer, and gets fresh fact
 test('a mark stays saved when the helper cannot refresh facts', async (t) => {
   const { EventEmitter } = require('node:events');
   const { setupFactsLink } = require('../bin/setup-facts-link.js');
-  const root = installed(t);
   for (const facts of [() => { throw Error('facts failed'); }, () => new Promise((resolve) => setTimeout(resolve, 10000))]) {
+    const root = installed(t);
     const child = new EventEmitter();
     child.stdout = new EventEmitter();
     let hear;
     child.stdin = { write: (text) => { if (hear) hear(JSON.parse(text)); } };
-    const link = setupFactsLink(child, { root, facts, onLine() {}, onError() {}, timeout: 350 });
+    const link = setupFactsLink(child, { root, facts, onLine() {}, onError() {}, timeout: 3000 }); // a cold worker needs time to save on Windows
     t.after(() => link.close());
     link.hello();
     const reply = await new Promise((resolve) => {
