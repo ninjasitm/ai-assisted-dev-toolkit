@@ -6,7 +6,7 @@
 
 ## Small-fix rule (read first)
 
-**Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards. Stricter project rules win. Anything larger: [implement](src/repo/.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
+**Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards. Stricter project rules win. Anything larger: [implement](.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
 
 ## Overview
 

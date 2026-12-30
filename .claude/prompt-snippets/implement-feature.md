@@ -38,7 +38,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    c. **Delivery loop for the task** (implement.md steps 2–5; no D here). The builder updates the docs the task requires: `README.md` (setup, commands, env vars), `CHANGELOG.md` `[Unreleased]`, and a feature `spec.md`/`plan.md` only if one exists. A parked mandatory task is never ticked or reported complete.
 
-   d. **Commit the Task** (coordinator only, after acceptance): follow the Commit rule in [implement.md](implement.md), with the task's accepted paths.
+   d. **Commit the Task** (coordinator only, after acceptance and explicit user commit approval): follow the Commit rule in [implement.md](implement.md), with the task's accepted paths.
 
    ```bash
    git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"
@@ -58,16 +58,16 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    a. **Final Validation**: run the project's full required regression checks once on the final integrated tree. All must pass. Any edit after this run requires revalidation.
 
-   **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
+   **Each commit, push, PR creation and deployment requires the user's separate explicit approval; tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
 
    b. **Commit and push**: commit still-uncommitted accepted changes once, by path (skip when nothing is staged; no repair-only commits).
 
    ```bash
-   git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"   # only when there are uncommitted accepted changes
-   git push -u origin feature/{{FEATURE_NAME}}   # only if authorized
+   git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"   # only with explicit user commit approval
+   git push -u origin feature/{{FEATURE_NAME}}   # only with separate explicit user push approval
    ```
 
-   If PR creation is authorized, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
+   If the user explicitly approves PR creation, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
 
 7. **Report Status**: tasks accepted, blocked or awaiting decision; feature verdict `ACCEPTED`, `BLOCKED` or `NOT ACCEPTED` with open items; PR URL only when accepted.
 

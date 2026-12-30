@@ -5,6 +5,8 @@ description: Use when starting feature work that needs isolation from current wo
 
 # Using Git Worktrees
 
+Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; each commit, push, PR, merge, release and deploy needs the user's own explicit approval, never Oracle's or another agent's.
+
 Announce at start: "I'm using the using-git-worktrees skill to set up an isolated workspace."
 
 ## Choose the directory
@@ -19,7 +21,7 @@ Announce at start: "I'm using the using-git-worktrees skill to set up an isolate
 git check-ignore -q .worktrees
 ```
 
-If not, add `.worktrees/` to the repo-root `.gitignore` and commit only that file, by exact path, on the default branch first. The global directory needs no check.
+If not, ask before adding `.worktrees/` to the repo-root `.gitignore`; commit only that file, by exact path, on `dev` only after the user's explicit commit approval and applicable checkpoints. The global directory needs no check.
 
 ## Create
 
@@ -45,11 +47,11 @@ Ready to implement <feature-name>
 Always remove merged worktrees, only after the merge is confirmed. From the main working tree:
 
 ```bash
-base=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@'); base=${base:-main}
+base=dev
 git branch --merged "$base" | grep <feature-branch>
 git worktree remove <worktree-path>
 git branch -d <feature-branch>
-git push origin --delete <feature-branch>   # if it was pushed
+# Remote branch deletion is a separate destructive action; ask the user first.
 git worktree list
 git worktree prune                          # entries whose directories were deleted by hand
 ```

@@ -20,7 +20,7 @@ C and D apply only when there is an accepted spec or plan. Supplied-only tasks a
 
 ## Independence and Oracle
 
-- Oracle steers: it runs only goal-fit checks A, B, and C, read-only. It never runs D, code review or the post-build check, and never approves a human gate, scope expansion, publication or merge. In a `/nitm:autonomously` run a separate, fresh Oracle session may also decide; it never decides on its own check.
+- Oracle steers: it runs only goal-fit checks A, B, and C, read-only. It never runs D, code review or the post-build check, and never approves or decides a human gate, scope expansion, publication or merge, including in an autonomous run.
 - When Oracle is not available read-only, a fresh independent reviewer runs the goal-fit check. With no independent checker or reviewer, the caller reports `BLOCKED: no independent reviewer`: that acceptance stops; unrelated authorized work continues.
 - The checker is read-only and independent: it edits, stages and authors nothing (a planner authors revisions), and self-review or one session playing every role does not count. Review the current artifacts from scratch on every run, including resumed runs. Human spec and plan confirmation stays separate and mandatory. No check replaces it.
 

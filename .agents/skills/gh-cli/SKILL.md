@@ -5,13 +5,15 @@ description: Manage GitHub Issues and Pull Request review threads from the comma
 
 # GitHub Issues & PR Review CLI
 
+Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; each commit, push, PR, merge, release, deploy, GitHub reply and resolution needs the user's own explicit approval, never Oracle's or another agent's.
+
 ## Project context
 
 Before project-specific operations, read the applicable `AGENTS.md` files (including the affected app or package), the project's `issue-tracker` skill and any `devops-config` or equivalent file if present, linked or not. Repository host, issue tracker and CI are separate roles (e.g. GitHub repository, Jira issues); use the right tool for each. If sources disagree, ask; never silently take the nearest. With no project context, give generic help; act on a target the user names only as session permissions allow, otherwise ask for it. Never reuse another project's values.
 
 Use `gh` when GitHub MCP tools are unavailable or failing, or for batch work. Check `gh auth status` (else `gh auth login`); `gh <command> --help` lists flags.
 
-**Remote writes** (create, edit, comment, resolve, transition, merge, close, delete, push, run) need a user request or an accepted step that covers them; reading does not.
+**Remote writes** (create, edit, comment, resolve, transition, merge, close, delete, push, run) need the user's explicit authorization for the action; reading does not.
 
 ## Issues
 
@@ -49,7 +51,7 @@ gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "PRRT_
 gh api repos/OWNER/REPO/pulls/123/reviews -X POST -f event="COMMENT" -f body="..."
 ```
 
-After fixes, once the push is authorized: push, then reply to and resolve only threads whose concern the pushed change really fixed, without asking again. Leave the others open and say why. A review submission follows the remote-write rule.
+After fixes, obtain separate explicit user approvals for the push, each reply and each resolution; address only threads whose concern the pushed change really fixed. Leave the others open and say why. A review submission follows the remote-write rule.
 
 ## Troubleshooting
 

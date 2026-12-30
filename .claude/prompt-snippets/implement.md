@@ -85,9 +85,9 @@ A `not verified` result loops back to repair only when the missing piece is code
 
 ### Commit (only when the calling flow asks)
 
-The loop never commits by itself. The calling command decides whether accepted work is committed, and only if the user has not asked otherwise. Pending human QA blocks acceptance, completion, and merge of the affected work; it neither grants nor removes a commit or push that the calling flow or an explicit checkpoint authorizes. When it does commit:
+The loop never commits by itself. A commit needs the user's own explicit approval and the applicable maintainer checkpoints in `AGENTS.md`; a calling flow or another agent cannot grant it. Pending human QA blocks acceptance, completion, and merge of the affected work. When an approved commit proceeds:
 
-- The coordinator is the sole owner of the index, the commits, and the task ticks. Workers never stage, commit, or tick. A commit needs the calling flow's authorization and an accepted task; integration writes run one at a time.
+- The coordinator is the sole owner of the index, the commits, and the task ticks. Workers never stage, commit, or tick. A commit needs the user's approval and an accepted task; integration writes run one at a time.
 - Take changed paths from all the task's reconciled lane reports and check each against the baseline.
 - Check each git command's exit status first; a failure parks the commit and is never read as an empty result. Before staging, the index must be empty: `git diff --cached --name-only` exits 0 and prints nothing. Otherwise park the commit as blocked and report those foreign paths. Do not clear, unstage, or restage them.
 - Stage accepted paths by name, never `git add -A` or a preexisting or foreign change. Then `git diff --cached --name-only` must list exactly the accepted paths, and `git diff --cached --binary` must contain only the accepted changes (compare with the reviewed diff and baseline copies, so a preexisting hunk in a shared file is caught). On mismatch park the commit, leave the index, report. Commit only after both checks pass.

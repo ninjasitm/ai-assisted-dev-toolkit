@@ -13,7 +13,7 @@ In a monorepo, identify each affected app or package, read its applicable `AGENT
 
 A fresh reviewer that did not write the change catches what the author can't; reviewing your own work doesn't count.
 
-1. Name the scope: `BASE_SHA` (the commit before the work, such as `git rev-parse HEAD~1` or `origin/main`), `HEAD_SHA` (`git rev-parse HEAD`), and this work's untracked files. Uncommitted work is part of the scope: the SHA range alone misses it.
+1. Name the scope: `BASE_SHA` (the commit before the work, such as `git rev-parse HEAD~1` or `origin/dev`), `HEAD_SHA` (`git rev-parse HEAD`), and this work's untracked files. Uncommitted work is part of the scope: the SHA range alone misses it.
 2. Dispatch a reviewer subagent with [code-reviewer.md](code-reviewer.md), filled in.
 3. Fix Critical issues immediately and Important ones before proceeding; note Minor ones. If the reviewer is wrong, push back with code or tests that show it (`receiving-code-review` covers feedback you receive).
 
