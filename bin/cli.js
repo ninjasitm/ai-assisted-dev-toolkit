@@ -1083,7 +1083,7 @@ function cmdHooks(cwd, flags) {
     info('They check workflow steps, deliver your app answers at once and show notices.');
     info('Teammates get them if .nitm/toolkit.json is committed. Restart ' + [openCode && 'OpenCode', claude && 'Claude Code'].filter(Boolean).join(' and ') + ' afterwards.');
     if (openCode && unknown) warn('Could not check setup plugin registration; check your OpenCode configuration.');
-    else if ((openCode && !registered) || (inClaude?.active === false && /not registered/.test(inClaude.text))) info(`To add the setup plugin, run: npx ${PKG_NAME} patch --setup-plugin project`);
+    else if ((openCode && !registered) || (inClaude?.present === false && /not registered/.test(inClaude.text))) info(`To add the setup plugin, run: npx ${PKG_NAME} patch --setup-plugin project`);
     for (const [index, scope] of openCode ? scopes.entries() : []) {
       const match = scope.entry && new RegExp(`^${PKG_NAME}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`).exec(scope.entry);
       if (match && compareVersions(match[1], packageVersion()) < 0) {

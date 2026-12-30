@@ -2,11 +2,10 @@
 // that must outlive one is the engine's record, a transition marker, or a small
 // private file under <user config>/nitm/claude. Policy is the engine's.
 //
-// A session is refused only on evidence of a job: the engine's record of it or a
-// marker left by a transition nobody reported, its own or its chat's. A failure
-// alone never refuses.
+// A session is refused only when something says it has a job, its own or its chat's
+// (jobState in recognition.mjs). A failure alone never refuses.
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { readdirSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { createHash, randomBytes } from "node:crypto"
 import { createRequire } from "node:module"
 import path from "node:path"
@@ -19,6 +18,7 @@ const POLL_MS = 5000
 const START_MS = 8000 // the session start hook speaks first
 const WATCH_MS = 43_140_000 // just under the 12 hours in hooks/claude.json
 const MAX_FAILURES = 5
+const MAX_INPUT = 32 << 20 // of one event, which holds a whole new file
 const MAX_LINE = 200
 const PACKAGE = "nitm-ai-assisted-dev-toolkit"
 const FILES = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
@@ -26,22 +26,46 @@ const SHELLS = ["Bash", "PowerShell", "Monitor"]
 
 const UNREAD = "This call could not be read, so it was not run. Write it differently and try again."
 const SWITCH_WAIT = "A finished job step could not be reported to the nitm engine, so this step was not run. Try it again; if it keeps failing, make sure the engine is installed."
-const LOST = "A Factory step in this chat ended before its result was seen, so its job cannot be checked. Run `/nitm:factory start <job>` to continue it. If that step never ran, use a new chat or `/clear`."
 const DOWN = "The job gate could not be checked. Make sure the nitm engine is installed, or ask the user to run `nitm factory unbind <job>` in their terminal."
+const LARGE = "This call is too large to check (over 32 MB), so it was not run. Make the change in smaller steps, or ask the user to do it in their terminal."
+const UNSAVED = "The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory private (mode 700) and writable, and try it again."
 const UNSURE = "this chat's Factory job could not be looked up, so it was treated as having none."
 
 class Refusal extends Error {}
 
+// One event. Above the limit only its start is kept, which names the chat and comes
+// before anything the call contains; the rest is read and dropped.
 async function readInput() {
-  let text
-  try { text = readFileSync(0, "utf8") } catch {
-    // Not every kind of pipe can be read at once.
-    const chunks = []
-    for await (const chunk of process.stdin) chunks.push(chunk)
-    text = Buffer.concat(chunks).toString("utf8")
+  const chunks = []
+  let size = 0
+  const take = (chunk) => { if ((size += chunk.length) <= MAX_INPUT || !chunks.length) chunks.push(chunk) }
+  try {
+    for (const buffer = Buffer.allocUnsafe(1 << 16); ;) {
+      const read = readSync(0, buffer)
+      if (!read) break
+      take(Buffer.from(buffer.subarray(0, read)))
+    }
+  } catch (error) {
+    if (error.code !== "EOF") for await (const chunk of process.stdin) take(chunk) // not every pipe can be read at once
   }
-  const input = JSON.parse(text)
-  return input && typeof input === "object" && typeof input.session_id === "string" && input.session_id && input.session_id.length <= 200 ? input : undefined
+  const large = size > MAX_INPUT
+  const input = large ? opening(chunks[0].toString("utf8")) : JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  if (!input || typeof input !== "object" || !isText(input.session_id)) return undefined
+  // A field of the wrong type is not used. Before a call that counts as unreadable.
+  const odd = Object.entries(TYPES).filter(([name, fits]) => input[name] != null && !fits(input[name])).map(([name]) => name)
+  const incomplete = !large && input.hook_event_name === "PreToolUse" && (input.tool_name === undefined || input.tool_input === undefined)
+  return { ...input, ...Object.fromEntries(odd.map((name) => [name, undefined])), odd: odd.length > 0 || incomplete, large }
+}
+
+const isText = (value) => typeof value === "string" && value.length > 0 && value.length <= 256
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value)
+const TYPES = {
+  hook_event_name: isText, tool_name: isText, tool_use_id: isText, agent_id: isText, agent_type: isText, prompt_id: isText, source: isText,
+  cwd: (value) => typeof value === "string", error: (value) => typeof value === "string", tool_input: isObject,
+}
+function opening(text) {
+  const head = text.split('"tool_input"')[0]
+  return Object.fromEntries([...head.matchAll(/"(session_id|hook_event_name|agent_id|tool_name)":\s*"([^"\\]{1,256})"/g)].map(([, name, value]) => [name, value]))
 }
 
 // `home` and the times are for tests.
@@ -71,6 +95,7 @@ export async function main(mode, options = {}) {
   setTimeout(giveUp, options.deadlineMs ?? DEADLINE_MS)
   try {
     Object.assign(chat, await prepare(chat))
+    if ((input.odd || input.large) && input.hook_event_name !== "PreToolUse") return answer()
     const handler = { PreToolUse: before, PostToolUse: after, PostToolUseFailure: after, PermissionDenied: denied, SessionStart: started, SessionEnd: (at) => drop(at, "watch") }[input.hook_event_name]
     answer(await handler?.(chat))
   } catch (error) {
@@ -90,14 +115,14 @@ async function prepare({ input, directory, options }) {
   const configDir = lib.userConfigDir()
   const main = input.session_id
   // The type of a call without an agent ID is the chat's own (`--agent`).
-  const agent = typeof input.agent_id === "string" && input.agent_id ? input.agent_id : undefined
+  const agent = input.agent_id
   let file
   const engine = async () => file ??= (await import("./engine.mjs")).findEngine({ directory, home: options.home }) ?? null
   return {
     lib, configDir, main, agent, engine,
     ids: agent ? [`${main}.${agent}`, main] : [main], // whose job counts, nearest first
     repo: lib.repoOf(directory),
-    private: path.join(configDir, "nitm", "claude", lib.short(main)),
+    folder: ["claude", lib.short(main)],
     ask: async (args, cwd, request) => {
       const found = await engine()
       return found ? (await lib.askEngine({ file: found, args, cwd, request: { schemaVersion: 1, ...request } }))?.reply : undefined
@@ -107,39 +132,29 @@ async function prepare({ input, directory, options }) {
 
 // ---- private state ---------------------------------------------------------
 
-function keep(chat, name, value) {
-  mkdirSync(chat.private, { recursive: true, mode: 0o700 })
-  const temporary = path.join(chat.private, `.${randomBytes(8).toString("hex")}`)
-  try {
-    writeFileSync(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 })
-    renameSync(temporary, path.join(chat.private, name))
-  } finally { rmSync(temporary, { force: true }) }
-}
-const kept = (chat, prefix) => { try { return readdirSync(chat.private).filter((name) => name.startsWith(prefix)) } catch { return [] } }
-const drop = (chat, name) => rmSync(path.join(chat.private, name), { force: true })
-const readKept = (chat, name) => { try { return JSON.parse(readFileSync(path.join(chat.private, name), "utf8")) } catch { return undefined } }
+// <config>/nitm/claude/<chat>. Not used at all unless it is this user's own.
+const folder = (chat, create) => chat.lib.privateFolder(chat.configDir, chat.folder, create)
+const keep = (chat, name, value) => chat.lib.writePrivate(chat.configDir, chat.folder, name, value)
+const kept = (chat, prefix) => { try { return readdirSync(folder(chat)).filter((name) => name.startsWith(prefix)) } catch { return [] } }
+const drop = (chat, name) => { try { rmSync(path.join(folder(chat), name), { force: true }) } catch {} }
+const readKept = (chat, name) => { try { return JSON.parse(chat.lib.readSmall(path.join(folder(chat), name))) } catch { return undefined } }
 
 // True the first time, until the next session start.
 function once(chat, name) {
   try {
-    mkdirSync(chat.private, { recursive: true, mode: 0o700 })
-    writeFileSync(path.join(chat.private, `said-${name}`), "", { flag: "wx", mode: 0o600 })
+    writeFileSync(path.join(folder(chat, true), `said-${name}`), "", { flag: "wx", mode: 0o600 })
     return true
   } catch { return false }
 }
 
 // ---- evidence and binding ----------------------------------------------------
 
-// Whether the disk says so; what cannot be read is no evidence, only a notice.
-function evidence(chat, id, repo) {
-  try {
-    const found = repo ? chat.lib.onDisk(repo, chat.configDir, id) : chat.lib.onDiskAnywhere(chat.configDir, id)
-    if (found) chat.job = true
-    return found
-  } catch {
-    chat.unsure = true
-    return false
-  }
+// What is known of the job of the chat, or of this subagent.
+function know(chat, id, repo) {
+  const known = chat.lib.jobState({ repo, configDir: chat.configDir, sessionID: id })
+  if (known.state !== "none") chat.job = true
+  else if (known.failed) chat.unsure = true
+  return known
 }
 
 // Reports finished transitions the engine has not answered for, oldest first.
@@ -147,12 +162,12 @@ function evidence(chat, id, repo) {
 async function settle(chat, id, repo) {
   const { lib, configDir } = chat
   let said = true
-  const open = lib.readMarkers(repo, configDir, id).filter(({ value }) => lib.isId(value.receipt?.job) && lib.isId(value.receipt.incarnation) && Number.isSafeInteger(value.number))
+  const open = lib.readMarkers(repo, configDir, id).filter(({ value }) => lib.reported(value))
   for (const { name, value } of open.sort((a, b) => a.value.number - b.value.number)) {
     const reply = await chat.ask(["factory", "delivery"], lib.mainOf(repo), { op: "bind", session: id, ...value.receipt, last: value.number })
     if (reply?.outcome !== "ok" && reply?.outcome !== "refused") return false
     said = reply.outcome
-    lib.settleMarkers(repo, configDir, id, { name, last: value.number, bound: said === "ok" })
+    lib.settleMarker(repo, configDir, id, name, said === "ok")
   }
   return said
 }
@@ -170,7 +185,7 @@ async function ownQuestions(chat) {
 // The job the engine has this chat (or subagent) on, or undefined.
 async function boundJob(chat) {
   for (const id of chat.ids) {
-    if (!chat.repo || !evidence(chat, id, chat.repo)) continue
+    if (!chat.repo || know(chat, id, chat.repo).state !== "job") continue
     const file = await chat.engine()
     if (!file) return undefined
     const reply = await chat.lib.askGate({ file, cwd: chat.repo.root, request: { schemaVersion: 1, sessionID: id, action: "binding", paths: [] } })
@@ -199,7 +214,7 @@ const transitions = (chat, call) => call.tool === "shell" && chat.lib.shellComma
 
 async function before(chat) {
   const { input, lib, configDir, directory } = chat
-  const call = neutral(input)
+  const call = neutral(input) ?? (input.odd ? { tool: "unknown", input: {} } : undefined)
   if (!call) return
   const cwd = typeof input.cwd === "string" ? input.cwd : directory
   const planOf = lib.createPlanner({ directory, configDir, baseOf: () => cwd, deployerOf: () => {
@@ -208,12 +223,12 @@ async function before(chat) {
   } })
   let plan
   try {
-    if (call.broken) throw new Error("unreadable call")
+    if (call.broken || input.odd || input.large) throw new Error("unreadable call")
     plan = await planOf(call)
   } catch (error) {
     // Its repository cannot be told, or what it does: not let past a job.
     const unreadable = error instanceof lib.Unreadable
-    if (chat.ids.some((id) => evidence(chat, id, unreadable ? null : chat.repo))) throw new Refusal(unreadable ? error.message.replace(/^nitm: /, "") : UNREAD)
+    if (chat.ids.some((id) => know(chat, id, unreadable ? null : chat.repo).state !== "none")) throw new Refusal(unreadable ? error.message.replace(/^nitm: /, "") : input.large ? LARGE : UNREAD)
     if (unreadable) chat.unsure = true
   }
   if (plan?.denied) throw new Refusal(plan.denied)
@@ -223,18 +238,23 @@ async function before(chat) {
 }
 
 async function check(chat, { repo, cwd, extra }) {
-  const { input, lib, configDir } = chat
-  const callID = typeof input.tool_use_id === "string" && /^[\x21-\x7e]{1,256}$/.test(input.tool_use_id) ? input.tool_use_id : undefined
+  const { input, lib } = chat
+  const callID = input.tool_use_id && /^[\x21-\x7e]{1,256}$/.test(input.tool_use_id) ? input.tool_use_id : undefined
   for (const id of chat.ids) {
-    if (!evidence(chat, id, repo)) continue
-    if (!(await settle(chat, id, repo))) throw new Refusal(SWITCH_WAIT)
+    let known = know(chat, id, repo)
+    if (known.why === "untold") {
+      if (!(await settle(chat, id, repo))) throw new Refusal(SWITCH_WAIT)
+      known = know(chat, id, repo)
+    }
+    if (known.state === "none") continue
+    if (known.state === "unclear") throw new Refusal(known.why === "lost" ? lib.LOST : known.why === "untold" ? SWITCH_WAIT : DOWN)
     const file = await chat.engine()
     if (!file) throw new Refusal(DOWN)
     const reply = await lib.askGate({ file, cwd, request: { schemaVersion: 1, sessionID: id, ...extra, call: callID } })
     if (reply.decision === "allow") return
     if (reply.decision === "unbound") continue
     if (reply.decision === "refuse") throw new Refusal(reply.next || "This step is not allowed yet. Resume the job to see the next one.")
-    throw new Refusal(reply.next ? (lib.readMarkers(repo, configDir, id).length ? LOST : reply.next) : DOWN)
+    throw new Refusal(reply.next || DOWN)
   }
 }
 
@@ -247,14 +267,19 @@ async function begin(chat, call, cwd) {
   }
   const repo = lib.transitionRepo(call.input, cwd)
   if (!repo) return
+  if (!input.tool_use_id) throw new Refusal(UNREAD)
   const [id] = chat.ids
+  try { lib.readMarkers(repo, configDir, id) } catch { throw new Refusal(UNSAVED) }
   if (!(await settle(chat, id, repo))) throw new Refusal(SWITCH_WAIT)
   const reply = await chat.ask(["factory", "delivery"], repo.root, { op: "number", session: id })
   if (reply?.outcome !== "ok" || !Number.isSafeInteger(reply.number) || reply.number < 0) {
     throw new Refusal("The job of this chat could not be checked, so the transition was not run. Make sure the nitm engine is installed and try it again.")
   }
-  try { lib.writeMarker(repo, configDir, id, lib.markerOf(id, String(input.tool_use_id)), { number: reply.number, cwd: repo.root }) } catch {
-    throw new Refusal("The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory writable and try it again.")
+  // Claude Code tells of most ends, but not of Esc or a refused permission: the next
+  // prompt does. Without prompt IDs every earlier one is taken to be over.
+  const running = ({ value }) => !value.over && value.turn !== undefined && value.turn === input.prompt_id
+  try { lib.beginMarker(repo, configDir, id, lib.markerOf(id, input.tool_use_id), { number: reply.number, cwd: repo.root, turn: input.prompt_id }, running) } catch {
+    throw new Refusal(UNSAVED)
   }
 }
 
@@ -264,12 +289,12 @@ async function begin(chat, call, cwd) {
 // marker says which checkout the transition ran in.
 function begun(chat) {
   const { lib, configDir, input, ids: [id] } = chat
-  const name = lib.markerOf(id, String(input.tool_use_id))
+  const name = lib.markerOf(id, input.tool_use_id ?? "")
   let stores = []
   try { stores = readdirSync(path.join(configDir, "nitm", "pending")) } catch {}
   for (const store of stores) {
     try {
-      const value = JSON.parse(readFileSync(path.join(configDir, "nitm", "pending", store, lib.short(id), name), "utf8"))
+      const value = JSON.parse(lib.readSmall(path.join(lib.privateFolder(configDir, ["pending", store, lib.short(id)]), name)))
       const repo = lib.repoOf(value.cwd)
       if (repo) return { name, repo, value }
     } catch {}
@@ -309,6 +334,11 @@ async function after(chat) {
   const done = lib.receipt(event)
   if (done) return finished(chat, call, done)
   if (lib.failedTransition(event)) return abandon(chat)
+  if (transitions(chat, call)) {
+    const { name, repo, value } = begun(chat) // over, and nobody saw how it ended
+    if (repo) lib.writeMarker(repo, chat.configDir, chat.ids[0], name, { ...value, over: true })
+    return
+  }
   if (event.result.output?.exitCode === 0 && lib.shellCommands(call.input.command, "/").some((command) => lib.gitCommand(command)?.verb === "commit") && await boundJob(chat)) {
     return { lines: ["before completion, update the docs or record why none are needed."] }
   }
@@ -325,13 +355,13 @@ async function finished(chat, call, done) {
   let said
   if (!done.deployQuestion) {
     // Saved before the engine hears of it. Without a number it is as old as can be.
-    lib.writeMarker(repo, configDir, id, name, { number: value?.number ?? 0, cwd: repo.root, receipt })
+    lib.writeMarker(repo, configDir, id, name, { ...value, number: value?.number ?? 0, cwd: repo.root, receipt })
     said = await settle(chat, id, repo)
   }
   await ownQuestions(chat)
   if (done.deployQuestion) return
   if (!said) return { lines: [SWITCH_WAIT] }
-  if (said === "refused") return { lines: ["it is unclear which job this chat works on. Resume the one you want with `nitm factory transition`; until then its steps are refused."] }
+  if (said === "refused") return { lines: ["it is unclear which job this chat works on. Run `/nitm:factory start <job>` for the one you want; until then its steps are refused."] }
   return { lines: [
     ...(done.stage ? [`job ${done.job} is at ${done.stage}${done.next ? `; next: ${done.next}` : ""}.`] : []),
     ...(done.acceptance === "accepted" ? [`job ${done.job} is accepted. Offer a retro.`] : []),
@@ -347,8 +377,8 @@ const look = (chat) => chat.ask(["factory", "delivery"], chat.repo.root, { op: "
 
 // Folders of chats nobody opened for a month.
 function prune(chat) {
-  const root = path.dirname(chat.private)
   try {
+    const root = path.dirname(folder(chat, true))
     for (const name of readdirSync(root)) {
       if (/^[0-9a-f]{32}$/.test(name) && Date.now() - statSync(path.join(root, name)).mtimeMs > 30 * 86_400_000) rmSync(path.join(root, name), { recursive: true, force: true })
     }
@@ -370,11 +400,12 @@ async function started(chat) {
   const plugin = require("../.claude-plugin/plugin.json").version
   if (version && older(plugin, version)) lines.push("this plugin is older than the project's toolkit. The user can run `claude plugin update nitm-setup@nitm-tools`.")
   await ownQuestions(chat)
-  const bound = evidence(chat, chat.main, repo)
-  if (bound) await settle(chat, chat.main, repo)
-  const job = bound && await boundJob(chat)
+  if (know(chat, chat.main, repo).why === "untold") await settle(chat, chat.main, repo)
+  const { why } = know(chat, chat.main, repo)
+  const job = await boundJob(chat)
+  if (why === "lost") lines.push(chat.lib.LOST)
   if (job) {
-    lines.push(`job ${job.job} is bound. Resume it with \`nitm factory transition\` before changing files.`)
+    lines.push(`job ${job.job} is bound. Run \`/nitm:factory start ${job.job}\` before changing files.`)
     const reply = await look(chat)
     if (isReady(chat, reply)) {
       lines.push(takeAnswer(reply))
@@ -401,17 +432,20 @@ async function watch(chat) {
   const { input, repo, options, main, directory } = chat
   const parent = process.ppid, until = Date.now() + (options.watchMs ?? WATCH_MS)
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  if (!repo || !evidence(chat, main, repo)) return
+  const unowned = () => kept(chat, "own-").length > 0
+  if (!repo || (know(chat, main, repo).state === "none" && !unowned())) return
   // The newest waiter of a chat is the only one.
   const token = randomBytes(8).toString("hex")
   keep(chat, "watch", token)
   if (input.hook_event_name === "SessionStart") await sleep(options.startMs ?? START_MS)
-  for (let failures = 0; Date.now() < until && readKept(chat, "watch") === token && alive(parent) && hooksState(directory).enabled; await sleep(options.pollMs ?? POLL_MS)) {
-    const reply = await look(chat)
+  const goesOn = () => Date.now() < until && readKept(chat, "watch") === token && alive(parent) && hooksState(directory).enabled
+  for (let failures = 0; goesOn(); await sleep((options.pollMs ?? POLL_MS) * (failures < MAX_FAILURES ? 1 : 12))) {
+    // A question the engine has no owner for is not one it would tell this chat of.
+    await ownQuestions(chat)
+    const asked = unowned(), reply = await look(chat)
     if (isReady(chat, reply)) return once(chat, answered(reply)) ? takeAnswer(reply) : undefined
-    if (reply?.outcome === "ok" && reply.status !== "pending") return
-    failures = reply?.outcome === "ok" ? 0 : failures + 1
-    if (failures >= MAX_FAILURES) return
+    failures = reply?.outcome === "ok" && !asked ? 0 : failures + 1
+    if (!asked && (failures ? failures >= MAX_FAILURES : reply.status !== "pending")) return
   }
 }
 

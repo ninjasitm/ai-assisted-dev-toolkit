@@ -3,26 +3,18 @@
 // thing, its toolkit version: never a path or a command, and PATH isn't searched.
 
 import { createHash } from "node:crypto"
-import { constants, closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync } from "node:fs"
+import { lstatSync, readdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { userInfo } from "node:os"
 import path from "node:path"
-import { mainOf, repoOf } from "./recognition.mjs"
+import { mainOf, readSmall, repoOf } from "./recognition.mjs"
 
 const { toolkitRecord } = createRequire(import.meta.url)("./strict-json.js")
 const OS = { linux: "linux", darwin: "darwin", win32: "windows" }
 const ARCH = { x64: "amd64", arm64: "arm64" }
 const VERSION = /^\d+\.\d+\.\d+[0-9A-Za-z.+-]{0,48}$/
 
-// A small ordinary file, never through a link.
-function small(file, limit = 1 << 20) {
-  const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0))
-  try {
-    const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.size > limit) throw new Error("not a small file")
-    return readFileSync(fd, "utf8")
-  } finally { closeSync(fd) }
-}
+const small = (file, limit = 1 << 20) => readSmall(file, limit)
 const attempt = (work) => { try { return work() } catch { return undefined } }
 
 // The toolkit version this project records, and whether it uses the global install.
@@ -43,7 +35,9 @@ export function projectToolkit(directory, home) {
   return { global, version: typeof version === "string" && VERSION.test(version) ? version : undefined }
 }
 
-// Every folder from the home down has to be this user's own, and no link.
+// Every folder from the home down has to be this user's own, and no link. On Windows
+// Node cannot tell the owner or the permissions: there the user profile protects the
+// file, and the digest, checked right before it is run, says which bytes it has.
 function trusted(home, file, platform) {
   const uid = process.getuid?.()
   let current = home

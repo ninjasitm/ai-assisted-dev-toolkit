@@ -1397,7 +1397,7 @@ test('a switch the engine refuses is not announced; the agent is told how to set
   const refused = { outcome: 'refused', code: 'unclear' };
   for (let n = 0; n < 2; n++) {
     const said = await transition(refused);
-    assert.match(said, /unclear which job this session works on.*Resume the one you want with `nitm factory transition`/);
+    assert.match(said, /unclear which job this session works on.*Run `\/nitm:factory start <job>`/);
     assert.doesNotMatch(said, /at build|accepted|is bound/);
   }
   await plugin.dispose();

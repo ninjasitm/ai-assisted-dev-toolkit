@@ -266,7 +266,7 @@ After `install`, ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`. Each
 
 ### Setup plugin (OpenCode, Claude Code, Codex)
 
-The setup plugin adds only a skill, `nitm-project-setup`, unless this project turns hooks on (see Hooks below); after adding it, say "Use nitm-project-setup here". Workflow skills are installed in each project. Add it with the tool's own command:
+The setup plugin registers a setup skill, `nitm-project-setup`, and runtime hooks, which act only in a project that has them on (see Hooks below). Prefer project scope for Claude Code. After adding it, say "Use nitm-project-setup here". Workflow skills are installed in each project. Add it with the tool's own command:
 
 ```bash
 opencode plugin add nitm-ai-assisted-dev-toolkit@7.0.0
@@ -278,7 +278,7 @@ codex plugin marketplace add ninjasitm/ai-assisted-dev-toolkit
 codex plugin add nitm-setup@nitm-tools
 ```
 
-Or let the installer do it: `install`, `patch` and `upgrade` take `--setup-plugin project|global|none`. `global` adds only a setup skill to all your projects; it is not `--mode global`, which installs the workflow content globally. In a terminal the command shows the preview and asks once (default no). Elsewhere, preview first and apply with the token. The token covers the whole run (release, layout, flags, target and reviewed files), not only the plugin step:
+Or let the installer do it: `install`, `patch` and `upgrade` take `--setup-plugin project|global|none`. `global` registers it for all your projects; it is not `--mode global`, which installs the workflow content globally. In a terminal the command shows the preview and asks once. Elsewhere, preview first and apply with the token. The token covers the whole run (release, layout, flags, target and reviewed files), not only the plugin step:
 
 ```bash
 npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --dry-run
@@ -292,7 +292,7 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 | Codex | the two commands above | skipped: Codex installs plugins per user only; the global command is printed |
 
 - It applies to each selected tool whose CLI is installed, and reports each one. One failing does not undo setup or the others.
-- Project registrations are shared with teammates if the files are committed. Once a project is set up, a project registration adds little.
+- Project registrations are shared with teammates if the files are committed. It also gives them the hooks, if the project has those on.
 - `.nitm/toolkit.json` may be committed, so it records only the project choice and project registrations. A registration for all your projects is read from the tool itself. The toolkit never removes it: `none` and a switch to `project` report it and print the command to run.
 - `none` removes only what this project added. A switch from `project` to `global` removes the project registration first. Marketplaces stay configured. Without the flag nothing is registered or removed; `doctor` reports the current state.
 - `patch` and `upgrade` move the project's own recorded OpenCode entry to the new version only when you confirm it: answer yes in a terminal, or apply the `--dry-run` token with `--expect`. Otherwise the rest of the run goes ahead and the pin stays. For an entry for all your projects they print the `opencode plugin add` command to run.
@@ -301,19 +301,21 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 
 **Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
 
-**Hooks** (OpenCode and Claude Code) are off by default. `npx nitm-ai-assisted-dev-toolkit hooks on` sets `"hooks": true` in this project's `.nitm/toolkit.json`; `hooks off` sets it to `false` and `hooks status` shows it, and whether Claude Code's installed copy of the plugin has them. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change. The installer never asks; bootstrap does.
+**Hooks** (OpenCode and Claude Code) act only in a project whose `.nitm/toolkit.json` says `"hooks": true`; an explicit `false` stays off. `npx nitm-ai-assisted-dev-toolkit hooks on` and `hooks off` set it. `hooks status` shows it and, when hooks are on, whether the plugin is registered in Claude Code and its installed copy has the hooks; when they are off it doesn't look. To see that Claude Code really loaded them, restart it and open `/hooks`. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change.
 
 | With hooks on | OpenCode | Claude Code |
 | --- | --- | --- |
 | A chat with a Factory job is stopped before a step its job does not allow yet: file changes, push, pull request, publish, deploy. Its subagents too | yes | yes |
-| An answer given in the app reaches the chat at once | sent into the chat | the chat is woken and takes it with `nitm factory wait`; until then the app shows it as not picked up |
+| An answer given in the app reaches an idle, open chat at once | sent into the chat | the chat is woken and takes it with `nitm factory wait`; until then the app shows it as not picked up. Not in `claude -p` |
 | Reminders: the job at the start of a session, docs after a commit, approvals after a Spec or Plan change | yes | yes |
 | Local usage counts (only if Analytics is on) and context advice | yes | not included |
 
-- A chat without a job is never stopped because the engine is missing, slow or broken. A chat with a job is, for those steps only. If a job step ended before its result was seen, the chat says how to continue.
+- A chat without a job is never stopped because the engine is missing, slow or broken. A chat with a job is, for those steps only. If a job step ended before its result was seen (Esc, a time-out, or No to its permission prompt), it is unclear which job the chat works on: file changes, pushes, publishing and deploys wait until `/nitm:factory start <job>`, other commands still work, and a new chat starts without a job.
+- The gate prevents mistakes; it is not a security boundary. It sees file tools and plainly written commands, not files a shell command writes, what a script does, or every PowerShell spelling. On Windows, the installed engine is checked by its digest only: its owner and permissions are not, so the user profile's own protection is what keeps others out.
 - The hooks need the engine of the project's toolkit version, which `install` and `patch` set up for your user. In Claude Code, `nitm factory transition` must run in the foreground.
 - Claude Code needs `node` on its PATH; without it each hook shows an error and nothing is checked. It starts a short `node` process for each file change, command and subagent in every project where the plugin is registered (about 25 ms with hooks off, 40 ms with hooks on), so register it per project rather than for all projects. Commands a skill runs while it loads are not checked.
-- An answer waits up to 12 hours for an open Claude Code chat; after that, or after a restart, the next session start names it.
+- A Claude Code chat waits up to 12 hours for an answer. Pressing Esc can end the waiting: it begins again after Claude's next reply, and the next session start names a waiting answer.
+- In Claude Code a call over 32 MB cannot be checked: a chat with a job is refused, any other is let through.
 - If a tool's second command fails, the report lists what completed, what did not, and how to retry or undo it.
 - OpenCode downloads the whole package (about 22 MB), runs only the plugin entry and never updates an exact version by itself. Claude Code and Codex install from the GitHub default branch, so their plugin version can differ from the installer's.
 - Before OpenCode rewrites its global config, a private copy is kept under `~/.local/state/nitm-ai-assisted-dev-toolkit/plugin-backups/`.
@@ -661,7 +663,7 @@ Default work, in this order: work already under way in this chat with its to-do 
 - A merge or deploy you did not name, or an environment marked `never`.
 - A database change that could delete data or can't be undone, a change to how an environment deploys, and another person's unreleased work reaching production.
 
-Questions arrive in your first message or under Needs you. Answer them there. Answers given in the app reach the agent during a run: in OpenCode and Claude Code with hooks on at once (see Setup plugin), elsewhere at the next check.
+Questions arrive in your first message or under Needs you. Answer them there. Answers given in the app reach the agent during a run: in an idle, open OpenCode or Claude Code chat with hooks on at once (see Setup plugin), elsewhere at the next check.
 
 **Known limits**
 

@@ -5,7 +5,10 @@
 
 import { spawn as nodeSpawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import {
+  closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  renameSync, rmSync, statSync, writeFileSync,
+} from "node:fs"
 import { homedir, userInfo } from "node:os"
 import path from "node:path"
 
@@ -104,19 +107,37 @@ export function hasRunConsent(cwd) {
 export const short = (text) => createHash("sha256").update(text).digest("hex").slice(0, 32)
 export const recordOf = (repo, configDir, sessionID) => path.join(`${storeOf(repo, configDir)}.delivery`, "bound", short(sessionID))
 
-// ---- evidence ---------------------------------------------------------------
+// ---- private files -------------------------------------------------------------
 
-// A transition leaves a marker on disk before it runs. It goes once the engine
-// has answered for the switch or the transition visibly failed, so one that is
-// left says that the session may have a job nobody reported.
-const pendingDir = (repo, configDir, sessionID) =>
-  path.join(configDir, "nitm", "pending", path.basename(storeOf(repo, configDir)), short(sessionID))
-export const markerOf = (sessionID, callID) => short(`${sessionID}\n${callID}`)
-export const isMarker = (name) => typeof name === "string" && /^[0-9a-f]{32}$/.test(name)
+// A folder below <config>/nitm that only this user can use, or null when it isn't
+// there. Throws for a link, another owner or a looser mode. Windows has no such
+// modes here: the user profile's own permissions are the protection.
+export function privateFolder(configDir, parts, create = false) {
+  let dir = path.join(configDir, "nitm")
+  if (create) mkdirSync(dir, { recursive: true, mode: 0o700 })
+  for (const part of parts) {
+    dir = path.join(dir, part)
+    if (create) try { mkdirSync(dir, { mode: 0o700 }) } catch (error) { if (error.code !== "EEXIST") throw error }
+    let stat
+    try { stat = lstatSync(dir) } catch (error) { if (error.code === "ENOENT") return null; throw error }
+    const uid = process.getuid?.()
+    if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || stat.mode & 0o077))) throw new Error("not a private folder")
+  }
+  return dir
+}
 
-export function writeMarker(repo, configDir, sessionID, name, value) {
-  const dir = pendingDir(repo, configDir, sessionID)
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
+// A small ordinary file, never through a link.
+export function readSmall(file, limit = 64 * 1024) {
+  const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile() || stat.size > limit) throw new Error("not a small file")
+    return readFileSync(fd, "utf8")
+  } finally { closeSync(fd) }
+}
+
+export function writePrivate(configDir, parts, name, value) {
+  const dir = privateFolder(configDir, parts, true)
   const temporary = path.join(dir, `.${randomBytes(8).toString("hex")}`)
   try {
     writeFileSync(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 })
@@ -124,49 +145,89 @@ export function writeMarker(repo, configDir, sessionID, name, value) {
   } finally { rmSync(temporary, { force: true }) }
 }
 
+// ---- what is known about a session's job ------------------------------------------
+
+// A transition leaves a marker on disk before it runs: { number, cwd, turn }, then
+// `over` when it ended without a visible result, or `receipt` when it is done and
+// the engine has still to be told. A marker goes only by its own outcome, or by the
+// success of a transition begun after it was over (`clears`). One that still runs
+// is never cleared by another.
+const pendingOf = (repo, configDir, sessionID) => ["pending", path.basename(storeOf(repo, configDir)), short(sessionID)]
+export const markerOf = (sessionID, callID) => short(`${sessionID}\n${callID}`)
+export const isMarker = (name) => typeof name === "string" && /^[0-9a-f]{32}$/.test(name)
+export const reported = ({ receipt, number } = {}) => isId(receipt?.job) && isId(receipt.incarnation) && Number.isSafeInteger(number) && number >= 0
+
+export const writeMarker = (repo, configDir, sessionID, name, value) => writePrivate(configDir, pendingOf(repo, configDir, sessionID), name, value)
+
+function readMarker(file) {
+  try {
+    const value = JSON.parse(readSmall(file))
+    return value && typeof value === "object" ? value : {}
+  } catch (error) { return error.code === "ENOENT" ? undefined : {} }
+}
+
 // The session's markers as { name, value }; a damaged one has the value {}.
 export function readMarkers(repo, configDir, sessionID) {
-  const dir = pendingDir(repo, configDir, sessionID)
-  let names
-  try { names = readdirSync(dir) } catch (error) { if (missing(error)) return []; throw error }
-  return names.filter(isMarker).map((name) => {
-    try {
-      const value = JSON.parse(readFileSync(path.join(dir, name), "utf8"))
-      return { name, value: value && typeof value === "object" ? value : {} }
-    } catch { return { name, value: {} } }
-  })
+  const dir = privateFolder(configDir, pendingOf(repo, configDir, sessionID))
+  return (dir ? readdirSync(dir) : []).filter(isMarker).map((name) => ({ name, value: readMarker(path.join(dir, name)) })).filter(({ value }) => value)
 }
 
-export const removeMarker = (repo, configDir, sessionID, name) => {
-  if (isMarker(name)) rmSync(path.join(pendingDir(repo, configDir, sessionID), name), { force: true })
+export function removeMarker(repo, configDir, sessionID, name) {
+  const dir = isMarker(name) && privateFolder(configDir, pendingOf(repo, configDir, sessionID))
+  if (dir) rmSync(path.join(dir, name), { force: true })
 }
 
-// The engine answered for a switch that began at `last`. When the session is on
-// that job, every transition begun no later is settled too: its own report could
-// only be an older one now. One that already has its receipt is still reported.
-export function settleMarkers(repo, configDir, sessionID, { name, last, bound }) {
-  removeMarker(repo, configDir, sessionID, name)
-  if (!bound) return
-  for (const marker of readMarkers(repo, configDir, sessionID)) {
-    if (!(marker.value.number > last) && !marker.value.receipt) removeMarker(repo, configDir, sessionID, marker.name)
+// `running` tells of an earlier marker whether its transition may still be running.
+export function beginMarker(repo, configDir, sessionID, name, value, running) {
+  const clears = readMarkers(repo, configDir, sessionID).filter((marker) => marker.name !== name && !reported(marker.value) && !running(marker)).map((marker) => marker.name)
+  writeMarker(repo, configDir, sessionID, name, { ...value, ...(clears.length ? { clears } : {}) })
+}
+
+// The engine answered for this transition; `bound` when the session is on its job.
+export function settleMarker(repo, configDir, sessionID, name, bound) {
+  const dir = isMarker(name) && privateFolder(configDir, pendingOf(repo, configDir, sessionID))
+  if (!dir) return
+  const { clears } = readMarker(path.join(dir, name)) ?? {}
+  if (bound && Array.isArray(clears)) for (const earlier of clears.filter(isMarker)) {
+    // Taken aside before it is judged: a result that arrives meanwhile is kept.
+    const aside = path.join(dir, `.${randomBytes(8).toString("hex")}`), file = path.join(dir, earlier)
+    try { renameSync(file, aside) } catch (error) { if (error.code === "ENOENT") continue; throw error }
+    if (reported(readMarker(aside))) try { linkSync(aside, file) } catch (error) { if (error.code !== "EEXIST") throw error }
+    rmSync(aside, { force: true })
   }
+  rmSync(path.join(dir, name), { force: true })
 }
 
-// Whether the disk says this session may have a job in this repository. Throws
-// when that cannot be read.
-export function onDisk(repo, configDir, sessionID) {
-  try { lstatSync(recordOf(repo, configDir, sessionID)); return true } catch (error) { if (!missing(error)) throw error }
-  return readMarkers(repo, configDir, sessionID).length > 0
-}
-
-// The same for a checkout whose repository cannot be told: any repository counts.
-export function onDiskAnywhere(configDir, sessionID) {
-  const names = (dir) => { try { return readdirSync(dir) } catch (error) { if (missing(error)) return []; throw error } }
+// The one answer to "does this session have a job here?", for both tools:
+//   none     nothing says so: nothing is refused, whatever is broken
+//   job      the engine has a record of it: ask the engine
+//   unclear  why "untold": a finished switch the engine has not answered for
+//            why "lost": a switch whose result nobody saw, so the engine's record
+//            may name the wrong job; no answer of the engine's counts until it is settled
+//            why "unread": there is a job, and the rest cannot be read
+// `journal` is what the OpenCode storage has of finished switches ({ cwd, marker }),
+// `seen` that the record was there before. Without a repository (it cannot be told)
+// all count. `failed` says that something could not be read; that alone is no job.
+export function jobState({ repo, configDir, sessionID, journal = [], seen = false }) {
   const has = (file) => { try { lstatSync(file); return true } catch (error) { if (missing(error)) return false; throw error } }
-  const factory = path.join(configDir, "nitm", "factory"), pending = path.join(configDir, "nitm", "pending")
-  return names(factory).some((name) => name.endsWith(".delivery") && has(path.join(factory, name, "bound", short(sessionID)))) ||
-    names(pending).some((name) => names(path.join(pending, name, short(sessionID))).some(isMarker))
+  const names = (dir) => { try { return readdirSync(dir) } catch (error) { if (missing(error)) return []; throw error } }
+  let failed = false
+  const attempt = (work, otherwise) => { try { return work() } catch { failed = true; return otherwise } }
+  const factory = path.join(configDir, "nitm", "factory"), id = short(sessionID)
+  const record = attempt(() => repo ? has(recordOf(repo, configDir, sessionID))
+    : names(factory).some((name) => name.endsWith(".delivery") && has(path.join(factory, name, "bound", id))), false)
+  const markers = attempt(() => repo ? readMarkers(repo, configDir, sessionID)
+    : names(path.join(configDir, "nitm", "pending")).flatMap((name) => names(path.join(configDir, "nitm", "pending", name, id)).filter(isMarker).map((marker) => ({ name: marker, value: {} }))), [])
+  const saved = journal.filter(({ cwd }) => !repo || typeof cwd !== "string" || (repoOf(cwd)?.common ?? repo.common) === repo.common)
+  const told = saved.map(({ marker }) => marker)
+  const why = saved.length || markers.some(({ value }) => reported(value)) ? "untold"
+    : markers.some(({ name }) => !told.includes(name)) ? "lost"
+      : failed && (record || seen) ? "unread" : undefined
+  return { state: why ? "unclear" : record || seen ? "job" : "none", why, record, failed }
 }
+
+// What the agent is told about a lost switch, in both tools.
+export const LOST = "A Factory step in this chat is still running, or ended before its result was seen, so it is unclear which job this chat works on. File changes, pushes, publishing and deploys wait until that is settled; other commands still work. Run `/nitm:factory start <job>` to continue a job. If this chat should have none, use a new chat."
 
 // Every file a patch names, including both ends of a move. Headers are trimmed
 // by OpenCode's parser, so leading space is accepted here too.

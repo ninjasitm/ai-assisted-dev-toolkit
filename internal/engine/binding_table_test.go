@@ -28,6 +28,8 @@ bound              | A       | A     | A     | owner   | B       | A A          
 switched           | B       | B     | B     | owner   | unclear | B B          | B       | B
 two at once        | unclear | none  | none  | owner   | B       | unclear none | unclear | unclear
 unreported         | B       | B     | B     | owner   | B       | B B          | B       | B
+switch lost        | unclear | A     | A     | owner   | B       | unclear A    | unclear | unclear
+journal only       | B       | none  | none  | owner   | B       | B none       | B       | B
 released           | unbound | none  | none  | refused | B       | unbound none | unbound | unbound
 entry lost         | A       | A     | A     | owner   | B       | A none       | A       | A
 storage unreadable | stop B  | stop B | stop B | stop owner | stop B | stop B     | stop B  | stop B
@@ -130,7 +132,7 @@ func bindingCell(t *testing.T, node, state, use string) string {
 	}
 	for _, job := range jobs {
 		d := r.ask(job, "answered")
-		if state != "never bound" {
+		if state != "never bound" && state != "journal only" {
 			r.boundTo("ses_1", job)
 			fields := r.receiptOf(job, 0)
 			fields["op"], fields["session"], fields["decisionID"] = "own", "ses_1", d.DecisionID
@@ -146,8 +148,9 @@ func bindingCell(t *testing.T, node, state, use string) string {
 		t.Fatal(err)
 	}
 	f := &factoryRun{stateDir: r.storeDir}
+	journal := r.receiptOf(nextJob, 0)
 	input, _ := json.Marshal(map[string]any{
-		"plugin": plugin, "engine": os.Args[0], "store": r.storeDir, "repo": r.main,
+		"journal": journal, "plugin": plugin, "engine": os.Args[0], "store": r.storeDir, "repo": r.main,
 		"config": filepath.Join(filepath.Dir(r.main), "cfg"), "env": map[string]string{"NITM_HELPER": "1", "GORACE": "atexit_sleep_ms=0"},
 		"state": state, "use": use, "ids": ids, "first": first, "replaced": replaced, "a": r.receiptOf(fjob, len(jobs)), "b": r.receiptOf(nextJob, 2),
 		"question": r.ask(fjob, "open").DecisionID,

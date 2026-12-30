@@ -3,16 +3,16 @@
 // shares with the Claude Code hooks (plugins/nitm-setup/lib/recognition.mjs).
 
 import { createHash } from "node:crypto"
-import { lstatSync } from "node:fs"
 import path from "node:path"
 import {
-  askEngine, askGate, createPlanner, factoryArgs, GATE_MS, isId, isMarker, markerOf, onDisk, onDiskAnywhere, recordOf, removeMarker, repoOf,
-  settleMarkers, shellCommands, short, transitionRepo, Unreadable, userConfigDir, writeMarker,
+  askEngine, askGate, beginMarker, createPlanner, factoryArgs, GATE_MS, isId, isMarker, jobState, LOST, markerOf, recordOf, removeMarker, repoOf,
+  settleMarker, shellCommands, short, transitionRepo, Unreadable, userConfigDir,
 } from "../../plugins/nitm-setup/lib/recognition.mjs"
 
 export * from "../../plugins/nitm-setup/lib/recognition.mjs"
 
 const LOOKUP_MS = 500
+const UNREAD_MS = 10_000
 
 export const within = (ms, promise) => {
   let timer
@@ -87,6 +87,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
   const switches = new Map() // storage key -> a switch the engine has not answered for
   const unsavedQuestions = new Map() // deploy-log asks without a binding journal
   const reports = new Map() // session -> the report running for it
+  const unread = new Map() // session -> when its saved switches could not be read
   const flights = new Map()
   const share = (key, work) => {
     if (!flights.has(key)) flights.set(key, work().finally(() => flights.delete(key)))
@@ -269,6 +270,8 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
           await older.saving
           if (!(await handoff(olderKey, older))) return false
           await remove(olderKey)
+          const at = repoOf(older.intent.cwd)
+          if (at) try { removeMarker(at, configDir, sessionID, older.intent.marker) } catch {}
           switches.delete(olderKey)
         }
         for (const id of blocked) await remove(`${blockedPrefix}${id}`)
@@ -278,7 +281,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       const repo = repoOf(intent.cwd)
       if (repo) {
         if (change.said === "ok") records.add(recordOf(repo, configDir, sessionID))
-        try { settleMarkers(repo, configDir, sessionID, { name: intent.marker, last: receipt.last, bound: change.said === "ok" }) } catch {} // it only asks again
+        try { settleMarker(repo, configDir, sessionID, intent.marker, change.said === "ok") } catch {} // it only asks again
       }
       if (recovery && change.said !== "ok") return { blocked }
       if (recovery) {
@@ -288,6 +291,26 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       }
     }
     return ![...switches.keys()].some((key) => key.startsWith(prefix))
+  }
+  // Finished switches still to be told: this process's, and what storage has from
+  // before it or from another window, also of versions that left no marker. A failed
+  // read is not repeated for each step.
+  async function journal(sessionID) {
+    const prefix = `bind/${sessionID}/`
+    const entries = [...switches].filter(([key]) => key.startsWith(prefix)).map(([, { intent }]) => intent)
+    if (Date.now() - unread.get(sessionID) < UNREAD_MS) return { entries, failed: true }
+    try {
+      const saved = await share(`journal/${sessionID}`, async () => {
+        const found = []
+        for await (const key of keys(prefix)) found.push(await read(key).catch(() => null) ?? {})
+        for await (const _ of keys(`${BLOCKED}${sessionID}/`)) found.push({})
+        return found
+      })
+      return { entries: [...entries, ...saved] }
+    } catch {
+      bounded(unread, sessionID, Date.now())
+      return { entries, failed: true }
+    }
   }
   // One at a time for a session; a later one sees what the earlier left.
   function prepare(sessionID, preferred) {
@@ -306,17 +329,14 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     hint,
     cached: (sessionID) => infos.get(sessionID),
     pending: () => [...new Set([...switches.keys()].map((key) => key.split("/")[1]))],
-    // Whether the session itself may have a job in this repository, or in any when
-    // that cannot be told; undefined when the disk could not be read. A failure
-    // is never evidence.
-    evidence(sessionID, repo) {
-      const held = [...switches].some(([key, { intent }]) => journalSession(key) === sessionID && (!repo || repoOf(intent.cwd)?.common === repo.common))
-      if (held || (repo ? records.has(recordOf(repo, configDir, sessionID)) : [...records].some((file) => path.basename(file) === short(sessionID)))) return true
-      try {
-        const found = repo ? onDisk(repo, configDir, sessionID) : onDiskAnywhere(configDir, sessionID)
-        if (found && repo) try { lstatSync(recordOf(repo, configDir, sessionID)); records.add(recordOf(repo, configDir, sessionID)) } catch {}
-        return found
-      } catch { return undefined }
+    // What is known of the session's own job here (jobState).
+    async know(sessionID, repo) {
+      const { entries, failed } = await journal(sessionID)
+      const file = repo && recordOf(repo, configDir, sessionID)
+      const known = jobState({ repo, configDir, sessionID, journal: entries,
+        seen: repo ? records.has(file) : [...records].some((name) => path.basename(name) === short(sessionID)) })
+      if (known.record && repo) records.add(file)
+      return { ...known, failed: known.failed || failed === true }
     },
     // The parent, null for a root, undefined when OpenCode did not say.
     async parentOf(sessionID) {
@@ -328,7 +348,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
     // What to send the engine about a session that may have a job here, null for
     // an ordinary one, false when a switch could not be reported.
     async couldBeBound(sessionID, repo) {
-      if (!repo || !this.evidence(sessionID, repo)) return null
+      if (!repo || (await this.know(sessionID, repo)).state === "none") return null
       const state = await prepare(sessionID)
       if (state?.blocked) return { damaged: true }
       if (!state) return false
@@ -360,6 +380,9 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       return null
     },
     began: ({ sessionID, id }, number, repo, repair, marker) => bounded(numbers, `${sessionID}\n${id}`, { number, repo, repair, marker }),
+    running: ({ name }) => [...numbers.values()].some(({ marker, idle }) => marker === name && !idle),
+    // Its run is over, so no transition of it is running any more.
+    ended(sessionID) { for (const [key, started] of numbers) if (key.startsWith(`${sessionID}\n`)) started.idle = true },
     // The number a finished transition began with, once.
     beganWith({ sessionID, id }) {
       const key = `${sessionID}\n${id}`
@@ -398,7 +421,7 @@ export function createSessions(ctx, { configDir = userConfigDir(), tell = async 
       if (known?.incarnation === incarnation) known.released = true
     },
     forget(sessionID) { infos.delete(sessionID) },
-    clear() { for (const state of [infos, parents, hints, misses, records, numbers, switches, unsavedQuestions]) state.clear() },
+    clear() { for (const state of [infos, parents, hints, misses, records, unread, numbers, switches, unsavedQuestions]) state.clear() },
   }
 }
 
@@ -452,15 +475,16 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
   // An unknown session could be the child a job session is running right now.
   async function orphaned(repo) {
     for (const parent of new Set(running.values())) {
-      if ((await line(parent)).ids.some((id) => sessions.evidence(id, repo))) return true
+      for (const id of (await line(parent)).ids) if ((await sessions.know(id, repo)).state !== "none") return true
     }
     return false
   }
   async function mayHaveJob(sessionID, repo) {
     const { ids, complete } = await line(sessionID)
-    const found = ids.map((id) => sessions.evidence(id, repo))
-    if (found.includes(true) || (!complete && await orphaned(repo))) return true
-    if (!complete || found.includes(undefined)) unsure(sessionID)
+    const found = []
+    for (const id of ids) found.push(await sessions.know(id, repo))
+    if (found.some(({ state }) => state !== "none") || (!complete && await orphaned(repo))) return true
+    if (!complete || found.some(({ failed }) => failed)) unsure(sessionID)
     return false
   }
   // Asks about the session, then about each parent, until one is bound.
@@ -470,8 +494,10 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
       const receipt = await sessions.couldBeBound(id, call.repo)
       if (receipt === false) throw refusal(SWITCH_WAIT)
       if (receipt?.damaged) throw refusal(damageMessage(id))
+      const known = call.repo ? await sessions.know(id, call.repo) : { state: "none" }
+      if (known.why === "lost") throw refusal(LOST)
       if (receipt && await gate(id, receipt, call, callID)) return
-      if (!receipt && sessions.evidence(id, call.repo) === undefined) unsure(sessionID)
+      if (!receipt && known.failed) unsure(sessionID)
       id = await sessions.parentOf(id)
       if (id === undefined) {
         if (await orphaned(call.repo)) throw refusal(UNREAD)
@@ -499,8 +525,8 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
       throw refusal("The job of this session could not be checked, so the transition was not run. Try it again; if it keeps failing, continue in a new session with `/nitm:factory start <job>`.")
     }
     const marker = markerOf(event.sessionID, event.id)
-    try { writeMarker(repo, configDir, event.sessionID, marker, { number: reply.number }) } catch {
-      throw refusal("The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory writable and try it again.")
+    try { beginMarker(repo, configDir, event.sessionID, marker, { number: reply.number, cwd: repo.root }, sessions.running) } catch {
+      throw refusal("The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory private (mode 700) and writable, and try it again.")
     }
     sessions.began(event, reply.number, repo, prepared.blocked, marker)
   }
@@ -528,6 +554,7 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
     // Its run is over.
     ended(sessionID) {
       deployers.delete(sessionID)
+      sessions.ended(sessionID)
       for (const [key, parent] of running) if (parent === sessionID) running.delete(key)
     },
     async before(event) {

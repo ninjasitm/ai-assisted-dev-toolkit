@@ -387,7 +387,7 @@ test('in a terminal: one preview, one question, default no', (t) => {
       const r = inTerminal(f, [command, '--setup-plugin', 'global'], answer);
       assert.equal(r.status, 1, r.out);
       assert.ok(r.out.includes(`${shim(f, 'opencode')} plugin add ${SPEC}`), r.out);
-      assert.match(r.out, /adds one setup skill to all your projects; this is not --mode global/);
+      assert.match(r.out, /registers the setup skill and runtime hooks for all your projects; this is not --mode global/);
       assert.equal(r.out.split(QUESTION).length, 2, r.out);
       assert.ok(r.out.indexOf(`${shim(f, 'opencode')} plugin add`) < r.out.indexOf(QUESTION));
       assert.match(r.out, /Not confirmed\. Nothing was written/);

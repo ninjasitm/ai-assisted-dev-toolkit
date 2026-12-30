@@ -377,8 +377,8 @@ const HOSTS = {
 
 const CODEX_GLOBAL = `codex plugin marketplace add ${REPOSITORY} && codex plugin add ${PLUGIN}`;
 const MEANING = {
-  project: 'adds one setup skill to this project',
-  global: 'adds one setup skill to all your projects; this is not --mode global',
+  project: 'registers the setup skill and runtime hooks for this project',
+  global: 'registers the setup skill and runtime hooks for all your projects; this is not --mode global',
   none: 'removes only what this project added',
 };
 
@@ -483,13 +483,14 @@ function plan(ctx, choice, selected) {
   return { choice, spec: ctx.spec, hosts, needsReview, token };
 }
 
-// Whether Claude Code will run the hooks in this project, in words.
+// Whether Claude Code has the hooks' files for this project, in words. Only Claude
+// Code itself can say that it loaded them.
 function claudeHooks(ctx) {
   const bin = resolveBin('claude', ctx.cwd);
   if (!bin) return { text: 'could not check (CLI not found)' };
   try {
     const { hooks } = inspectClaude({ ...ctx, bin });
-    return hooks === true ? { active: true, text: 'active' } : hooks ? { active: false, text: `not active: ${hooks}` } : { text: 'could not check' };
+    return hooks === true ? { present: true, text: 'plugin registered; hooks present (restart Claude Code and open /hooks to see them loaded)' } : hooks ? { present: false, text: `not present: ${hooks}` } : { text: 'could not check' };
   } catch (ex) { return { text: `could not check (${ex.message})` }; }
 }
 

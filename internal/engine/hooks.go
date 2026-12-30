@@ -128,6 +128,15 @@ func (f *factoryRun) bindingAbsent(session string) bool {
 	return false
 }
 
+// named is a file, branch or environment name for a refusal. The project wrote it
+// and an agent reads it, so one that could be more than a name is not repeated.
+func named(name, what string) string {
+	if plainName.MatchString(name) {
+		return name
+	}
+	return what + " (its name is not shown here)"
+}
+
 func verdictOf(next string) (gateReply, contract.ExitCode) {
 	if next == "" {
 		return gateSays(gateAllow, "")
@@ -170,7 +179,7 @@ func (f *factoryRun) gateClosed(action string, paths []string) string {
 			for _, rel := range names {
 				lower := strings.ToLower(rel)
 				if protected(rel) || (strings.HasPrefix(lower, "factory/jobs/") && path.Base(lower) == "job.json") {
-					return rel + " is project configuration or a generated record; this finished job cannot change it."
+					return named(rel, "This file") + " is project configuration or a generated record; this finished job cannot change it."
 				}
 			}
 		}
@@ -183,7 +192,7 @@ const (
 	gateMismatch = "The nitm plugin and engine disagree about the gate request; update them together."
 	gateLost     = "Restore the private job record, or ask the user to run `nitm factory unbind` for this job in their terminal."
 	gateNoRecord = "This session's job binding cannot be read. Continue in a new session with `/nitm:factory start <job>`."
-	gateUnclear  = "It is unclear which job this session works on: two were started at the same time. Resume the one you want with `nitm factory transition`, then try again."
+	gateUnclear  = "It is unclear which job this session works on: two were started at the same time. Run `/nitm:factory start <job>` for the one you want, then try again."
 )
 
 // gateDecided lets a test change the binding between a decision and its check.
@@ -352,7 +361,7 @@ func (f *factoryRun) gateJob(in gateRequest, j state.Job) (gateReply, contract.E
 				return gateSays(gateRefuse, "Name the request and pin the open deploy's commit with `gh pr merge --match-head-commit` or `glab mr merge --sha`, or use `nitm factory merge` for the approved job.")
 			}
 			if wrongCheckout != nil {
-				return gateSays(gateRefuse, "The open deploy to "+wrongCheckout.Environment+" is for "+wrongCheckout.Commit+
+				return gateSays(gateRefuse, "The open deploy to "+named(wrongCheckout.Environment, "an environment")+" is for "+wrongCheckout.Commit+
 					". Run from a checkout of "+wrongCheckout.Commit+" or record the intended deploy with `nitm factory deploy-log`; to roll back, record the last verified commit as a restore.")
 			}
 			return gateSays(gateRefuse, "Use the commit and environment of the open deploy, or record the intended deploy with `nitm factory deploy-log` first.")
@@ -647,7 +656,7 @@ func (f *factoryRun) gateWrite(j state.Job, list []decision, paths []string) str
 					return nextStopped
 				}
 				if !f.planNames(j, list, rel) {
-					return rel + " is project configuration. It can change only when the confirmed Plan names it."
+					return named(rel, "This file") + " is project configuration. It can change only when the confirmed Plan names it."
 				}
 			case strings.HasPrefix(rel, "factory/jobs/"):
 			case rel == dir+"/spec.md":
@@ -738,7 +747,7 @@ func (f *factoryRun) gateMerge(j state.Job, list []decision, action, target, rev
 		return incomplete
 	}
 	if target != base {
-		return "Only " + base + " or this job's branch can be a merge target."
+		return "Only " + named(base, "the default branch") + " or this job's branch can be a merge target."
 	}
 	if mode == "push-mr" {
 		return "MERGE_MODE is push-mr: the default branch is merged on the forge, not here."
@@ -846,6 +855,9 @@ func (f *factoryRun) untracked() string {
 	}
 	shown, size := []string{}, 0
 	for _, name := range names {
+		if !plainName.MatchString(name) {
+			continue
+		}
 		name = strconv.Quote(name)
 		if size += len(name) + 2; size > 700 {
 			break
@@ -853,7 +865,9 @@ func (f *factoryRun) untracked() string {
 		shown = append(shown, name)
 	}
 	list := strings.Join(shown, ", ")
-	if more := len(names) - len(shown); more > 0 {
+	if more := len(names) - len(shown); more > 0 && len(shown) == 0 {
+		list = fmt.Sprintf("%d whose names are not shown here (see `git status`)", more)
+	} else if more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}
 	return "The preview deploy would build untracked files: " + list + ". Move them out of the main checkout, or ask the user what they are."

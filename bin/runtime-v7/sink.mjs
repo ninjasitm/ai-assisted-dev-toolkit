@@ -129,7 +129,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
     if (said === "refused") {
       pending.delete(session)
       again(session, "unclear")
-      point(session, "unclear", "it is unclear which job this session works on. Resume the one you want with `nitm factory transition`; until then steps that need its approval are refused.")
+      point(session, "unclear", "it is unclear which job this session works on. Run `/nitm:factory start <job>` for the one you want; until then steps that need its approval are refused.")
     }
     if (said !== "ok") return
     if (began?.repair) {
@@ -238,10 +238,11 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       const session = event.sessionID
       const known = sessions.peek(session)
       const ready = start(session).catch(() => null)
-      if (event.status !== "completed") return
+      if (event.status !== "completed") return void sessions.beganWith(event)
       const done = receipt(event)
       if (done) await record(event, done)
       else if (failedTransition(event)) sessions.abandoned(event)
+      else if (sessions.beganWith(event)) {} // its result was not seen; its marker stays
       else if (known !== undefined) observe(event, known)
       else void ready.then((found) => observe(event, found)).catch(() => {})
       if (unknownDamage && !event.codemode && event.result) {

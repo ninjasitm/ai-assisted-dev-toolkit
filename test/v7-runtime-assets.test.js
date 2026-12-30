@@ -753,19 +753,22 @@ test('a switch that was never reported keeps the session gated, also after a res
   await f.hooks['tool execute.before'](event);
   assert.equal(f.pending().length, 1, 'on disk before the transition runs');
   assert.equal([...f.storage.keys()].filter((key) => /pending|begin/.test(key)).length, 0, 'not in OpenCode storage');
-  f.reply({ decision: 'error', next: 'No record.' }, 1);
-  await assert.rejects(f.before(...write('a.go')), /No record/);
+  // The engine still allows what the job before it allows: that doesn't count.
+  await assert.rejects(f.before(...write('a.go')), /unclear which job.*\/nitm:factory start <job>/);
   await f.dispose();
   const again = await (await load('server.js')).createPlugin({ engine: () => ({ file: path.join(f.base, 'engine') }), configDir: f.config, timeoutMs: 5000 }).setup(f.ctx);
   t.after(again);
-  await assert.rejects(f.before(...write('a.go')), /No record/);
+  await assert.rejects(f.before(...write('a.go')), /unclear which job.*\/nitm:factory start <job>/);
   // The interrupted call reports back without a result: still unknown.
   await f.hooks['tool execute.after']({ ...event, status: 'error' });
   assert.equal(f.pending().length, 1);
+  assert.equal(f.requests().length, 0);
+  await f.before(...shell('npm test'));
+  f.session('ses_c', { parentID: 'ses_1' });
+  await assert.rejects(f.before(...write('a.go'), 'ses_c'), /unclear which job/);
   f.session('ses_2');
   await f.before(...write('a.go'), 'ses_2');
   // Resuming the job settles it.
-  f.reply({ decision: 'allow' });
   await f.after(...shell('nitm factory transition'), DONE());
   assert.deepEqual(f.pending(), []);
   await f.before(...write('a.go'));
@@ -787,6 +790,42 @@ test('the marker stays until the engine answers or the transition visibly failed
   fs.writeFileSync(path.join(f.base, 'bind'), '{"schemaVersion":1,"outcome":"ok","status":"bound"}');
   await f.before(...write('a.go'));
   assert.deepEqual(f.pending(), [], 'a successful switch settles the ones before it');
+});
+
+test('a transition clears only what was over before it began; a running one keeps its marker and its result', posix, async (t) => {
+  const f = await start(t);
+  const call = (id) => ({ tool: 'shell', input: { command: 'nitm factory transition' }, sessionID: 'ses_1', id });
+  const before = (id) => f.hooks['tool execute.before'](call(id));
+  const after = (id, extra) => f.hooks['tool execute.after']({ ...call(id), status: 'completed', result: DONE(), ...extra });
+  await before('p1');
+  await before('p2');
+  await after('p2');
+  assert.equal(f.pending().length, 1, 'p1 still runs');
+  await assert.rejects(f.before(...write('a.go')), /still running/);
+  await after('p1', { status: 'error' });
+  await assert.rejects(f.before(...write('a.go')), /unclear which job/);
+  await before('p3');
+  await after('p3');
+  assert.deepEqual(f.pending(), []);
+  await f.before(...write('a.go'));
+  // One whose run ended without any event for the call is over too.
+  await before('p4');
+  await f.emit({ id: 'e', type: 'session.execution.interrupted', data: { sessionID: 'ses_1' } });
+  await before('p5');
+  await after('p5');
+  assert.deepEqual(f.pending(), []);
+});
+
+test('a switch saved by an earlier version counts before the restart has read it back', posix, async (t) => {
+  const f = await start(t);
+  const scan = f.ctx.storage.scan;
+  f.ctx.storage.scan = (given) => given.prefix === 'bind/' ? new Promise((resolve) => setTimeout(() => resolve(scan(given)), 300)) : scan(given);
+  f.storage.set('bind/ses_1/0-x', { cwd: f.repo, job: '001-demo', incarnation: 'i1', last: 0 });
+  await f.dispose();
+  const again = await (await load('server.js')).createPlugin({ engine: () => ({ file: path.join(f.base, 'engine') }), configDir: f.config, timeoutMs: 5000 }).setup(f.ctx);
+  t.after(again);
+  f.reply({ decision: 'refuse', next: 'Not yet.' });
+  await assert.rejects(f.before(...write('a.go')), /Not yet/);
 });
 
 test('a marker that cannot be written refuses the transition alone', posix, async (t) => {

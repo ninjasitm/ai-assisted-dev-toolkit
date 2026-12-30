@@ -128,6 +128,50 @@ test('a call that cannot be read is refused only with a job', posix, (t) => {
   assert.match(f.before('Bash', { command: 5 }).denied, /could not be read/);
   assert.equal(f.raw('{not json').status, 0);
   assert.equal(f.raw('[]').stdout, '');
+  for (const odd of [{ tool_use_id: 5 }, { cwd: {} }, { agent_id: ['a'] }, { tool_input: 'x' }, { tool_name: 7 }, { tool_name: undefined }]) {
+    assert.match(f.raw({ ...f.event('PreToolUse', 'Write', write(f)), ...odd }).denied ?? '', /could not be read/, JSON.stringify(odd));
+    assert.equal(f.raw({ ...f.event('PreToolUse', 'Write', write(f)), ...odd, session_id: 'other' }).stdout, '', JSON.stringify(odd));
+    assert.deepEqual([f.raw({ ...f.event('PostToolUse', 'Write', write(f)), ...odd }).status], [0]);
+  }
+});
+
+test('a large file is written without a job; above the limit it is refused only with one', posix, (t) => {
+  const f = setup(t);
+  const big = (mb) => ({ file_path: path.join(f.repo, 'src/a.go'), content: 'x'.repeat(mb << 20) });
+  assert.equal(f.before('Write', big(33)).stdout, '');
+  f.bind();
+  assert.equal(f.before('Write', big(8)).denied, undefined);
+  assert.equal(f.calls().at(-1).action, 'write');
+  assert.match(f.before('Write', big(33)).denied, /too large.*smaller/);
+  // Text in the file cannot pose as the event.
+  assert.match(f.before('Write', { ...big(33), content: `"session_id":"other"${'x'.repeat(33 << 20)}` }).denied, /too large/);
+});
+
+test('the private folder is used only while it is private', posix, async (t) => {
+  const f = setup(t);
+  const own = path.join(f.config, 'nitm/claude'), id = { tool_use_id: 'q' };
+  f.bind();
+  f.reply('own', { outcome: 'failure', code: 'unavailable' }, 1);
+  f.before('Bash', TRANSITION, id);
+  f.after('Bash', TRANSITION, ok({ decision: { decisionID: 'd1', status: 'pending' } }), id);
+  const dir = path.join(own, fs.readdirSync(own)[0]), saved = path.join(dir, fs.readdirSync(dir).find((name) => name.startsWith('own-')));
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  const count = () => f.calls().filter((c) => c.op === 'own').length;
+  const asked = (change, undo) => { const before = count(); change(); f.start('resume'); undo(); return count() - before; };
+  assert.equal(asked(() => {}, () => {}), 1);
+  assert.equal(asked(() => fs.chmodSync(own, 0o755), () => fs.chmodSync(own, 0o700)), 0, 'open to others');
+  assert.equal(asked(() => { fs.renameSync(own, `${own}x`); fs.symlinkSync(`${own}x`, own); }, () => { fs.rmSync(own); fs.renameSync(`${own}x`, own); }), 0, 'a link');
+  const text = fs.readFileSync(saved);
+  const elsewhere = path.join(f.base, 'elsewhere');
+  fs.writeFileSync(elsewhere, text);
+  assert.equal(asked(() => { fs.rmSync(saved); fs.symlinkSync(elsewhere, saved); }, () => { fs.rmSync(saved, { force: true }); fs.writeFileSync(saved, text); }), 0, 'a linked file');
+  assert.equal(asked(() => fs.writeFileSync(saved, `${' '.repeat(1 << 20)}${text}`), () => fs.writeFileSync(saved, text)), 0, 'too large');
+  // Folders of chats nobody opened for a month go at the next start.
+  const old = path.join(own, 'f'.repeat(32));
+  fs.mkdirSync(old, { mode: 0o700 });
+  fs.utimesSync(old, 1, 1);
+  f.start('resume');
+  assert.ok(!fs.existsSync(old));
 });
 
 test('running out of time refuses with a job and allows without one', posix, (t) => {
@@ -223,19 +267,32 @@ test('a marker that cannot be saved refuses only the transition', posix, (t) => 
   assert.equal(f.before('Write', write(f)).denied, undefined);
 });
 
-test('a lost receipt keeps the chat gated until the job is started again', posix, (t) => {
+test('a lost result makes the job unclear, whatever the engine says, until the job is started again', posix, (t) => {
   const f = setup(t);
+  f.bind();
   f.before('Bash', TRANSITION, { tool_use_id: 'lost' });
   // Moved to the background with Ctrl+B, or timed out.
   f.after('Bash', TRANSITION, { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, { tool_use_id: 'lost' });
   assert.equal(f.pending().length, 1);
-  f.reply('gate', { decision: 'error', next: 'This session\'s job binding cannot be read.' }, 1);
-  assert.match(f.before('Write', write(f)).denied, /ended before its result was seen.*\/nitm:factory start <job>/s);
-  f.reply('gate', { decision: 'allow' });
+  for (const extra of [{}, { agent_id: 'a1', agent_type: 'x' }]) assert.match(f.before('Write', write(f), extra).denied, /unclear which job.*other commands still work.*\/nitm:factory start <job>/s);
+  assert.ok(!f.calls().some((c) => c.action), 'the engine is not asked about the job before it');
+  assert.equal(f.before('Bash', { command: 'npm test' }).denied, undefined);
+  assert.match(f.start('resume').said, /unclear which job/);
   f.before('Bash', TRANSITION, { tool_use_id: 'again' });
   f.after('Bash', TRANSITION, ok(), { tool_use_id: 'again' });
   assert.deepEqual(f.pending(), []);
   assert.equal(f.before('Write', write(f)).denied, undefined);
+});
+
+test('one that may still run is not cleared by another; one from an earlier prompt is', posix, (t) => {
+  const f = setup(t);
+  const step = (tool_use_id, prompt_id) => { f.before('Bash', TRANSITION, { tool_use_id, prompt_id }); f.after('Bash', TRANSITION, ok(), { tool_use_id, prompt_id }); };
+  f.before('Bash', TRANSITION, { tool_use_id: 'p1', prompt_id: 'one' });
+  step('p2', 'one');
+  assert.equal(f.pending().length, 1);
+  assert.match(f.before('Write', write(f), { prompt_id: 'one' }).denied, /still running/);
+  step('p3', 'two'); // the user pressed Esc and asked again
+  assert.deepEqual(f.pending(), []);
 });
 
 test('a transition that visibly changed nothing leaves nothing behind', posix, (t) => {
@@ -285,18 +342,6 @@ test('two parallel transitions are both reported, neither as the newer one', pos
   assert.equal(told[0].last, 3);
   assert.ok(told.every((c) => c.last === 3 || c.last === 0));
   assert.deepEqual(f.pending(), []);
-});
-
-test('settling one switch keeps another finished one that nobody reported', async (t) => {
-  const f = setup(t, { engine: false });
-  const lib = await import('../plugins/nitm-setup/lib/recognition.mjs');
-  const repo = lib.repoOf(f.repo), receipt = { job: '002-x', incarnation: 'i2' };
-  const [a, b, c] = ['a', 'b', 'c'].map((id) => lib.markerOf('main', id));
-  lib.writeMarker(repo, f.config, 'main', a, { number: 3, receipt: { job: '001-x', incarnation: 'i1' } });
-  lib.writeMarker(repo, f.config, 'main', b, { number: 3, receipt });
-  lib.writeMarker(repo, f.config, 'main', c, { number: 3 });
-  lib.settleMarkers(repo, f.config, 'main', { name: a, last: 3, bound: true });
-  assert.deepEqual(lib.readMarkers(repo, f.config, 'main').map(({ value }) => value.receipt), [receipt]);
 });
 
 test('a published question gets its chat as owner, also when a subagent asked or the engine was away', posix, (t) => {
@@ -387,6 +432,24 @@ test('an answer from the app wakes the chat once, without taking it', posix, asy
   assert.equal((await f.watch().done).status, 2, 'another question');
   assert.match(f.start('resume').said, /--decision d2/);
   assert.equal((await f.watch('SessionStart', { startMs: 20 }).done).status, 0, 'the session start said it');
+});
+
+test('a question whose owner could not be told is told while waiting, and its answer still wakes the chat', posix, async (t) => {
+  const f = setup(t);
+  f.bind();
+  const id = { tool_use_id: 'q' };
+  f.reply('own', { outcome: 'failure', code: 'unavailable' }, 1);
+  f.before('Bash', TRANSITION, id);
+  f.after('Bash', TRANSITION, ok({ decision: { decisionID: 'd1', status: 'pending' } }), id);
+  // Nobody owns it, so the engine knows of nothing to wait for.
+  f.reply('look', { outcome: 'ok', status: 'none' });
+  const waiting = f.watch();
+  const owns = () => f.calls().filter((c) => c.op === 'own').length;
+  while (owns() < 9) await sleep(20);
+  assert.equal(waiting.child.exitCode, null);
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
+  f.reply('own', { outcome: 'ok', status: 'owner' });
+  assert.equal((await waiting.done).status, 2);
 });
 
 test('nothing waits without a job, an open question or hooks, nor on a broken engine for long', posix, async (t) => {
