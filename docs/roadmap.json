@@ -325,6 +325,30 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-9",
+      "title": "Tell real placeholders from examples, so the setup check only reports values that are really missing (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "The setup check no longer reports names that change with every feature, fix or issue, such as {{ISSUE_ID}} and {{FEATURE_NAME}}, however the line around them is worded. Values that are really missing in the same files are still reported",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Examples get their own style: {{NAME}} only means a value filled in once during setup, and names filled in each time are written like <issue-id>-<feature-name>. Commands meant for copying use a sample name, and document templates stay as they are. Projects with the old wording aren't reported either",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
