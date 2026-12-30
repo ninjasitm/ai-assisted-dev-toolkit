@@ -81,7 +81,7 @@ function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = fa
   if (settled.length) lines.push(`Already settled by the installer, so don't ask about it again: ${settled.map((k) => SETTLED[k]).join(', ')}.`);
   if (pendingPR) lines.push('Automatic pull requests: the user said yes; turn them on with `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr on` once the Factory settings are filled in.');
   if (declined.length) lines.push(`Declined in the installer just now, so don't ask again: ${declined.map((k) => DECLINED[k]).join(', ')}.`);
-  if (panel) lines.push(`Factory panel: end your final reply in OpenChamber with [Install the Factory panel](${panel.link}); elsewhere, name the zip ${JSON.stringify(panel.file)} and tell me to use OpenChamber ${panel.step}. If the zip is gone, rebuild it before source cleanup with \`node "$SOURCE_ROOT/bin/cli.js" factory panel --link\` and use the new link or path.`);
+  if (panel) lines.push(`Factory panel: run the final doctor from this project using the verified source before cleanup; if the final doctor still reports the panel missing or out of date, end your final reply in OpenChamber with [Install the Factory panel](${panel.link}); elsewhere, name the zip ${JSON.stringify(panel.file)} and tell me to use OpenChamber ${panel.step} (if the zip is gone, rebuild it before source cleanup using the verified source with \`node "$SOURCE_ROOT/bin/cli.js" factory panel --link\` and use the new link or path); otherwise don't mention panel installation.`);
   return lines;
 }
 

@@ -226,14 +226,19 @@ test('a successful guided panel build hands off one install link, and -y only su
   assert.doesNotMatch(apply.out, /openchamber:\/\/|zip built/);
   const result = run(f, 'n\nn\n\n', ['patch'], options);
   assert.match(result.out, /Left for you:[\s\S]*Settings > Extensions > Add/);
-  assert.match(promptOf(result.out), /Factory panel zip built/);
-  const link = /\[Install the Factory panel\]\(openchamber:\/\/extensions\/install\?path=([^)]+)\)/.exec(promptOf(result.out));
+  const prompt = promptOf(result.out);
+  assert.match(prompt, /Factory panel zip built/);
+  const handoff = prompt.split('\n').find((line) => line.startsWith('Factory panel:'));
+  assert.ok(handoff, prompt);
+  const link = /\[Install the Factory panel\]\(openchamber:\/\/extensions\/install\?path=([^)]+)\)/.exec(handoff);
   assert.ok(link, result.out);
   const zip = decodeURIComponent(link[1]);
   t.after(() => fs.rmSync(path.dirname(zip), { recursive: true, force: true }));
   assert.equal(fs.readFileSync(zip).readUInt32LE(), 0x04034b50);
-  assert.match(promptOf(result.out), /node "\$SOURCE_ROOT\/bin\/cli\.js" factory panel --link/);
+  assert.match(handoff, /node "\$SOURCE_ROOT\/bin\/cli\.js" factory panel --link/);
   assert.deepEqual(fs.readdirSync(data), []);
+  assert.match(handoff, /\bif\b[^.]*\bfinal\b[^.]*\bdoctor\b[^.]*\bstill reports\b[^.]*\bmissing or out of date\b/i);
+  assert.match(handoff, /\botherwise\b[^.]*\b(?:don't|do not) mention\b[^.]*\binstallation\b/i);
 });
 
 test('doctor suggests the missing Factory panel without changing its exit code', (t) => {
@@ -246,6 +251,22 @@ test('doctor suggests the missing Factory panel without changing its exit code',
   assert.equal(after.status, before.status, after.out);
   assert.match(after.out, /Suggestion: the Factory panel is missing[^\n]*factory panel/);
   assert.doesNotMatch(before.out, /Suggestion: the Factory panel/);
+});
+
+test('doctor suggests the missing Factory panel for a toolkit project below the checkout root', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.root, '.git'));
+  const data = path.join(f.home, 'openchamber data');
+  fs.mkdirSync(data);
+  const env = { ...ENV, OPENCHAMBER_DATA_DIR: data };
+  const patch = f.cli(['patch', '-y'], env);
+  assert.equal(patch.status, 0, patch.out);
+  assert.match(patch.out, /Optional, the Factory panel for OpenChamber/);
+  const current = f.cli(['doctor'], { ...env, STUB_PANEL_STATE: 'current' });
+  assert.doesNotMatch(current.out, /Suggestion: the Factory panel/);
+  const missing = f.cli(['doctor'], env);
+  assert.ok(missing.out.includes(`Checking checkout root: ${f.root}.`), missing.out);
+  assert.match(missing.out, /Suggestion: the Factory panel is missing[^\n]*factory panel/);
 });
 
 test('an older panel offers Reinstall, while a current panel needs no action', (t) => {

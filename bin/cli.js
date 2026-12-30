@@ -2590,6 +2590,7 @@ function reportGlobalExclusions(cwd, selection, units, installing = false) {
 
 // The calculation is bin/doctor-facts.js, shared with the app; this prints it and adds what only the CLI can ask.
 function cmdDoctor(cwd, flags) {
+  const panelCwd = pathState(cwd, VERSION_KEY).kind === 'file' ? cwd : null;
   const root = require('./factory-ui.js').checkoutRoot(cwd);
   if (root !== fs.realpathSync(cwd)) info(`Checking checkout root: ${root}.`);
   cwd = root;
@@ -2667,7 +2668,9 @@ function cmdDoctor(cwd, flags) {
   info(result.setupPlugin);
   const hooksOn = readConfigOrThrow(cwd)?.hooks === true;
   info(`Hooks: ${hooksOn ? 'on' : 'off'}.${hooksOn && pluginHosts(flags, selection).includes('claude') ? ` In Claude Code: ${setupPlugin.claudeHooks({ cwd }).text}.` : ''}`);
-  if (selectionKeeps(FACTORY_README, selection) && pathState(cwd, FACTORY_README).kind === 'file' && openchamberInstalled(cwd)) {
+  const panelDir = panelCwd || cwd;
+  const panelSelection = panelCwd && fs.realpathSync(panelCwd) !== root ? resolveSelection(panelCwd, flags).selection : selection;
+  if (selectionKeeps(FACTORY_README, panelSelection) && pathState(panelDir, FACTORY_README).kind === 'file' && openchamberInstalled(panelDir)) {
     const state = factoryPanel.panelState();
     if (state !== 'current') info(`Suggestion: the Factory panel is ${state === 'older' ? 'out of date' : 'missing'} in OpenChamber. Run ${panelCommand}.`);
   }

@@ -169,7 +169,7 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
     - Any change outside the approved write set returns to step 4 and needs approval again before it is written.
     - Report two statuses. **Applied**: the write set as written, and anything **pending** (parked, blocked, or waiting on an answer). **Reviewer-accepted**: only when the current outcome has a review PASS and verified evidence for every acceptance check. A missing reviewer or evidence is **BLOCKED**, never completion. For `--dry-run`, report only the reviewed preview: nothing was applied or post-apply verified. Reviewer acceptance does not authorize extra writes, deletions, or a commit, and it needs no separate final human vote.
 
-7.  **Cleanup (terminal)**: keep the temp source until final acceptance or the last rework has passed its scoped checks. Then remove it:
+7.  **Cleanup (terminal)**: keep the temp source until final acceptance or the last rework has passed its scoped checks. Then remove only that exact `$TOOLKIT_TEMP` path, the one `mktemp -d` created for this run, never a wildcard or the shared temp directory, since other chats share it:
 
     ```bash
     rm -rf "$TOOLKIT_TEMP"
