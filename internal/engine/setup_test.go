@@ -499,33 +499,46 @@ func TestSetupHooks(t *testing.T) {
 	s.wantUnchecked("hooks.config")
 }
 
-// The installer registers its own folder when this version is not on npm.
+// The installer registers its own folder when this version is not on npm, and
+// records which one privately. A path the project names proves nothing.
 func TestSetupHooksFromTheInstalledFolder(t *testing.T) {
 	s := newSetup(t, "opencode")
 	s.set("hooks.requested", true)
 	s.set("hooks.opencode", "2.6.7")
 	base := t.TempDir()
-	folder, gone, other := filepath.Join(base, "nitm-ai-assisted-dev-toolkit"), filepath.Join(base, "gone", "nitm-ai-assisted-dev-toolkit"), filepath.Join(base, "other")
-	for _, dir := range []string{folder, other} {
+	folder, twin := filepath.Join(base, "nitm-ai-assisted-dev-toolkit"), filepath.Join(base, "x", "nitm-ai-assisted-dev-toolkit")
+	for _, dir := range []string{folder, twin} {
 		write(t, filepath.Join(dir, "package.json"), "{}\n")
 	}
-	for _, c := range []struct {
-		plugins []string
-		ok      bool
-	}{
-		{[]string{folder}, true},
-		{[]string{folder, "-" + folder}, false},
-		{[]string{gone}, false},
-		{[]string{other}, false},
-		{[]string{"./nitm-ai-assisted-dev-toolkit"}, false},
-		{[]string{"//host/share/nitm-ai-assisted-dev-toolkit"}, false},
-	} {
-		text, _ := json.Marshal(map[string]any{"plugins": c.plugins})
+	plugins := func(list ...string) {
+		text, _ := json.Marshal(map[string]any{"plugins": list})
 		s.put("opencode.json", string(text))
-		if r := s.check(); (r.Setup.Status == "passed") != c.ok {
-			t.Fatalf("%s: %+v", text, r.Setup)
+	}
+	want := func(name string, ok bool) {
+		t.Helper()
+		if r := s.check(); (r.Setup.Status == "passed") != ok {
+			t.Fatalf("%s: %+v", name, r.Setup)
 		}
 	}
+	record := func(project, dir string) {
+		text, _ := json.Marshal(map[string]any{project: map[string]any{"opencode": dir, "claude": map[string]any{"folder": dir}}})
+		write(t, filepath.Join(filepath.Dir(s.root), "home", setupGlobalState, "local-plugin.json"), string(text))
+	}
+	plugins(folder)
+	want("no record", false)
+	record(s.root+"-other", folder)
+	want("recorded for another project", false)
+	record(s.root, folder)
+	want("recorded", true)
+	plugins(folder, "-"+folder)
+	want("turned off", false)
+	plugins(twin)
+	want("same name elsewhere", false)
+	plugins(folder)
+	if err := os.RemoveAll(folder); err != nil {
+		t.Fatal(err)
+	}
+	want("package removed", false)
 }
 
 func TestSetupCommands(t *testing.T) {

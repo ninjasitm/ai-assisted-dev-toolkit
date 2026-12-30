@@ -37,12 +37,13 @@ const (
 type place = string
 
 const (
-	inProject  = "f:"
-	inGlobal   = "F:"
-	listing    = "d:"
-	globalList = "S:state.json"
-	gitCommon  = "G:config"
-	globalOpen = "S:pending.json" // there while an update is unfinished
+	inProject    = "f:"
+	inGlobal     = "F:"
+	listing      = "d:"
+	globalList   = "S:state.json"
+	gitCommon    = "G:config"
+	globalOpen   = "S:pending.json"      // there while an update is unfinished
+	localPlugins = "S:local-plugin.json" // package folders the installer registered
 )
 
 var (
@@ -227,7 +228,7 @@ func setupList(base, rel string) ([]fs.DirEntry, error) {
 // changed reports whether any of the prints is no longer true.
 func (s *setupFiles) changed(prints map[place]string) bool {
 	for p, sum := range prints {
-		if len(p) < 3 || !oneOf(p[:2], inProject, inGlobal, listing) && !oneOf(p, globalList, globalOpen, gitCommon) || s.look(p) != sum {
+		if len(p) < 3 || !oneOf(p[:2], inProject, inGlobal, listing) && !oneOf(p, globalList, globalOpen, localPlugins, gitCommon) || s.look(p) != sum {
 			return true
 		}
 	}

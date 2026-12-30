@@ -1521,7 +1521,7 @@ func (c *setupCheck) hooks() {
 		c.open("hooks.config")
 		return
 	}
-	on := false
+	on, folder := false, c.installedFolder()
 	for _, config := range c.configs {
 		raw, ok := config["plugins"]
 		if !ok {
@@ -1543,7 +1543,7 @@ func (c *setupCheck) hooks() {
 				spec = entry.Package
 			}
 			name, off := strings.CutPrefix(spec, "-")
-			if registry, _, _ := strings.Cut(name, "@"); registry == setupToolkit || installedFolder(name) {
+			if registry, _, _ := strings.Cut(name, "@"); registry == setupToolkit || folder != "" && name == folder {
 				on = !off
 			}
 		}
@@ -1553,15 +1553,19 @@ func (c *setupCheck) hooks() {
 	}
 }
 
-// installedFolder reports whether spec is this package's own folder on this
-// computer, which the installer registers when the version is not on npm. A
-// network path is not looked at.
-func installedFolder(spec string) bool {
-	if !filepath.IsAbs(spec) || strings.HasPrefix(filepath.ToSlash(spec), "//") || filepath.Base(spec) != setupToolkit {
-		return false
+// installedFolder is the package folder the installer registered here because
+// this version is not on npm, from its private record, or "".
+func (c *setupCheck) installedFolder() string {
+	var record map[string]struct{ OpenCode string }
+	data, ok := c.file(localPlugins)
+	if !ok || json.Unmarshal(data, &record) != nil {
+		return ""
 	}
-	info, err := os.Stat(filepath.Join(spec, "package.json"))
-	return err == nil && info.Mode().IsRegular()
+	folder := record[c.root].OpenCode
+	if info, err := os.Stat(filepath.Join(folder, "package.json")); folder == "" || err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return folder
 }
 
 // global checks the toolkit's own record of what it shares between projects
