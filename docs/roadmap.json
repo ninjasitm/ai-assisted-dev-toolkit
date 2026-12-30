@@ -540,6 +540,22 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-15",
+      "title": "Advise compacting earlier, at 80% (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "The advice to finish the current unit of work and then compact or hand off comes when the context is 80% full instead of 90%, everywhere the toolkit gives it. It stays advice, and the threshold stays the same for every model",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
