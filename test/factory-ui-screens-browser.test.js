@@ -71,7 +71,8 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       else answer();
     };
     const other = url.searchParams.get('directory') === '/b';
-    const view = { analytics: world.analytics, evals: world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job, ...(world.extraJobs ?? [])], unadopted: world.unadopted ?? [], problems: [] };
+    const offered = !other || !world.noOtherViews;
+    const view = { analytics: offered && world.analytics, evals: offered && world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job, ...(world.extraJobs ?? [])], unadopted: world.unadopted ?? [], problems: [] };
     if (url.pathname === '/api/pair') return json({ token: 'test' });
     if (url.pathname === '/api/preferences') {
       if (request.method === 'PUT') {
@@ -94,6 +95,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }
     if (url.pathname === '/api/jobs') return api('list', view);
     if (url.pathname === '/api/jobs/job') return api('job', world.job);
+    if (url.pathname === '/api/jobs/job/artifacts/note') return reply('text/plain', '# The recorded note');
     if (url.pathname === '/api/analytics/on') { world.asked.push('analytics-on'); world.analyticsEnabled = true; return api('analytics-on', { enabled: true }); }
     if (url.pathname.startsWith('/api/analytics/')) {
       if (world.refuse.analytics) return json({ error: { code: world.refuse.analytics === true ? 'unavailable' : world.refuse.analytics, message: 'Could not read the history.' } }, world.refuse.analytics === 'analytics_settings' ? 409 : 503);
@@ -145,6 +147,15 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       return api('cleanup', { action: 'prune', done: ['old'], failed: [] });
     }
     // The extension's panel, with a stand-in for OpenChamber's package.
+    if (url.pathname === '/panel-wrapper.html') {
+      const panel = path.join(ROOT, 'extensions', 'factory', 'panel');
+      const inline = (script) => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`;
+      const guest = fs.readFileSync(path.join(panel, 'index.html'), 'utf8')
+        .replace('<link rel="stylesheet" href="app.css">', () => `<style>${fs.readFileSync(path.join(panel, 'app.css'), 'utf8')}</style>`)
+        .replace('<script src="main.js"></script>', () => inline(`(${guestProbe})()`) + inline(fs.readFileSync(path.join(panel, 'main.js'), 'utf8')));
+      const wrapper = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style><body>` + inline(`(${guestWrapper})(${JSON.stringify(guest)})`);
+      return reply('text/html', '<!doctype html><body>' + inline(`(${panelHost})(${JSON.stringify(wrapper)},${Number(url.searchParams.get('width'))})`));
+    }
     if (url.pathname === '/panel.html') return reply('text/html', `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script type="importmap">{"imports":{"@openchamber/sdk":"/sdk.js"}}</script><script type="module" src="/panel-boot.js"></script>`);
     if (url.pathname === '/sdk.js') return reply('text/javascript', 'export const connectHost = () => null;');
     if (url.pathname === '/panel-boot.js') {
@@ -198,6 +209,85 @@ describe('screens against a slow server', { skip: SKIP }, () => {
 
   const EXERCISE = 'e'.repeat(32);
 
+  // OpenChamber's document source: both frames are opaque; a second guest load
+  // retires the bridge and its requests no longer reach the host.
+  function guestWrapper(html) {
+    const guest = document.createElement('iframe');
+    guest.setAttribute('sandbox', 'allow-scripts');
+    guest.srcdoc = html;
+    let loaded = false, connected = false, retired = false;
+    guest.addEventListener('load', () => {
+      if (loaded) { retired = true; parent.postMessage('retired', '*'); }
+      loaded = true;
+    });
+    addEventListener('message', (event) => {
+      if (retired) return;
+      if (event.source === guest.contentWindow) {
+        if (event.data?.type === 'hello') { if (connected) return; connected = true; }
+        if (connected) parent.postMessage(event.data, '*', event.ports);
+      } else if (connected && event.source === parent) guest.contentWindow.postMessage(event.data, '*', event.ports);
+    });
+    document.body.append(guest);
+  }
+
+  function panelHost(html, width) {
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.style.cssText = `width:${width}px;height:750px`;
+    frame.srcdoc = html;
+    window.probe = { requests: 0, retires: 0, errors: [], links: 0 };
+    window.askPanel = (message) => {
+      return new Promise((resolve) => {
+        const onReply = (event) => {
+          if (event.source !== frame.contentWindow.frames[0] || !event.data?.probeReply) return;
+          removeEventListener('message', onReply);
+          resolve(event.data.reply);
+        };
+        addEventListener('message', onReply);
+        frame.contentWindow.frames[0].postMessage(message, '*');
+      });
+    };
+    addEventListener('message', async (event) => {
+      const data = event.data;
+      if (event.source === frame.contentWindow.frames[0] && data?.probeError) { probe.errors.push(data.probeError); return; }
+      if (event.source !== frame.contentWindow) return;
+      if (data === 'retired') { probe.retires++; return; }
+      if (data?.channel !== 'openchamber.sdk') return;
+      const send = (message) => event.source.postMessage({ channel: data.channel, v: 1, ...message }, '*');
+      if (data.type === 'hello') send({ type: 'ready', payload: { directory: '/a', features: { serviceBytes: true }, session: null } });
+      if (data.type === 'open-url') {
+        probe.links++;
+        send({ type: 'result', id: data.id, ok: true });
+      }
+      if (data.type !== 'service-request') return;
+      probe.requests++;
+      const { method, path, query, body } = data.payload;
+      if (probe.fail && path === '/api/jobs') {
+        send({ type: 'result', id: data.id, ok: false, error: 'Private host details', code: probe.fail });
+        return;
+      }
+      const response = await fetch(path + '?' + new URLSearchParams(query), { method, body });
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      send({ type: 'result', id: data.id, ok: true, payload: { status: response.status, bytes } });
+    });
+    document.body.append(frame);
+  }
+
+  function guestProbe() {
+    const error = (value) => parent.parent.postMessage({ probeError: value }, '*');
+    addEventListener('error', (event) => error(event.message));
+    addEventListener('unhandledrejection', (event) => error(String(event.reason)));
+    addEventListener('message', (event) => {
+      if (event.source !== parent.parent) return;
+      const { selector, click, property } = event.data;
+      const element = selector && document.querySelector(selector);
+      if (property === 'escape') element?.dispatchEvent(new Event('cancel', { cancelable: true }));
+      if (click) element?.click();
+      const reply = property === 'hash' ? location.hash : property === 'text' ? element?.innerText ?? '' : Boolean(element);
+      event.source.postMessage({ probeReply: true, reply }, '*');
+    });
+  }
+
   // ---------- The browser ----------
 
   const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -211,8 +301,8 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     return out.result.value;
   };
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  async function until(check, label) {
-    for (let tries = 0; tries < 200; tries += 1) {
+  async function until(check, label, tries = 200) {
+    for (let i = 0; i < tries; i += 1) {
       const value = await Promise.resolve().then(check).catch(() => null);
       if (value) return value;
       await wait(25);
@@ -271,6 +361,82 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   beforeEach(async () => {
     await send('Page.navigate', { url: 'about:blank' });
     reset();
+  });
+
+  for (const width of [390, 1450]) {
+    it(`keeps the srcdoc panel bridge alive while navigating at ${width}px`, async () => {
+      world.evals = world.analytics = true;
+      world.job.artifacts = [{ id: 'note', name: 'note.md', kind: 'document', available: true }];
+      await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=${width}` });
+      await until(() => run('window.probe?.requests > 1'), 'panel boot');
+      const guest = (selector, property, click) => run(`askPanel(${JSON.stringify({ selector, property, click })})`);
+      const seeGuest = (selector, value) => until(async () => (await guest(selector, 'text')) === value, value);
+      const tap = async (selector) => assert.ok(await guest(selector, null, true), selector);
+      const phone = width < 1024;
+      await seeGuest('main h1', 'Needs you');
+      for (const [id, title] of [['evals', 'Evals'], ['analytics', 'Analytics'], ['needs', 'Needs you'], ['jobs', 'Jobs']]) {
+        if (phone) await tap('[data-action="views"]');
+        await tap(`[data-nav="${id}"]`);
+        await seeGuest('main h1', title);
+      }
+      if (phone) {
+        await tap('[data-action="views"]');
+        await tap('[data-action="views-close"]');
+        await until(async () => !(await guest('dialog[open] [data-nav]')), 'closed phone menu');
+        await tap('[data-action="views"]');
+        await guest('dialog[open]', 'escape');
+        await until(async () => !(await guest('dialog[open] [data-nav]')), 'Escape closes the phone menu');
+      }
+      await tap('[data-layout="board"]');
+      await tap('[data-layout="list"]');
+      await tap('[data-focus="theme"]');
+      await tap('[data-theme-choice="dark"]');
+      await tap('[data-focus="help-link"]');
+      await until(() => run('probe.links === 1'), 'Help handed to host');
+      await tap('.skip');
+      await tap('main [data-open="job"]');
+      await seeGuest('#panel-title', 'A job');
+      await tap('#panel [data-jobtab="artifacts"]');
+      await tap('#panel [data-doc="note"]');
+      await seeGuest('#panel-title', 'note.md');
+      await seeGuest('#panel .doc-main h3', 'The recorded note');
+      await tap('#panel [data-action="back"]');
+      await seeGuest('#panel-title', 'A job');
+      await tap('#panel [data-doc="note"]');
+      await seeGuest('#panel-title', 'note.md');
+      await tap('#panel [data-action="close"]');
+      await seeGuest('#panel-title', 'A job');
+      if (phone) {
+        await tap('#panel [data-doc="note"]');
+        await seeGuest('#panel-title', 'note.md');
+        await tap('#scrim:not([hidden])');
+        await seeGuest('#panel-title', 'A job');
+      }
+      await tap('#panel [data-action="close"]');
+      await seeGuest('main h1', 'Jobs');
+      await until(async () => !(await guest('#panel:not([hidden])')), 'closed job');
+      assert.equal(await guest(null, 'hash'), '');
+      const count = await run('probe.requests');
+      await until(() => run(`probe.requests > ${count}`), 'a new service request after navigation');
+      assert.deepEqual(await run('[probe.retires, probe.errors]'), [0, []]);
+    });
+  }
+
+  it('recovers on the next scheduled check and removes Retry after repeated panel timeouts', async () => {
+    await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=1450` });
+    await until(() => run('window.probe?.requests > 1'), 'panel boot');
+    const guest = (selector, property) => run(`askPanel(${JSON.stringify({ selector, property })})`);
+    const banner = () => guest('main .banner', 'text');
+    await run('probe.fail = "HOST_REJECTED"');
+    await until(async () => /\(HOST_REJECTED\)/.test(await banner()), 'a host rejection');
+    assert.doesNotMatch(await banner(), /Private host details|reopen/i);
+    assert.ok(await guest('main [data-action="refresh"]'));
+    await run('probe.fail = null');
+    await until(async () => !(await banner()), 'recovered without pressing Retry');
+    await run('probe.fail = "HOST_TIMEOUT"');
+    await until(async () => /Close and reopen the panel\./.test(await banner()), 'advice after three missed checks', 320);
+    assert.match(await banner(), /\(HOST_TIMEOUT\)/);
+    assert.equal(await guest('main [data-action="refresh"]'), false);
   });
 
   // ---------- Answering ----------
@@ -1091,13 +1257,15 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       assert.ok(await run(`!JSON.stringify([location.href, { ...sessionStorage }, { ...localStorage }]).includes('sk-good-key')`));
       await click('.msg-approval button.card');
       await see('#panel', /First question\?/);
-      assert.ok(await run(`location.hash.includes('/evals/item/practice/for/d1') && location.hash.includes('x=${EXERCISE}')`));
+      if (address === '/panel.html') assert.equal(await run('location.hash'), '');
+      else assert.ok(await run(`location.hash.includes('/evals/item/practice/for/d1') && location.hash.includes('x=${EXERCISE}')`));
       await click('#panel input[value="one"]');
       await click('#panel [data-action="send"]');
       await until(() => world.posts.at(-1).action === 'answer', 'the answer');
       const sent = world.posts.at(-1);
       assert.deepEqual([sent.id, sent.job, sent.decisionID, sent.answer.selected], [EXERCISE, 'practice', 'd1', ['one']]);
-      await run('history.back()');
+      if (address === '/panel.html') await click('#panel [data-action="close"]');
+      else await run('history.back()');
       await until(() => has('[data-focus="finish"]'), 'Finish exercise');
       await click('[data-nav="needs"]');
       await see('#main', /Needs you/);
@@ -1146,7 +1314,6 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await click('[data-nav="evals"]');
     await until(() => world.held.length === 1, 'the first read');
     await run(`window.switchTo('/b')`);
-    await run(`location.hash = '#/evals'`);
     await until(() => world.held.length === 2, 'the read for the second project');
     release('evals', 1);
     await see('#main', /Only in b/);
@@ -1155,6 +1322,39 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.match(await text('#main'), /Only in b/);
     assert.doesNotMatch(await text('#main'), /A blank is unfilled/);
   });
+
+  for (const place of ['Evals sheet', 'Analytics sheet', 'job inside Analytics']) {
+    it(`clears the ${place} when the Factory panel switches projects`, async () => {
+      world.evals = world.analytics = world.noOtherViews = true;
+      await visit('/panel.html');
+      if (place === 'Evals sheet') {
+        await click('[data-nav="evals"]');
+        await until(() => has('[data-sheet="gap:g"]'), 'the check');
+        await click('[data-sheet="gap:g"]');
+        await see('#panel', /A blank is unfilled/);
+      } else {
+        await click('[data-nav="analytics"]');
+        await see('.period-dates', /23 Feb/);
+        await click('[data-range="month"]');
+        await see('.period-dates', /31 Jan/);
+        await click('[data-sel="stage|build|"]');
+        await see('#panel', /Building/);
+        if (place === 'job inside Analytics') {
+          await click('#panel button.card');
+          await see('#panel-title', /A job/);
+        }
+      }
+      await run(`window.switchTo('/b')`);
+      await see('.project strong', /^b$/);
+      await see('#view-title', /Needs you/);
+      assert.equal(await has('#panel:not([hidden])'), false);
+      await run(`window.switchTo('/a')`);
+      await see('.project strong', /^a$/);
+      if (place === 'Evals sheet') await see('#main', /A blank is unfilled/);
+      else await see('.period-dates', /23 Feb/);
+      assert.equal(await has('#panel:not([hidden])'), false, 'the old panel did not come back');
+    });
+  }
 
   // ---------- Removing what isn't needed ----------
 
@@ -1167,7 +1367,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   const ready = () => until(() => has('#cleanup [data-focus="run"]:not([aria-disabled])'), 'the confirmation');
   const openChecks = async (where) => {
     if (where) await visit(where); else await open();
-    await run(`location.hash = '#/evals'`);
+    await go('evals');
     await until(() => has('[data-remove="prisma"]'), 'the card');
   };
 
@@ -1347,7 +1547,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   };
   const openFixes = async (where) => {
     await visit(where);
-    await run(`location.hash = '#/evals'`);
+    await go('evals');
     await until(() => has('[data-fix="g"]'), 'the card');
   };
   const status = () => run(`document.querySelector('#cleanup .dialog-error')?.textContent || document.querySelector('#cleanup .dialog-destination')?.textContent || ''`);
@@ -2317,7 +2517,13 @@ describe('screens against a slow server', { skip: SKIP }, () => {
 
   const rect = (selector) => run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height, width: r.width }; })()`);
   const fontOf = (selector) => run(`parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`);
-  const go = async (view) => { await run(`location.hash = '#/${view}'`); await frames(); };
+  const go = async (view) => {
+    if (await run('location.pathname === "/panel.html"')) {
+      if (await has('[data-action="views"]')) await click('[data-action="views"]');
+      await click(`[data-nav="${view}"]`);
+    } else await run(`location.hash = '#/${view}'`);
+    await frames();
+  };
 
   it('keeps a phone’s text at the usual size, and nothing under 12px', async () => {
     const sizes = {};

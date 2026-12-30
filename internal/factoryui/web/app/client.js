@@ -18,7 +18,7 @@ export async function analyticsActivation(run, active, waiting, clock = {}) {
       if (error.code === 'analytics_not_ready') {
         if (!announced) { announced = true; waiting(); }
         if (now() - start >= 30000) throw fail('analytics_not_ready_timeout', 'Analytics is taking longer than expected. Try again.');
-      } else if ((error.status === 503 || error.status === 0 && error.code === 'unavailable') && ++failures < 3) {
+      } else if ((error.status === 503 || error.status === 0 && (error.code === 'unavailable' || error.transient)) && ++failures < 3) {
         // Retry only a connection failure or a temporary server failure.
       } else throw error;
       const delay = delays++ === 0 ? 500 : 1500;
@@ -167,19 +167,22 @@ export function createClient(transport) {
   function refresh() {
     if (disposed || !state.paired) return Promise.resolve();
     if (running?.turn === turn) return running.promise;
-    const mine = turn;
+    const mine = ++turn;
     const current = () => !disposed && mine === turn;
     const want = wanted;
     const exercise = within;
     let again = false;
+    const check = async (read) => {
+      const preferences = loadedPreferences ? null : read.preferences().catch(() => null);
+      const [view, job] = await Promise.all([
+        read.list(),
+        want === null ? null : read.job(want, ...(exercise ? [exercise] : [])).catch((error) => { if (error.status === 404) return null; throw error; }),
+      ]);
+      return { view, job, saved: await preferences };
+    };
     const promise = (async () => {
-      const preferences = loadedPreferences ? null : transport.preferences().catch(() => null);
       try {
-        const [view, job] = await Promise.all([
-          transport.list(),
-          want === null ? null : transport.job(want, ...(exercise ? [exercise] : [])).catch((error) => { if (error.status === 404) return null; throw error; }),
-        ]);
-        const saved = await preferences;
+        const { view, job, saved } = await (transport.poll?.(current, check) ?? check(transport));
         if (!current()) return;
         if (!exercise && job?.id === want && job && version(job) !== version(view.jobs?.find((j) => j.id === want))) {
           // Show neither half and hold answers. Read once more at once, then at the usual pace.

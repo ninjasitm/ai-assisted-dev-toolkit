@@ -42,6 +42,7 @@ function page() {
   // The brand colours and fonts are the standalone app's: the panel uses the host's.
   swap(/(<link rel="preload"[^>]*>\n)+/, '');
   swap(/<link rel="stylesheet" href="\/brand\.css">\n/, '');
+  swap(/<a class="skip" href="#main">Skip to content<\/a>/, '<button type="button" class="skip" data-action="skip">Skip to content</button>');
   swap(/<\/body>/, '<script src="main.js"></script>\n</body>');
   return html;
 }

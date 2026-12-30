@@ -394,7 +394,7 @@ function preview(html, title) {
     return frame;
   }
   const shell = el('iframe', attrs);
-  shell.addEventListener('load', () => shell.contentWindow?.postMessage({ type: 'factory-preview', html }, window.location.origin));
+  shell.addEventListener('load', () => shell.contentWindow?.postMessage({ type: 'factory-preview', html }, window.origin));
   shell.src = '/preview.html';
   return shell;
 }

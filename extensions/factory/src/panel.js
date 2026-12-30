@@ -11,6 +11,23 @@ const HOST = {
   DISABLED: 'The Factory extension is paused in Settings.',
   UNSUPPORTED: 'This OpenChamber is too old for Factory. Update it.',
 };
+const HOST_CODES = new Set([
+  'HOST_UNAVAILABLE', 'HOST_TIMEOUT', 'HOST_REJECTED', 'DISCONNECTED', 'DISABLED', 'BAD_PATH',
+  'NO_INTEGRATION', 'NO_SERVICE', 'SERVICE_FAILED', 'REQUEST_FAILED', 'RESPONSE_TOO_LARGE',
+  'NO_SESSION', 'SESSION_BUSY', 'NOT_GRANTED', 'NO_DIRECTORY', 'NOT_FOUND', 'FILE_TOO_LARGE',
+  'DENIED', 'NO_MODEL', 'MODEL_FAILED', 'TOO_MANY_NOTIFICATIONS', 'UNSUPPORTED',
+]);
+const HOST_FAILURES = {
+  HOST_TIMEOUT: 'OpenChamber did not answer in time.',
+  HOST_UNAVAILABLE: 'The connection to OpenChamber is unavailable.',
+  HOST_REJECTED: 'OpenChamber could not handle the request.',
+  REQUEST_FAILED: 'The Factory request failed.',
+  SERVICE_FAILED: 'The Factory service could not answer.',
+  DISCONNECTED: 'OpenChamber is disconnected.',
+  BAD_PATH: 'OpenChamber refused this request.',
+  FILE_TOO_LARGE: 'The file is too large for OpenChamber.',
+  RESPONSE_TOO_LARGE: 'The Factory reply is too large for OpenChamber.',
+};
 // The most text the host takes in one message. It cuts longer text, so longer is never handed to it.
 const CHAT_MAX = 16000;
 const PROMPT_REFUSALS = { SESSION_BUSY: 'busy', NO_SESSION: 'none', NOT_GRANTED: 'denied', HOST_TIMEOUT: 'unknown', UNSUPPORTED: 'unsupported', HOST_REJECTED: 'failed' };
@@ -35,6 +52,7 @@ export function createPanelTransport(host) {
   const fixes = new WeakSet();
   let sending = false;
   let looks = 0;
+  let missedChecks = 0;
   let again; // the next look at a list that was still loading
   const onChats = new Set();
   const chatMoved = () => onChats.forEach((fn) => fn());
@@ -45,6 +63,7 @@ export function createPanelTransport(host) {
     const first = directory === undefined;
     directory = value;
     epoch += 1;
+    missedChecks = 0;
     session = null; // the chat known so far was said of the folder before
     if (!first) onSwitch();
     chatMoved();
@@ -93,19 +112,35 @@ export function createPanelTransport(host) {
   }
   const unsubscribe = [
     // moveTo first: it forgets the chat, and this message names the one that goes with its folder.
-    host.onReady((context) => { features = context.features ?? {}; moveTo(context.directory); heard(context.session); arrived(); }),
+    host.onReady((context) => { missedChecks = 0; features = context.features ?? {}; moveTo(context.directory); heard(context.session); arrived(); }),
     host.onDirectory(moveTo),
     host.onSession?.(heard),
   ];
 
   const switched = (write) => fail('project_changed', 'The project changed. Open the job again.', 0, write);
 
+  function hostFailure(error, write) {
+    const code = HOST_CODES.has(error?.code) ? error.code : null;
+    const message = HOST[code] ?? HOST_FAILURES[code] ?? 'Could not reach Factory.';
+    return {
+      ...fail(code ? code.toLowerCase() : 'unavailable', `${message}${code ? ` (${code})` : ''}`, 0, write && !NOT_SENT.has(error?.code)),
+      ...(!Object.hasOwn(HOST, code) ? { transient: true } : {}),
+    };
+  }
+
+  function heardReply(round) {
+    if (round && !round.current()) return;
+    if (round) round.replied = true;
+    missedChecks = 0;
+  }
+
   // `project` pins a write to the project its content was read in.
-  async function send({ method, path, incarnation, body }, project) {
+  async function send({ method, path, incarnation, body }, project, round) {
     const write = method !== 'GET';
     // The project this call was made in, noted before any wait. The host's first word is epoch 1.
     const asked = directory === undefined ? 1 : epoch;
-    await withTimeout(ready, TIMEOUT, fail('unavailable', 'OpenChamber did not answer. Retry.'));
+    try { await withTimeout(ready, TIMEOUT, { code: 'HOST_TIMEOUT' }); }
+    catch (error) { throw hostFailure(error, false); }
     if (!features.serviceBytes) throw fail('unsupported', HOST.UNSUPPORTED);
     // Nothing has left yet. Only an answer may be a retry of one that did.
     const mayRepeat = path === '/api/answer' || path === '/api/evals/exercise';
@@ -123,9 +158,11 @@ export function createPanelTransport(host) {
       );
     } catch (error) {
       if (asked !== epoch) throw switched(write);
-      throw fail(HOST[error?.code] ? error.code.toLowerCase() : 'unavailable', HOST[error?.code] ?? 'Could not reach Factory. Retry.', 0, write && !NOT_SENT.has(error?.code));
+      if (error?.code !== 'HOST_TIMEOUT') heardReply(round);
+      throw hostFailure(error, write);
     }
     if (asked !== epoch) throw switched(write);
+    heardReply(round);
     return reply;
   }
 
@@ -163,9 +200,43 @@ export function createPanelTransport(host) {
 
   // Remember which project each job version was read in.
   const learn = (jobs, project) => jobs.forEach((job) => { if (job?.incarnation) bound.set(job.incarnation, project); });
+  const readers = (adapter) => ({
+    preferences: adapter.preferences,
+    async list() {
+      const view = await adapter.list();
+      learn(view.jobs ?? [], directory);
+      return view;
+    },
+    async job(id, exercise) {
+      const job = await adapter.job(id, exercise);
+      learn([job], directory);
+      return job;
+    },
+  });
 
   return {
     ...read,
+    ...readers(read),
+    async poll(current, check) {
+      const round = { current, replied: false };
+      const requests = [];
+      const adapter = restAdapter((request) => {
+        const pending = send(request, undefined, round);
+        requests.push(pending);
+        return pending;
+      });
+      try { return await check(readers(adapter)); }
+      catch (error) {
+        if (error.status !== 0 || error.code !== 'host_timeout' || !current()) throw error;
+        // A reply from any member of this check breaks the streak, even after its first timeout.
+        await Promise.allSettled(requests);
+        if (!current() || round.replied || ++missedChecks < 3) throw error;
+        throw {
+          ...fail(error.code, 'The host connection is not answering. Close and reopen the panel. (HOST_TIMEOUT)'),
+          reopen: true,
+        };
+      }
+    },
     evals: () => checked(read.evals()),
     checkSetup: () => checked(read.checkSetup()),
     removeUnneeded: (confirmed) => checked(read.removeUnneeded(confirmed)),
@@ -210,16 +281,6 @@ export function createPanelTransport(host) {
       } finally { sending = false; }
     },
     onChat(fn) { onChats.add(fn); return () => onChats.delete(fn); },
-    async list() {
-      const view = await read.list();
-      learn(view.jobs ?? [], directory);
-      return view;
-    },
-    async job(id, exercise) {
-      const job = await read.job(id, exercise);
-      learn([job], directory);
-      return job;
-    },
     async previewCleanup(options) {
       const plan = await read.previewCleanup(options);
       bound.set(plan.digest, directory);
@@ -265,7 +326,7 @@ export function boot(host) {
   const transport = createPanelTransport(host);
   setDiagramSource(() => transport.diagramLibrary());
   const client = createClient(transport);
-  start(client);
+  start(client, { inPanel: true });
   liftAboveKeyboard(host);
   return client;
 }

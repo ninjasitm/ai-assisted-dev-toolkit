@@ -46,7 +46,7 @@ function host({ directory = '/a', features = { serviceBytes: true } } = {}) {
     async serviceRequest(payload) {
       double.calls.push(payload);
       const project = payload.query.directory;
-      const { hold, error } = double;
+      const { hold, error } = double.reply?.(payload) ?? double;
       double.hold = null;
       double.error = null;
       if (hold) await hold;
@@ -172,6 +172,168 @@ describe('panel adapter', () => {
       double.error = code;
       await assert.rejects(transport.answer(BODY), { status: 0, uncertain }, code);
     }
+  });
+
+  it('shows safe host codes without echoing host messages or changing write uncertainty', async () => {
+    const double = host();
+    const transport = panel.createPanelTransport(double);
+    await transport.list();
+    for (const [code, uncertain] of [['HOST_TIMEOUT', true], ['HOST_REJECTED', true], ['REQUEST_FAILED', true], ['NO_SERVICE', false]]) {
+      double.error = code;
+      await assert.rejects(transport.answer(BODY), (error) => {
+        assert.equal(error.code, code.toLowerCase());
+        assert.notEqual(error.message, code);
+        assert.ok(error.message.includes(`(${code})`));
+        assert.equal(error.uncertain, uncertain);
+        return true;
+      });
+    }
+    for (const code of ['/private/project/secret-key', 'constructor']) {
+      double.error = code;
+      await assert.rejects(transport.list(), (error) => error.code === 'unavailable' && !error.message.includes(code));
+    }
+  });
+
+  it('recovers on the next check after a short failure and only suggests reopening after repeated timeouts', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    try {
+      await tick();
+      for (const code of ['HOST_TIMEOUT', 'HOST_REJECTED', 'REQUEST_FAILED']) {
+        double.error = code;
+        await client.refresh();
+        assert.equal(client.getState().stale, true);
+        assert.doesNotMatch(client.getState().error.message, /reopen/i);
+        await client.refresh();
+        assert.equal(client.getState().stale, false);
+        assert.equal(client.getState().error, null);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        double.error = 'HOST_TIMEOUT';
+        await client.refresh();
+        assert.equal(client.getState().error.reopen === true, i === 2);
+      }
+      assert.match(client.getState().error.message, /close and reopen/i);
+      await client.refresh();
+      assert.equal(client.getState().error, null);
+      for (const code of ['HOST_TIMEOUT', 'HOST_TIMEOUT', 'HOST_REJECTED', 'HOST_TIMEOUT']) {
+        double.error = code;
+        await client.refresh();
+        assert.notEqual(client.getState().error.reopen, true);
+      }
+    } finally { client.dispose(); }
+  });
+
+  it('counts one missed check even when list, job, preferences and a document all time out', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    double.reply = () => ({ error: 'HOST_TIMEOUT' });
+    try {
+      const first = client.open(BODY.job);
+      const document = { job: BODY.job, incarnation: BODY.incarnation, id: 'report' };
+      for (let i = 1; i <= 3; i += 1) {
+        const check = i === 1 ? first : client.refresh();
+        assert.equal(client.refresh(), check, 'a concurrent refresh uses the same check');
+        await assert.rejects(client.document(document), (error) => error.code === 'host_timeout' && !error.reopen);
+        await check;
+        assert.equal(client.getState().error.reopen === true, i === 3, `after check ${i}`);
+        assert.match(client.getState().error.message, /\(HOST_TIMEOUT\)/);
+      }
+      assert.deepEqual(double.calls.map((c) => c.path).sort(), [
+        '/api/jobs', `/api/jobs/${BODY.job}`, '/api/preferences', `/api/jobs/${BODY.job}/artifacts/report`,
+      ].flatMap((route) => Array(3).fill(route)).sort());
+    } finally { client.dispose(); }
+  });
+
+  it('treats a genuine reply as recovery even if another poll read times out', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    try {
+      double.reply = ({ path }) => path === '/api/preferences' ? {} : { error: 'HOST_TIMEOUT' };
+      await client.open(BODY.job);
+      for (let i = 0; i < 3; i += 1) {
+        await client.refresh();
+        assert.equal(client.getState().error.code, 'host_timeout');
+        assert.notEqual(client.getState().error.reopen, true);
+      }
+      double.reply = () => ({ error: 'HOST_TIMEOUT' });
+      const document = { job: BODY.job, incarnation: BODY.incarnation, id: 'report' };
+      await client.refresh();
+      await client.refresh();
+      double.reply = null;
+      await client.document(document);
+      double.reply = () => ({ error: 'HOST_TIMEOUT' });
+      await client.refresh();
+      assert.notEqual(client.getState().error.reopen, true, 'a current document reply also breaks the streak');
+    } finally { client.dispose(); }
+  });
+
+  it('resets the timeout streak when the host refuses a document request', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    try {
+      await client.refresh();
+      double.reply = () => ({ error: 'HOST_TIMEOUT' });
+      await client.refresh();
+      await client.refresh();
+      double.reply = () => ({ error: 'HOST_REJECTED' });
+      await assert.rejects(client.document({ job: BODY.job, incarnation: BODY.incarnation, id: 'report' }), { code: 'host_rejected' });
+      double.reply = () => ({ error: 'HOST_TIMEOUT' });
+      await client.refresh();
+      assert.equal(client.getState().error.code, 'host_timeout');
+      assert.notEqual(client.getState().error.reopen, true);
+    } finally { client.dispose(); }
+  });
+
+  for (const [supersede, lateError] of [['project switch', 'HOST_TIMEOUT'], ['project switch', null], ['job change', 'HOST_TIMEOUT'], ['job change', null]]) {
+    it(`ignores a late ${lateError ? 'timeout' : 'reply'} after a ${supersede}`, async () => {
+      const double = host();
+      const client = createClient(panel.createPanelTransport(double));
+      const held = gate();
+      try {
+        await client.refresh();
+        double.reply = () => ({ error: 'HOST_TIMEOUT' });
+        if (supersede === 'project switch' && !lateError) {
+          await client.refresh();
+          await client.refresh();
+        }
+        double.reply = () => ({ hold: held.promise, error: lateError });
+        const old = client.refresh();
+        await tick();
+        double.reply = () => ({ error: 'HOST_TIMEOUT' });
+        if (supersede === 'project switch') double.switch('/b');
+        else client.open(BODY.job);
+        for (let i = 1; i <= 2; i += 1) {
+          await client.refresh();
+          assert.notEqual(client.getState().error.reopen, true, `after new check ${i}`);
+          if (i === (lateError ? 1 : 2)) {
+            held.open();
+            await old;
+          }
+        }
+        await client.refresh();
+        assert.equal(client.getState().error.reopen, true, 'only the third current check asks to reopen');
+      } finally { held.open(); client.dispose(); }
+    });
+  }
+
+  it('ignores a late job reply when a newer check of the same job has started', async () => {
+    const double = host();
+    const client = createClient(panel.createPanelTransport(double));
+    const held = gate();
+    try {
+      await client.refresh();
+      double.reply = ({ path }) => path === '/api/jobs' ? { error: 'HOST_REJECTED' } : { hold: held.promise };
+      await client.open(BODY.job);
+      assert.equal(client.getState().error.code, 'host_rejected', 'the original error is shown without waiting for the job');
+      double.reply = () => ({ error: 'HOST_TIMEOUT' });
+      await client.refresh();
+      await client.refresh();
+      held.open();
+      await tick();
+      await client.refresh();
+      assert.equal(client.getState().error.reopen, true);
+    } finally { held.open(); client.dispose(); }
   });
 
   it('clears the old project at once and drops its late views', async () => {

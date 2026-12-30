@@ -426,16 +426,17 @@ export function panel(ctx, job, route) {
   const { ui, state, hidden } = ctx;
   ctx.slots = [];
   const done = (html) => ({ html, slots: ctx.slots });
+  const retry = (focus) => state.error?.reopen ? '' : actions(button('Retry', `data-action="refresh" data-focus="${focus}"`, 'primary'));
   if (!job) {
     const known = state.view?.jobs.some((j) => j.id === route.item);
     const gone = ctx.exercise ? ctx.exercise === 'over' : state.view && !known;
-    return done(frame(head(null, ui), `<h2 id="panel-title" tabindex="-1">${!gone ? 'Loading…' : ctx.exercise ? 'This exercise has ended' : 'This job isn’t available'}</h2>${gone ? `<p>${ctx.exercise ? 'Its decisions can no longer be opened.' : 'It may have been removed from this project.'}</p>` : state.error ? `<p>${esc(state.error.message)}</p>${actions(button('Retry', 'data-action="refresh" data-focus="retry"', 'primary'))}` : ''}`));
+    return done(frame(head(null, ui), `<h2 id="panel-title" tabindex="-1">${!gone ? 'Loading…' : ctx.exercise ? 'This exercise has ended' : 'This job isn’t available'}</h2>${gone ? `<p>${ctx.exercise ? 'Its decisions can no longer be opened.' : 'It may have been removed from this project.'}</p>` : state.error ? `<p>${esc(state.error.message)}</p>${retry('retry')}` : ''}`));
   }
   const top = head(job, ui);
   if (route.doc) return done(frame(top, documentPage(ctx, job, route.doc)));
 
   const d = currentDecision(job, ui);
-  const stale = ctx.showStale ? `<p class="chips">${chip(state.checkedAt ? `Not updating since ${clock(state.checkedAt)}` : 'Not updating', 'warn')}<span>${esc(state.error?.message ?? '')} Answering is off until it reconnects.</span></p>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}` : '';
+  const stale = ctx.showStale ? `<p class="chips">${chip(state.checkedAt ? `Not updating since ${clock(state.checkedAt)}` : 'Not updating', 'warn')}<span>${esc(state.error?.message ?? '')} Answering is off until it reconnects.</span></p>${retry('refresh')}` : '';
   // `lead` is what the screen the job was opened from wants said first.
   const title = `<h2 id="panel-title" tabindex="-1">${esc(titleOf(job))}</h2>${stale}`;
   // Opened from Analytics, the job also shows where its time went, with a line near the top leading there.
