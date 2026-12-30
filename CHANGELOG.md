@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Guided `install`, `patch` and `upgrade` in a terminal: a preview, one question before writing (default no), then the optional steps that aren't set up (setup plugin with hooks, automatic pull requests, retro reports, the Factory panel), what is left for you and, last, the prompt to paste into your agent. A no is never saved; run it again to apply any step.
 - `--apply` (`-y`) applies at once without preview or questions.
 - A project-wide default for retro reports: `RETRO` in `factory/README.md`'s settings table (off when missing).
-- A package installed from a local file, whose version isn't on npm, can register its own folder as the project's OpenCode plugin entry.
+- A package installed from a local file, whose version isn't on npm, can register its own folder as the project's OpenCode plugin entry, and with Claude Code as a `local`-scope marketplace.
+- In a terminal, the installer prints one engine line and points to the README for undoing an upgrade; `--verbose` and runs without a terminal keep paths and digests.
 - Turn Analytics on directly from the Factory app or panel.
 - `upgrade-review` shortens the review after upgrading from before 7.0.0: it merges the held files into drafts outside the project, prints one summary (dropped lines, returning lines, release lines not taken, inserted values, unfilled placeholders) and applies them with one approval, after backups; the emptied list is removed. A mostly rewritten file is proposed as keep yours. Needs git.
 - Factory jobs record their due date, type, priority, parent, follow-up, estimate and time in each stage; job details show these alongside their ticket and dates.

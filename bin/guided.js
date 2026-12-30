@@ -63,7 +63,7 @@ const PLUGIN_TOOLS = {
 
 // The one source of the closing prompt. `from` and `to` are checked versions; `from` is null for a fresh
 // install and '' when an earlier version cannot be named.
-function bootstrapPrompt({ from, to, settled = [], declined = [] }) {
+function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = false }) {
   const lines = [
     'Read and follow .nitm/BOOTSTRAP.md to finish setting up the NITM toolkit in this project.',
     from === null ? `This is a fresh install of toolkit ${to}.`
@@ -72,6 +72,7 @@ function bootstrapPrompt({ from, to, settled = [], declined = [] }) {
           : `This project was upgraded from an earlier toolkit to ${to}.`,
   ];
   if (settled.length) lines.push(`Already settled by the installer, so don't ask about it again: ${settled.map((k) => SETTLED[k]).join(', ')}.`);
+  if (pendingPR) lines.push('Automatic pull requests: the user said yes; turn them on with `npx nitm-ai-assisted-dev-toolkit engine run -- factory auto-pr on` once the Factory settings are filled in.');
   if (declined.length) lines.push(`Declined in the installer just now, so don't ask again: ${declined.map((k) => DECLINED[k]).join(', ')}.`);
   return lines;
 }

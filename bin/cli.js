@@ -1070,26 +1070,22 @@ function npmState(cwd) {
 }
 
 // After a yes to the plugin: when this version may not be on npm, what each tool can still load. Returns the
-// tools to register the usual way and whether OpenCode gets this package's own folder instead.
+// tools to register the usual way and those that get this package's own folder instead.
 function chooseSource(cwd, tools) {
   const state = npmState(cwd);
-  if (state === 'published') return { published: tools, folder: false };
+  if (state === 'published') return { published: tools, folder: [] };
   const spec = setupPluginSpec();
   info(state === 'missing' ? `${spec} is not on npm, so it can't be downloaded.`
     : `Could not check npm for ${spec} (offline?), so it may or may not be published.`);
-  const opencode = tools.find((t) => t.id === 'opencode');
-  let published = tools.filter((t) => t.id !== 'opencode');
+  const names = tools.map((t) => t.name).join(' and ');
+  info(`${names} can load this package's own folder instead: ${PKG_ROOT}`);
+  info('That works only on this computer and in this project, so don\'t commit the OpenCode entry.');
   if (state === 'missing') {
-    for (const tool of published) info(`${tool.name} needs the published version; not set up.`);
-    published = [];
+    return { published: [], folder: guided.yes(`Use the local folder for ${names}?`) ? tools : [] };
   }
-  if (!opencode) return { published, folder: false };
-  info(`OpenCode can load this package's own folder instead: ${PKG_ROOT}`);
-  info("That entry works only on this computer and in this project, so don't commit it.");
-  if (state === 'missing') return { published, folder: guided.yes('Use the local folder for OpenCode?') };
   const answer = (guided.ask('Use the local folder, the published version, or neither? [local/published/N]') || '').toLowerCase();
-  if (answer === 'published') return { published: tools, folder: false };
-  return { published, folder: answer === 'local' };
+  if (answer === 'published') return { published: tools, folder: [] };
+  return { published: [], folder: answer === 'local' ? tools : [] };
 }
 
 function pluginStep(cwd, flags, selection, out) {
@@ -1115,6 +1111,7 @@ function pluginStep(cwd, flags, selection, out) {
   if (missing.length || offerHooks) {
     console.log('');
     if (missing.length) info('The setup plugin adds one setup skill. It writes to each tool\'s config; type "all" to add it for all your projects instead of this one.');
+    if (missing.some((t) => t.id === 'claude')) info(`A published ${packageVersion()} reaches Claude Code from the toolkit's GitHub default branch, whose version may differ.`);
     if (offerHooks) info(`Hooks check workflow steps, deliver your app answers at once and show notices. They work in ${hookTools.map((t) => t.name).join(' and ')} only; "hooks off" turns them off.`);
     const question = missing.length
       ? `Add the NITM setup plugin to this project for ${missing.map((t) => t.name).join(' and ')}${offerHooks ? ' and turn on hooks' : ''}?`
@@ -1137,11 +1134,11 @@ function pluginStep(cwd, flags, selection, out) {
       if (missing.length) {
         const source = chooseSource(cwd, missing);
         register(source.published, choice);
-        if (source.folder) {
-          register(missing.filter((t) => t.id === 'opencode'), 'project', PKG_ROOT);
+        if (source.folder.length) {
+          register(source.folder, 'project', PKG_ROOT);
           if (added.includes('opencode')) out.left.push("Don't commit the local-folder plugin entry in your OpenCode config: it works only on this computer.");
         }
-        if (!added.length && !source.folder && !source.published.length) out.declined.add('plugin');
+        if (!added.length && !source.folder.length && !source.published.length) out.declined.add('plugin');
       }
       if (added.length) out.settled.add('plugin');
       if (added.includes('opencode')) out.restart = true;
@@ -1198,7 +1195,13 @@ function autoPRStep(cwd, out) {
       out.settled.add('autoPR');
       info(`Automatic pull requests: on for ${safe(result.to)}, into ${safe(result.base)}.`);
     } else {
-      out.left.push(`Automatic pull requests are not on yet (MERGE_MODE is set): ${safe(result.error)} Once that is settled, run: ${command} on`);
+      // The yes stands: the prompt hands it to bootstrap, so nothing is left for the user to run.
+      if (pathState(cwd, HANDOFF_KEY).kind !== 'file') {
+        out.left.push(`Automatic pull requests are not on yet: ${safe(result.error)} Once that is settled, run: ${command} on`);
+      } else {
+        out.pendingPR = true;
+        out.left.push(`Automatic pull requests: bootstrap finishes this.${result.code === 'settings_incomplete' ? '' : ` Not on yet: ${safe(result.error)}`}`);
+      }
     }
   });
 }
@@ -1301,11 +1304,11 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
     items.forEach((item) => console.log(`  - ${item}`));
   }
   if (!handoff) return;
-  info(complete ? 'To run the bootstrap again, paste this into your AI agent:' : 'Bootstrap prompt:');
+  info(`${complete ? 'To run the bootstrap again, paste' : 'Paste'} this into a new chat with your AI agent in this project:`);
   console.log('');
   const all = [...new Set([...settled, ...(steps?.settled || [])])];
   const declined = [...(steps?.declined || [])].filter((key) => !all.includes(key));
-  guided.bootstrapPrompt({ from, to: packageVersion(), settled: all, declined }).forEach((line) => console.log(line));
+  guided.bootstrapPrompt({ from, to: packageVersion(), settled: all, declined, pendingPR: steps?.pendingPR }).forEach((line) => console.log(line));
 }
 
 // Whether a run changed something OpenCode only reads at start-up.
@@ -1486,15 +1489,30 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
 const ROADMAP_KEYS = ['docs/roadmap.json', 'docs/roadmap.md'];
 const roadmapConflict = (roadmap) => roadmap?.code === 3 && roadmap.roadmap === 'conflict';
 
+// A person at a terminal gets one line. Agents and scripts (no terminal) read the paths and digests, as does
+// anyone reviewing a preview or a token, or asking with --verbose.
+const wantsDetail = (flags) => Boolean(flags.verbose || flags.dryRun || flags.expect !== undefined || !guided.terminal());
+let shownEngine;
+
+const installationLine = (installation) => `Engine installation: ${installation.file} (sha256 ${installation.sha256}; ${engineMod.inspectInstalled(installation)}). No PATH changes.`;
+
+function shortEngine(installation) {
+  const line = `Engine ${packageVersion()} verified${installation && engineMod.inspectInstalled(installation) === 'create' ? '; it is installed under ~/.nitm/engines, PATH unchanged' : ''}.`;
+  if (line !== shownEngine) ok(line);
+  shownEngine = line;
+}
+
 // Runs before any write. Throws on a tampered engine bundle.
 function enginePreflight(cwd, flags) {
   const engine = engineMod.resolveEngine();
-  if (engine.status === 'verified') ok(`Engine verified: ${engine.target} sha256 ${engine.sha256.slice(0, 12)} (source ${engine.sourceRevision.slice(0, 12)}).`);
-  else info(`Engine ${engine.status}: ${engine.reason}.`);
+  const detail = wantsDetail(flags);
+  if (engine.status !== 'verified') info(`Engine ${engine.status}: ${engine.reason}.`);
+  else if (detail) ok(`Engine verified: ${engine.target} sha256 ${engine.sha256.slice(0, 12)} (source ${engine.sourceRevision.slice(0, 12)}).`);
   const mode = flags.mode || (readConfigOrThrow(cwd) || {}).mode || 'project';
   const installation = engineMod.installedPlan(engine, packageVersion(), cwd, mode);
-  if (installation) info(`Engine installation: ${installation.file} (sha256 ${installation.sha256}; ${engineMod.inspectInstalled(installation)}). No PATH changes.`);
-  return { engine, installation };
+  if (detail && installation) info(installationLine(installation));
+  if (!detail && engine.status === 'verified') shortEngine(installation);
+  return { engine, installation, detail };
 }
 
 function engineDigest(c) {
@@ -1507,7 +1525,7 @@ function installEngine(engineState, recovering = false) {
   if (canonicalJson(engineMod.identity(current)) !== canonicalJson(engineMod.identity(engineState.engine)))
     throw new Error('Engine changed after review. Nothing was written; preview again.');
   engineMod.installVerified(current, engineState.installation, undefined, { recovering });
-  ok(`Engine available: ${engineState.installation.file} (sha256 ${engineState.installation.sha256}). Verify the digest before use; PATH was not changed.`);
+  if (engineState.detail) ok(`Engine available: ${engineState.installation.file} (sha256 ${engineState.installation.sha256}). Verify the digest before use; PATH was not changed.`);
 }
 
 // After templates and metadata: the roadmap pair and, for install, usage statistics.
@@ -2982,9 +3000,13 @@ function projectCommandOptions(cwd, flags, command) {
     context: { command, inputs, logic: logicIdentity() } };
 }
 
-function printRestore(applied) {
+function printRestore(applied, flags) {
   if (!applied.retainedBackup) return;
   info(`Restorable backup: ${applied.retainedBackup}`);
+  if (!wantsDetail(flags)) {
+    info('It is kept until you delete it. To restore it, see "Undoing an upgrade": github.com/ninjasitm/ai-assisted-dev-toolkit#undoing-an-upgrade');
+    return;
+  }
   info(require('./global.js').restoreInstructions);
   info('This backup is never pruned; delete it yourself when no longer needed.');
 }
@@ -2994,7 +3016,7 @@ function applyProjectCommands(cwd, flags, command, writes, edit, guards) {
   const options = { ...projectCommandOptions(cwd, flags, command), project: projectTransaction(cwd, writes, null, edit, guards) };
   const preview = global.preview(options);
   const applied = global.apply({ ...options, expect: preview.token, projectStep: applyGlobalProject });
-  printRestore(applied);
+  printRestore(applied, flags);
   return applied;
 }
 
@@ -3011,7 +3033,7 @@ function recoverProjectCommands(cwd, flags, command) {
     return preview;
   }
   const applied = global.apply({ ...options, expect: flags.expect, projectStep: applyGlobalProject });
-  printRestore(applied);
+  printRestore(applied, flags);
   const done = finishSetup(root, enginePreflight(root, flags), false, command === 'install');
   if (flags.setupPlugin) info('If setup plugin registration was interrupted, run the setup-plugin preview again.');
   if (command === 'patch') printPatchOutcome(done, flags, applied.project?.writes.some((w) => !w.backupOnly));
@@ -3089,8 +3111,11 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     return { engine, installation };
   };
   const engineState = pending ? engineNow() : enginePreflight(cwd, flags);
-  if (pending && engineState.installation)
-    info(`Engine installation: ${engineState.installation.file} (sha256 ${engineState.installation.sha256}; ${engineMod.inspectInstalled(engineState.installation)}). No PATH changes.`);
+  if (pending) {
+    engineState.detail = wantsDetail(flags);
+    if (engineState.detail && engineState.installation) info(installationLine(engineState.installation));
+    else if (!engineState.detail && engineState.engine.status === 'verified') shortEngine(engineState.installation);
+  }
   const roadmapNow = () => Object.fromEntries(ROADMAP_KEYS.map((k) => {
     const { dirs, ...state } = digestOf(pathState(cwd, k));
     return [k, state];
@@ -3171,7 +3196,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
       namedInfo('old-skill-links', earlierUpgrade.skillLinkGuidance);
   };
   const finishReviewedSetup = (applied) => {
-    printRestore(applied);
+    printRestore(applied, flags);
     const current = { engine: engineDigest(engineNow()), roadmap: roadmapNow() };
     if (JSON.stringify(current.engine) !== JSON.stringify(context.engine) ||
         JSON.stringify(current.roadmap) !== JSON.stringify(context.roadmap))

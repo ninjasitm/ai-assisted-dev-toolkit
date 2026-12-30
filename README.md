@@ -280,11 +280,27 @@ In a terminal, `install`, `patch` and `upgrade` guide you:
 
 3. They list what is left for you and end with the prompt to paste into your AI agent.
 
+In a terminal the engine and backup lines are short; `--verbose` adds paths, digests and restore steps. Runs without a terminal print them as before.
+
 A no is never saved: run the command again to apply any step. Closed input or Ctrl+C is never a yes, and a failed step does not undo the others.
 
 `--apply` (or `-y`) applies at once without preview or questions; so does a run without a terminal. Neither adds an optional step unless you name it with its flag. `--dry-run` and `--expect <token>` work as before.
 
-If the version you are running is not on npm (a package installed from a local file), the installer offers that folder as the OpenCode plugin entry for this project. It works only on your computer, so don't commit it; `patch --setup-plugin none` removes it.
+If the version you are running is not on npm (a package installed from a local file), the installer offers that folder instead: as the project's OpenCode plugin entry (don't commit it), and to Claude Code as a marketplace at `local` scope (`.claude/settings.local.json`), loaded straight from the folder. Both work only on your computer while the folder stays; `patch --setup-plugin none` removes what the installer added.
+
+### Undoing an upgrade
+
+An upgrade prints the path of its restorable backup. The backup is kept until you delete it. With `--verbose`, the upgrade prints these steps too.
+
+With no installer running, use `restore.json` in the backup folder:
+
+- For entries with `"commands"`, run `npx nitm-ai-assisted-dev-toolkit undo-config <backup-directory>` to preview, then repeat it with `--expect <token>`. Do not copy over an edited config.
+- For other files and `state.json`, leave entries already matching `"before"` alone.
+- For entries matching `"after"`, copy the saved `project/`, `global/` or `state.json` bytes to the recorded destination. Remove an addition only if `"before"` is null.
+- For every restored or already matching file, restore its recorded `beforeMode` (ignored on Windows).
+- Stop if anything matches neither hash.
+
+Originals of files replaced by a later review or skill shortening are in the project's `.nitm/backups/`.
 
 ### Setup plugin (OpenCode, Claude Code, Codex)
 

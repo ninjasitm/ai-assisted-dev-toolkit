@@ -139,6 +139,8 @@ Applies when Claude Code, Codex or OpenCode is confirmed, `.nitm/toolkit.json` h
 
 **Automatic pull requests (npm path only):** when Factory is installed, the Git remote is on GitHub, GitLab or Bitbucket Cloud, the installer prompt doesn't list it and `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr status --root "$PWD"` doesn't report `on`, ask once: "Let Factory push approved jobs and open pull requests by itself? 1. Yes 2. No (default)". On yes, set `MERGE_MODE` to `push-mr` in `factory/README.md` and, after `DEFAULT_BRANCH` is filled, run the same command with `on` instead of `status`; report a refusal and what it still needs. Never merge or push here.
 
+**Automatic pull requests already agreed (npm path only):** when the pasted installer prompt says the user said yes, don't ask again: the pasted line is their request. Once `DEFAULT_BRANCH` and `MERGE_MODE` are filled, run `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr on --root "$PWD"` and tell them the destination and base it reports, or its refusal and what it still needs.
+
 **Retro reports:** when Factory is installed, `RETRO` in `factory/README.md` isn't `on` and the installer prompt doesn't list it, ask once: "Offer a short retrospective after Factory jobs you accept? 1. Yes 2. No (default)". On yes, set `RETRO` to `on` (add the row to the settings table if it is missing).
 
 ### Step 7: Verify and report

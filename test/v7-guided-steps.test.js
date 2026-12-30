@@ -28,17 +28,31 @@ const registered = (f) => fs.existsSync(path.join(f.project, '.opencode', 'openc
 const hooks = (f) => (fs.existsSync(path.join(f.project, '.nitm', 'toolkit.json')) ? f.config().hooks : undefined);
 const table = (f) => f.read('factory/README.md').split('## Project settings')[1];
 
-// A claude stub on top of the fixture: lists, adds and installs.
+// A claude stub on top of the fixture: lists, adds, installs and removes. A folder source is a "directory"
+// marketplace; a marketplace of the same name from elsewhere is refused, like the real CLI.
 function claude(f) {
   toolStub(f.bin, 'claude', `const fs = require('fs'), path = require('path'), args = process.argv.slice(2);
 const file = path.join(process.env.STUB, 'claude.json');
 const state = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : { markets: [], plugins: [] };
+const scope = args.includes('--scope') ? args[args.indexOf('--scope') + 1] : 'user';
 if (args[1] === 'marketplace' && args[2] === 'list') console.log(JSON.stringify(state.markets));
 else if (args[1] === 'list') console.log(JSON.stringify(state.plugins));
-else if (args[1] === 'marketplace') state.markets.push({ name: 'nitm-tools', source: 'github', repo: args[3] });
-else state.plugins.push({ id: args[2], version: '7.0.0', scope: 'project', projectPath: process.cwd() });
-fs.writeFileSync(file, JSON.stringify(state));`);
+else {
+  fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'claude ' + args.join(' ') + '\\n');
+  if (args[1] === 'marketplace' && args[2] === 'add') {
+    const next = path.isAbsolute(args[3]) ? { name: 'nitm-tools', source: 'directory', path: args[3] }
+      : { name: 'nitm-tools', source: 'github', repo: args[3] };
+    const old = state.markets.find((m) => m.name === next.name);
+    if (old && (old.source !== next.source || old.path !== next.path)) process.exit(1);
+    if (!old) state.markets.push(next);
+  } else if (args[1] === 'marketplace') state.markets = state.markets.filter((m) => m.name !== args[3]);
+  else if (args[1] === 'install') state.plugins.push({ id: args[2], version: '7.0.0', scope, projectPath: process.cwd() });
+  else state.plugins = state.plugins.filter((p) => !(p.id === args[2] && p.scope === scope && p.projectPath === process.cwd()));
+  fs.writeFileSync(file, JSON.stringify(state));
+}`);
 }
+const claudeState = (f) => JSON.parse(fs.readFileSync(path.join(f.stub, 'claude.json'), 'utf8'));
+const claudeCalls = (f) => f.calls().filter((line) => line.startsWith('claude '));
 
 const repo = (f, url = 'git@github.com:acme/app.git') => {
   for (const args of [['init', '-q'], ['remote', 'add', 'origin', url]]) {
@@ -155,8 +169,8 @@ test('automatic pull requests are asked only with a supported remote, set both s
   const yes = run(f, 'n\ny\nn\n');
   assert.equal(yes.status, 0, yes.out);
   assert.match(table(f), /\| MERGE_MODE \| push-mr \|/);
-  // DEFAULT_BRANCH is still unfilled on a fresh install, so the engine's consent is left for later.
-  assert.match(yes.out, /Left for you:[\s\S]*DEFAULT_BRANCH[\s\S]*factory auto-pr on/);
+  // DEFAULT_BRANCH is still unfilled on a fresh install, so bootstrap finishes it.
+  assert.match(yes.out, /Left for you:[\s\S]*Automatic pull requests: bootstrap finishes this\./);
   assert.match(promptOf(yes.out), /merge mode set to push-mr/);
   fs.writeFileSync(path.join(f.project, 'factory', 'README.md'), f.read('factory/README.md').replace('{{DEFAULT_BRANCH}}', 'main'));
   const done = run(f, 'n\ny\nn\n');
@@ -232,7 +246,7 @@ test('--setup-plugin is part of the one confirmation and is not asked again', (t
 
 // ---- Installed from a local file: this version isn't on npm ----
 
-const LOCAL = 'Use the local folder for OpenCode? [y/N]';
+const LOCAL = 'Use the local folder for OpenCode and Claude Code? [y/N]';
 const EITHER = '[local/published/N]';
 const ROOT = path.join(__dirname, '..');
 const npmCalls = (f) => f.calls().filter((line) => line.startsWith('npm '));
@@ -253,7 +267,7 @@ test('a version that is not on npm offers this folder, for this project only; no
   const missing = { STUB_NPM: 'missing' };
   const no = run(f, 'y\n\nn\n', ['patch'], missing);
   assert.ok(no.out.includes(LOCAL), no.out);
-  assert.match(no.out, /Claude Code needs the published version/);
+  assert.match(no.out, /OpenCode and Claude Code can load this package's own folder/);
   assert.ok(!entries(f).includes(ROOT), no.out);
   const yes = run(f, '\ny\n', ['patch'], missing);
   assert.equal(yes.status, 0, yes.out);
@@ -294,4 +308,95 @@ test('the published version replaces the local entry instead of being added besi
   const r = f.cli(['patch', '--setup-plugin', 'project', '-y'], ENV);
   assert.equal(r.status, 0, r.out);
   assert.deepEqual(entries(f).filter((e) => e === ROOT || e === SPEC), [SPEC]);
+});
+
+test('Claude Code loads the local folder through a local-scope marketplace, and only what was added is removed', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const missing = { STUB_NPM: 'missing' };
+  const yes = run(f, 'y\n\ny\n', ['patch'], missing);
+  assert.equal(yes.status, 0, yes.out);
+  assert.match(yes.out, /only on this computer/);
+  assert.match(yes.out, /settings\.local\.json/);
+  assert.deepEqual(claudeCalls(f), [`claude plugin marketplace add ${ROOT} --scope local`,
+    'claude plugin install nitm-setup@nitm-tools --scope local']);
+  assert.ok(!f.read('.nitm/toolkit.json').includes(ROOT), 'no local path in a file that may be committed');
+  const again = run(f, 'n\n', ['patch'], missing);
+  assert.match(again.out, /already set up[^\n]*Claude Code, this project/);
+  const removed = f.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  assert.equal(removed.status, 0, removed.out);
+  assert.deepEqual(claudeState(f), { markets: [], plugins: [] });
+});
+
+test('the published version replaces the local Claude Code install, and a marketplace others use stays', (t) => {
+  const f = fixture(t);
+  claude(f);
+  run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  const r = f.cli(['patch', '--setup-plugin', 'project', '-y'], ENV);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /may differ from this installer/);
+  assert.deepEqual(claudeState(f).markets.map((m) => m.source), ['github']);
+  assert.deepEqual(claudeState(f).plugins.map((p) => p.scope), ['project']);
+  // Another project installed from the folder marketplace: the marketplace is not removed with ours.
+  const other = fixture(t);
+  claude(other);
+  run(other, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  const state = claudeState(other);
+  state.plugins.push({ id: 'nitm-setup@nitm-tools', version: '7.0.0', scope: 'local', projectPath: '/elsewhere' });
+  fs.writeFileSync(path.join(other.stub, 'claude.json'), JSON.stringify(state));
+  other.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  assert.equal(claudeState(other).markets.length, 1);
+  assert.deepEqual(claudeState(other).plugins.map((p) => p.projectPath), ['/elsewhere']);
+});
+
+test('before the GitHub route the question says the published version may differ', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const r = run(f, 'y\nn\nn\n');
+  assert.ok(r.out.slice(0, r.out.indexOf(PLUGIN)).includes('may differ'), r.out);
+});
+
+test('the package ships what Claude Code needs to load it as a folder marketplace', () => {
+  const { files } = require('../package.json');
+  assert.ok(files.includes('.claude-plugin/marketplace.json') && files.includes('plugins/nitm-setup/.claude-plugin'));
+});
+
+test('a yes to automatic pull requests that cannot be finished yet is handed to bootstrap, not to the user', (t) => {
+  const f = fixture(t);
+  repo(f);
+  const r = run(f, 'y\nn\ny\nn\n');
+  assert.equal(r.status, 0, r.out);
+  const left = r.out.slice(r.out.indexOf('Left for you'), r.out.lastIndexOf('Read and follow'));
+  assert.match(left, /Automatic pull requests: bootstrap finishes this\./);
+  assert.ok(!left.includes('auto-pr'), r.out);
+  assert.match(promptOf(r.out), /Automatic pull requests: the user said yes; turn them on with `[^`]*factory auto-pr on` once the Factory settings are filled in\./);
+  assert.ok(!/don't ask[^\n]*automatic pull requests/.test(promptOf(r.out)), r.out);
+  assert.match(promptOf(run(f, 'n\nn\nn\n').out), /^(?![\s\S]*said yes)/);
+});
+
+test('the default output is short: no engine path or digest, a pointer for restoring; --verbose keeps the detail', (t) => {
+  for (const layout of ['src/repo', 'src/monorepo']) {
+    const text = fs.readFileSync(path.join(ROOT, layout, '.claude', 'prompt-snippets', 'bootstrap.md'), 'utf8');
+    assert.match(text, /the user said yes, don't ask again/, layout);
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8'), /## Undoing an upgrade[\s\S]*restore\.json/);
+  const engine = (extra) => run(fixture(t), 'y\nn\nn\n', ['patch', ...extra]);
+  const short = engine([]);
+  assert.equal(short.status, 0, short.out);
+  assert.equal(count(short.out, 'Engine '), 1, short.out);
+  assert.ok(!/Engine [^\n]*sha256|\.nitm\/engines\/7/.test(short.out), short.out);
+  assert.match(short.out, /Paste this into a new chat with your AI agent in this project:/);
+  assert.match(engine(['--verbose']).out, /Engine available: [^\n]*sha256/);
+  // Without a terminal an agent or a script still reads the path and digest.
+  assert.match(fixture(t).cli(['patch'], ENV).out, /Engine installation: [^\n]*sha256 [0-9a-f]{64}/);
+  assert.match(fixture(t).cli(['patch', '--dry-run'], ENV).out, /Engine installation: [^\n]*sha256/);
+  const upgrade = (extra) => {
+    const f = fixture(t);
+    f.sixProject({ 'AGENTS.md': '# mine\n', '.claude/skills/gh-cli/SKILL.md': 'six\n' });
+    return run(f, 'y\nn\nn\n', ['patch', ...extra]);
+  };
+  const backup = upgrade([]);
+  assert.match(backup.out, /Restorable backup: [^\n]+\n[^\n]*Undoing an upgrade/);
+  assert.ok(!backup.out.includes('With no installer running'), backup.out);
+  assert.match(upgrade(['--verbose']).out, /With no installer running/);
 });
