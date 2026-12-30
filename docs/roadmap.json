@@ -109,6 +109,14 @@
             "P-11"
           ],
           "stories": []
+        },
+        {
+          "id": "P-13",
+          "title": "Settings panel on the dashboard with every toolkit setting for the project: what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
         }
       ]
     },
