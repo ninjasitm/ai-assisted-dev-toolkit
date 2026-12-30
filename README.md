@@ -840,6 +840,13 @@ Finalize the package version and changelog before testing the release commit. Tw
 3. Make your changes
 4. Submit a pull request
 
+## Attributions
+
+- **[futuregerald/future-ai-sdlc](https://github.com/futuregerald/future-ai-sdlc)** by Gerald ([@futuregerald](https://github.com/futuregerald)): a design reference for version 7, looked at in commit [`f77990f`](https://github.com/futuregerald/future-ai-sdlc/tree/f77990f9fbc397da7912c735435f14656e14684a). Its approach to product design informed how the toolkit handles PRDs, and its interface guidance informed the Factory app. No files were copied.
+- **[mattpocock/skills](https://github.com/mattpocock/skills)** by Matt Pocock (MIT): [adapted skills and patterns](#adapted-from-matt-pococks-skills).
+- **[obra/superpowers](https://github.com/obra/superpowers)** by Jesse Vincent (MIT): several bundled skills are adapted from it, such as test-driven development, systematic debugging, writing plans, git worktrees and parallel agents.
+- **[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)** (MIT): the bundled Ponytail skills, commands and rules.
+
 ## License
 
 MIT License - See [LICENSE](LICENSE) for details.

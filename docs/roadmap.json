@@ -669,6 +669,30 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-18",
+      "title": "Check in with Gerald's future-ai-sdlc and adopt what helps (planned for after 7.2.0)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Compare https://github.com/futuregerald/future-ai-sdlc with the version 7.0.0 looked at (commit f77990f) and list what is new, what the toolkit already has and what is worth adopting, with a recommendation for each. The user chooses",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Adopt the chosen items and credit them under Attributions in the README. The repository has no license file so far, so files are only copied with Gerald's permission or once it has a license; until then only ideas are used and everything is written anew",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
