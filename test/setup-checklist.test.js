@@ -113,6 +113,30 @@ test('not-needed is stored beside other settings, survives patch and can be undo
   assert.deepEqual(saved.mine, { keep: 1 });
 });
 
+test('doctor names placeholderDocs excluded by exact path after patch and other settings writes', (t) => {
+  const root = installed(t);
+  const config = '.nitm/toolkit.json';
+  const existing = ['README.md', '.claude/prompt-snippets/plan.md'];
+  const placeholderDocs = [...existing, 'docs/from-another-branch.md'];
+  for (const rel of [...existing, 'AGENTS.md']) {
+    put(root, rel, 'Project value: {{UNFILLED_DOC_VALUE}}\n');
+  }
+  put(root, config, JSON.stringify({ exclude: [], only: [], placeholderDocs }));
+  for (const args of [['patch', '--only', 'claude,opencode'], ['not-needed', 'design.guide'], ['hooks', 'off']]) {
+    const result = run(root, ...args);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.deepEqual(read(root, config).placeholderDocs, placeholderDocs, args[0]);
+  }
+  const { stdout } = run(root, 'doctor');
+  const findings = setupFacts(root).files.placeholders.filter(({ name }) => name === 'UNFILLED_DOC_VALUE');
+  assert.deepEqual(findings, [{ path: 'AGENTS.md', name: 'UNFILLED_DOC_VALUE' }]);
+  const excluded = stdout.split('\n').find((line) => line.includes('Placeholder scan excludes configured paths:')) || '';
+  for (const rel of existing) {
+    assert.ok(excluded.includes(rel), `doctor should name the excluded file ${rel} on that line`);
+    assert.ok(!stdout.includes(`{{UNFILLED_DOC_VALUE}} in ${rel}`), rel);
+  }
+});
+
 test('not-needed refuses every other check and never overwrites a damaged file', (t) => {
   const root = installed(t);
   for (const args of [['version.major'], ['entry.missing'], [], ['design.guide', 'deploy.guide']]) {

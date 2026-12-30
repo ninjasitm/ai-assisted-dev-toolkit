@@ -42,14 +42,14 @@ function shown(value) {
   return text.length > 160 ? `${text.slice(0, 157)}...` : text;
 }
 
-function toolkitRecord(text) {
+function toolkitRecord(text, root) {
   if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('settings file is too large');
   const config = strictJson(text);
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`Invalid record: ${shown(config)}`);
   for (const [key, value] of Object.entries(config)) {
     if ((key === 'mode' && !['project', 'global'].includes(value)) ||
         (key === 'hooks' && typeof value !== 'boolean') ||
-        (['exclude', 'only', 'denyRules', 'setupPluginHosts', 'notNeeded'].includes(key) && !Array.isArray(value))) {
+        (['exclude', 'only', 'denyRules', 'setupPluginHosts', 'notNeeded', 'placeholderDocs'].includes(key) && !Array.isArray(value))) {
       throw new Error(`Invalid setting ${shown(key)}: ${shown(value)}`);
     }
     if (key === 'exclude' || key === 'only') {
@@ -64,6 +64,28 @@ function toolkitRecord(text) {
     }
     if (key === 'notNeeded' && value.some((entry) => !['deploy.guide', 'design.guide'].includes(entry)))
       throw new Error(`Invalid setting ${shown(key)}: ${shown(value)}`);
+    if (key === 'placeholderDocs') {
+      for (const file of value) {
+        if (typeof file !== 'string' || !file || Buffer.byteLength(file) > 1024 ||
+            /[\x00-\x1f\x7f-\x9f\u2028\u2029\\:*?[\]{}<>|"]/.test(file) ||
+            file.split('/').some((part) => !part || part === '.' || part === '..' || /[. ]$/.test(part)))
+          throw new Error(`Invalid setting ${shown(key)}: ${shown(file)}`);
+        if (root) {
+          const fs = require('fs'), path = require('path');
+          let current = root;
+          const parts = file.split('/');
+          for (let i = 0; i < parts.length; i++) {
+            current = path.join(current, parts[i]);
+            let st;
+            try { st = fs.lstatSync(current); } catch (_) { break; }
+            if (st.isSymbolicLink()) break;
+            if (i === parts.length - 1 && st.isDirectory())
+              throw new Error(`Invalid setting ${shown(key)}: ${shown(file)}`);
+            if (!st.isDirectory()) break;
+          }
+        }
+      }
+    }
   }
   return config;
 }

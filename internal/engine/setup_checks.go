@@ -114,7 +114,7 @@ func (c *setupCheck) runAll() {
 	c.out.Required = c.required()
 	// No saved selection means the default one; a broken file means neither.
 	config, ok := c.settings(".nitm/toolkit.json")
-	if !ok {
+	if !ok || !validPlaceholderDocs(c.root, config["placeholderDocs"]) {
 		c.open("selection")
 	}
 	var marks []string
@@ -224,7 +224,7 @@ func ReadSetupMark(ctx context.Context, root, id string) (marked, known bool) {
 	}
 	c := setupCheck{setupFiles: newSetupFiles(ctx, root)}
 	config, ok := c.settings(".nitm/toolkit.json")
-	if !ok {
+	if !ok || !validPlaceholderDocs(root, config["placeholderDocs"]) {
 		return false, false
 	}
 	raw, present := config["notNeeded"]
@@ -878,6 +878,31 @@ func (c *setupCheck) settings(rel string) (map[string]json.RawMessage, bool) {
 // decodeSetting reads one setting; null is not a value of any of them.
 func decodeSetting(raw json.RawMessage, v any) bool {
 	return string(bytes.TrimSpace(raw)) != "null" && json.Unmarshal(raw, v) == nil
+}
+
+func validPlaceholderDocs(root string, raw json.RawMessage) bool {
+	if raw == nil {
+		return true
+	}
+	var files []string
+	if !decodeSetting(raw, &files) {
+		return false
+	}
+	for _, file := range files {
+		if !setupPath(file) || strings.ContainsAny(file, `:*?[]{}<>|"`) ||
+			strings.ContainsFunc(file, func(r rune) bool { return r < 32 || r >= 127 && r <= 159 || r == 0x2028 || r == 0x2029 }) {
+			return false
+		}
+		for part := range strings.SplitSeq(file, "/") {
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+				return false
+			}
+		}
+		if _, st, err := setupChain(root, file); err == nil && st.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // claudeDenials reads what Claude's project settings deny.
