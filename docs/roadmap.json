@@ -44,6 +44,12 @@
           "title": "Reuse before building: start from the reflect skill in oh-my-opencode-slim (MIT, with credit), made to work in every supported AI tool and with evidence kept between sessions. An explicit correction by the person is enough for a proposal; a pattern the agent only infers needs two occurrences. Take from claude-reflect and Hermes Agent what reflect lacks: noticing corrections as they happen, starting by itself, and cleaning up unused skills. Bring retro and learn together under one name",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "Make it feel like part of the work: no command to remember. The agent notices a correction, finishes what it's doing, and adds one short line at a natural pause, such as the end of a task. It never interrupts, never asks twice, and stays silent when there's nothing to say. It belongs in this toolkit, so it works in every supported AI tool; the OpenCode starter keeps using the plugin's own reflect skill, and the two never both propose",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
@@ -794,6 +800,12 @@
           "dependsOn": [
             "P-1"
           ],
+          "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "Mention the NITM OpenCode starter where it helps: when the project uses OpenCode and no model or agent setup is found, offer it as an optional extra with one line on what it does. Never for other AI tools or over an existing setup. The starter must first be checked against the OpenCode version this toolkit requires",
+          "dependsOn": [],
           "stories": []
         }
       ]
