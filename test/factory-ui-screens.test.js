@@ -859,8 +859,17 @@ describe('text sizes', () => {
     assert.doesNotMatch(css, /--(text|title)\b/);
     const sized = [...css.matchAll(/^\s*html\[data-narrow\]([^{}]*)\{([^{}]*)\}/gm)]
       .flatMap(([, selector, body]) => (/(^|;)\s*font(-size)?\s*:/.test(body) ? [`${selector.trim()} ${body.trim()}`] : []));
-    assert.deepEqual(sized, ['h1 font-size: 1.375rem;']); // smaller than the wide h1
-    assert.match(css, /^h1 \{ font-size: 1\.5rem;/m);
+    assert.deepEqual(sized, ['h1 font-size: calc(1.375 * var(--type));']); // smaller than the wide h1
+    assert.match(css, /^h1 \{ font-size: calc\(1\.5 \* var\(--type\)\);/m);
+  });
+
+  it('takes every text size from the host’s: none is a fixed rem or px', () => {
+    const declared = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![\w-])(font|font-size|line-height)\s*:\s*([^;}]+)/g)];
+    // Once the type unit and the body's size are taken out, no length in rem or px may be left, but a box's 16px floor.
+    const fixed = declared.map(([, name, value]) => `${name}: ${value.trim()}`)
+      .filter((text) => /\d(rem|px)\b/.test(text.replaceAll('var(--base, .9375rem)', '').replace('max(16px,', 'max(')));
+    assert.deepEqual(fixed, []);
+    assert.match(css, /--type: 1rem;/);
   });
 
   it('gives body text the panel host’s size, on the browser’s own root', async () => {
@@ -873,9 +882,10 @@ describe('text sizes', () => {
       const paint = followHost(root);
       paint({ mode: 'dark', tokens: { fontSize: '14px' } });
       assert.equal(set.get('--base'), '14px');
+      assert.equal(set.get('--type'), 'calc(14px * 8 / 7)'); // 16px at the usual 14
       assert.ok(!set.has('font-size'));
       paint({ mode: 'dark', tokens: {} });
-      assert.ok(!set.has('--base'));
+      assert.ok(!set.has('--base') && !set.has('--type'));
     } finally { globalThis.MutationObserver = before; }
     assert.match(css, /^body \{[^}]*font: 400 var\(--base, \.9375rem\)/m);
   });

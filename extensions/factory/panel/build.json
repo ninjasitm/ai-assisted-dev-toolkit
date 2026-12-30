@@ -6,14 +6,14 @@
   "sources": {
     "extensions/factory/panel/entry.js": "0b55bb3da740623e6b25ab7e8aa0094eb0e3ee59f92093696b63172ad8cbe474",
     "extensions/factory/src/panel.js": "b11967345dc39eb607f02e65043ee535ced967220850d9b4d24e3ee32c51c2bd",
-    "extensions/factory/src/theme.js": "ea3abfd12d577f89b810f80ac4bb40f1999f43bdf58a19bd1234a837feec6eaf",
-    "internal/factoryui/web/app.css": "703faef036596baa788b8de23b8b5f82eb4010f2ab7bb865470f1965056ffd63",
+    "extensions/factory/src/theme.js": "11b42c45e28d1274ad4233e2bed368c5ea35cd6ef84b2b8ebc69025e2387f15b",
+    "internal/factoryui/web/app.css": "a64a29a8c63b274b728608e64bfae08972295c27a2ad4cb97b40140b903250fe",
     "internal/factoryui/web/app/app.js": "85d6dc65930a8ef12245d90cb7f57e64b24b8893e575181705520bf30c085717",
     "internal/factoryui/web/app/browser.js": "23d2b709044f796fc17cb26a6d03044dd6774a699ed5147f31d46bbc622c0d94",
     "internal/factoryui/web/app/client.js": "317d6d77944050655f3e8946fe9bab58cc694cce5dea36ee3ae2e8674b36ae3a",
     "internal/factoryui/web/app/decision.js": "fa5cfcd7fc996d0075de1bfdd17b96975325093b8b72554d20c839137bdae9b4",
     "internal/factoryui/web/app/diagram-frame.js": "4ab19ae808858da2b0a9e864bcae76a939a943eccd5789625fb90026e35f73bb",
-    "internal/factoryui/web/app/diagram.js": "3a8630061796c6246a914c95c2fb0ce66c776cd5a3858e0302806bda42ecf145",
+    "internal/factoryui/web/app/diagram.js": "b51dbcd2683f296d5f95196962b29a7800d61bf81c21046d8b0fe893c9b2206e",
     "internal/factoryui/web/app/drafts.js": "d6f981563950bfb007cfe3c79431216fa5a650c99b4cf613a626b8560cc92faf",
     "internal/factoryui/web/app/drag-scroll.js": "87e437d5a956ce51d3aa30dc9394e34c2ebae9b0d8c8741f3cac48d2c20e7d95",
     "internal/factoryui/web/app/icons.js": "26d1578ded44df3fadf1d4dea286ba11e1c49bc98c954d7fe15d6d215d0ab5cb",
@@ -34,8 +34,8 @@
     "scripts/build-factory-panel.js": "063b1bc562ea7ff4c278e28a83cebf01376cfc112a7e5845b782447c98a68ed1"
   },
   "outputs": {
-    "main.js": "093e895be8e7069c886e2a4365eebb2a0a21c43781cd706c252d91b8e6938fb0",
-    "app.css": "703faef036596baa788b8de23b8b5f82eb4010f2ab7bb865470f1965056ffd63",
+    "main.js": "c06a98698557bd9423b4d079e030310e161f0c2faec1bd3034634e3562011536",
+    "app.css": "a64a29a8c63b274b728608e64bfae08972295c27a2ad4cb97b40140b903250fe",
     "index.html": "01496b4b3babb68a730c67dfc59d30d2a60e3b111f74db88d9d8aa6939c1a3de"
   }
 }

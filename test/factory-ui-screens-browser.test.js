@@ -2352,6 +2352,52 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     return broken;
   })()`);
 
+  // The panel as OpenChamber paints it: its theme goes through src/theme.js.
+  const hostText = (fontSize) => run(`import('/extensions/factory/src/theme.js').then(({ followHost }) => {
+    followHost(document.documentElement)({ mode: 'light', tokens: { fontSize: '${fontSize}' } });
+  })`);
+
+  it('sizes the panel’s buttons, headings, chips and card details from the host’s text size', () => device(420, 800, false, async () => {
+    await visit('/panel.html');
+    await go('jobs');
+    await until(() => has('.filters') && has('main .card-meta') && has('main .chip'), 'the job list');
+    const sizes = async () => Promise.all(['body', 'main .btn', 'h1', 'main .chip', 'main .card-meta'].map(async (s) => Math.round(await fontOf(s) * 100) / 100));
+    assert.deepEqual(await sizes(), [15, 14, 22, 12, 13], 'no host size: the browser’s');
+    await hostText('14px');
+    assert.deepEqual(await sizes(), [14, 14, 22, 12, 13]);
+    const height = () => run(`document.querySelector('main .btn').offsetHeight`);
+    const pressed = await height();
+    await hostText('18px');
+    assert.deepEqual(await sizes(), [18, 18, 28.29, 15.43, 16.71]);
+    assert.equal(await run(`getComputedStyle(document.documentElement).fontSize`), '16px');
+    assert.equal(await height(), pressed, 'controls keep their height');
+  }));
+
+  for (const width of [320, 420]) {
+    it(`fits the panel at ${width}px with an 18px host`, () => device(width, 800, false, async () => {
+      world.analytics = true;
+      world.evals = true;
+      Object.assign(world.job, { stageSince: AT, stageSeconds: { build: 3600, 'awaiting-plan': 600, review: 120 } });
+      await visit('/panel.html');
+      await hostText('18px');
+      const fits = async (where) => {
+        await frames();
+        assert.deepEqual(await brokenWords(), [], where);
+        assert.ok(await run(`[document.documentElement, ...document.querySelectorAll('#panel:not([hidden]), #panel:not([hidden]) .panel-body')].every((el) => el.scrollWidth <= el.clientWidth)`), `${where} scrolls sideways`);
+      };
+      for (const [view, ready] of [['needs', 'main button.card'], ['jobs', 'main .card-meta'], ['analytics', '.period-dates'], ['evals', 'main .tabs']]) {
+        await go(view);
+        await until(() => has(ready), view);
+        await fits(view);
+      }
+      await go('jobs');
+      await until(() => has('main button.card'), 'jobs');
+      await click('main button.card');
+      await until(() => has('#panel .panel-body'), 'the job');
+      await fits('the job');
+    }));
+  }
+
   it('wraps a banner’s message and keeps its button’s label whole in a narrow panel', () => device(320, 740, true, async () => {
     world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
     world.refuse.preferences = `The settings file is locked: ${'x'.repeat(90)}`;

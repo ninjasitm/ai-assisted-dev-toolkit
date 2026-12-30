@@ -28,9 +28,13 @@ export function followHost(root) {
       else root.style.setProperty(name, value);
     }
     if (theme.tokens.font) root.style.setProperty('--sans', theme.tokens.font);
-    // OpenChamber's own text size, for the body text. The root stays the browser's, so rem sizes and 44px targets hold.
-    if (theme.tokens.fontSize) root.style.setProperty('--base', theme.tokens.fontSize);
-    else root.style.removeProperty('--base');
+    // OpenChamber's own text size: the body takes it, and every other text size follows in proportion (16px at its
+    // usual 14). The root stays the browser's, so spacing and 44px targets hold.
+    const size = theme.tokens.fontSize;
+    for (const [name, value] of [['--base', size], ['--type', size && `calc(${size} * 8 / 7)`]]) {
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
   };
   new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   return (next) => { theme = next; apply(); };
