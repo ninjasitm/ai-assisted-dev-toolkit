@@ -24,7 +24,7 @@ function readRecord(dir) {
         text = fs.readFileSync(fd, 'utf8');
       } finally { fs.closeSync(fd); }
       if (Buffer.byteLength(text) > 1024 * 1024) return false;
-      return toolkitRecord(text, dir).hooks === true;
+      return toolkitRecord(text).hooks === true;
     }
     return null;
   } catch (e) {

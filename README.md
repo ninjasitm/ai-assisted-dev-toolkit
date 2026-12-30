@@ -339,7 +339,7 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 
 **Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
 
-**Placeholder examples:** Set `placeholderDocs` in `.nitm/toolkit.json` to an array of exact project-relative file paths whose placeholders are only examples (no globs or directories); doctor lists the excluded paths.
+**Placeholder examples:** Set `placeholderDocs` in `.nitm/toolkit.json` to an array of up to 100 exact project-relative file paths whose placeholders are only examples (no globs or directories); doctor lists the excluded paths.
 
 **Hooks** (OpenCode and Claude Code) act only in a project whose `.nitm/toolkit.json` says `"hooks": true`; an explicit `false` stays off. The guided installer offers them with the plugin (default yes), and `--setup-plugin` turns them on too. `npx nitm-ai-assisted-dev-toolkit hooks on` and `hooks off` set it. `hooks status` shows it and, when hooks are on, whether the plugin is registered in Claude Code and its installed copy has the hooks; when they are off it doesn't look. To see that Claude Code really loaded them, restart it and open `/hooks`. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change.
 

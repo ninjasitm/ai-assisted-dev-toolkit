@@ -148,12 +148,24 @@ test('facts: placeholderDocs refuses non-file and unsafe paths', (t) => {
   const file = path.join(root, '.nitm', 'toolkit.json');
   fs.mkdirSync(path.join(root, 'examples.md'));
   const invalid = ['AGENTS.md', [42], [''], ['*.md'], ['docs/?.md'], ['docs/[a-z].md'],
-    ['/AGENTS.md'], ['C:/AGENTS.md'], ['../AGENTS.md'], ['docs/../AGENTS.md'], ['examples.md']];
+    ['/AGENTS.md'], ['C:/AGENTS.md'], ['../AGENTS.md'], ['docs/../AGENTS.md'],
+    ['docs\\guide.md'], ['..\\guide.md'], ['examples.md']];
   const accepted = invalid.filter((placeholderDocs) => {
     fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
     return setupFacts(root).selection.state !== 'unreadable';
   });
   assert.deepEqual(accepted, []);
+});
+
+test('doctor accepts 100 exact placeholderDocs paths and refuses 101', (t) => {
+  const root = project(t);
+  const file = path.join(root, '.nitm', 'toolkit.json');
+  const placeholderDocs = Array.from({ length: 100 }, (_, i) => `docs/guide-${i}.md`);
+  fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
+  assert.deepEqual(inspect(root).saved.placeholderDocs, placeholderDocs);
+  placeholderDocs.push('docs/one-too-many.md');
+  fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
+  assert.throws(() => inspect(root), /placeholderDocs/);
 });
 
 test('facts: only a plain Git config names the tracker', () => {

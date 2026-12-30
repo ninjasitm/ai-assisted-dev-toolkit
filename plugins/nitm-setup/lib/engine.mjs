@@ -28,7 +28,7 @@ export function projectToolkit(directory, home) {
   if (repo) places.push(mainOf(repo))
   const first = (read) => { for (const dir of places) { const found = attempt(() => read(dir)); if (found) return found } }
   const installed = first((dir) => small(path.join(dir, ".toolkit-version"), 256).trim())
-  const mode = first((dir) => toolkitRecord(small(path.join(dir, ".nitm", "toolkit.json")), dir).mode)
+  const mode = first((dir) => toolkitRecord(small(path.join(dir, ".nitm", "toolkit.json"))).mode)
   const shared = attempt(() => JSON.parse(small(path.join(home, ".local", "state", "nitm-ai-assisted-dev-toolkit", "state.json"), 64 << 20)).version)
   const global = Boolean(shared) && (mode === "global" || !installed)
   const version = global ? shared : installed

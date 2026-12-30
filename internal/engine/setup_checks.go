@@ -885,7 +885,7 @@ func validPlaceholderDocs(root string, raw json.RawMessage) bool {
 		return true
 	}
 	var files []string
-	if !decodeSetting(raw, &files) {
+	if !decodeSetting(raw, &files) || len(files) > 100 {
 		return false
 	}
 	for _, file := range files {

@@ -65,6 +65,7 @@ function toolkitRecord(text, root) {
     if (key === 'notNeeded' && value.some((entry) => !['deploy.guide', 'design.guide'].includes(entry)))
       throw new Error(`Invalid setting ${shown(key)}: ${shown(value)}`);
     if (key === 'placeholderDocs') {
+      if (value.length > 100) throw new Error(`Invalid setting ${shown(key)}: too many paths`);
       for (const file of value) {
         if (typeof file !== 'string' || !file || Buffer.byteLength(file) > 1024 ||
             /[\x00-\x1f\x7f-\x9f\u2028\u2029\\:*?[\]{}<>|"]/.test(file) ||
