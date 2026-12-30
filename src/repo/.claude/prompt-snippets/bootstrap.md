@@ -60,7 +60,7 @@ Guided patch and upgrade load it once, before any change, and hold it through ap
 - **Removals need explicit approval:** only unmodified toolkit-owned files, after a backup, separate approval and scoped reference cleanup. Never remove custom, modified, global, or unknown files.
 - **Project backups:** include `.nitm/backups/.gitignore` containing `*` when creating `.nitm/backups/` or if its ignore file is missing; never edit the root ignore file for this.
 - **Retirement is not removal.** Never install external skills or change permissions automatically.
-- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list. Manual copies do not run it.
+- npm path: `npx nitm-ai-assisted-dev-toolkit doctor` is advisory. It does not decide completion. It exits 0 even with gaps: read its list and report any unchecked or unknown setup checks as unverified, with the reason and next step. Manual copies do not run it.
 
 ## Steps
 

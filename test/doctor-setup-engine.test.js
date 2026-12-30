@@ -63,6 +63,114 @@ test('doctor sends the same facts to setup check, and incompatible engines stay 
   }
 });
 
+test('doctor explains unchecked setup checks without exposing engine output or failing', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-unchecked-'));
+  const saved = { resolveEngine: engine.resolveEngine, runEngine: engine.runEngine };
+  const { log, warn, error } = console;
+  const exitCode = process.exitCode;
+  const data = process.env.OPENCHAMBER_DATA_DIR;
+  t.after(() => {
+    Object.assign(engine, saved);
+    Object.assign(console, { log, warn, error });
+    process.exitCode = exitCode;
+    process.env.OPENCHAMBER_DATA_DIR = data;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  fs.writeFileSync(path.join(root, '.toolkit-version'), `${require('../package.json').version}\n`);
+  fs.mkdirSync(path.join(root, 'factory'));
+  fs.writeFileSync(path.join(root, 'factory', 'README.md'), '# Factory\n');
+  process.env.OPENCHAMBER_DATA_DIR = path.join(root, 'openchamber');
+  fs.mkdirSync(process.env.OPENCHAMBER_DATA_DIR);
+
+  engine.resolveEngine = () => ({ status: 'verified', target: 'linux-amd64' });
+  const passed = { schemaVersion: 1, setup: { status: 'passed', gaps: [], unchecked: [] } };
+  const run = (check) => {
+    const lines = [];
+    console.log = console.warn = console.error = (...args) => lines.push(args.join(' ').replace(/\x1b\[[0-9;]*m/g, ''));
+    engine.runEngine = (_engine, args) => args[0] === 'roadmap'
+      ? { status: 0, stdout: '{"status":"consistent"}' } : check();
+    process.exitCode = 0;
+    const result = cli.cmdDoctor(root, {});
+    assert.equal(process.exitCode, 0);
+    return { result, output: lines.join('\n') };
+  };
+  const privateOutput = 'private-engine-output';
+  const spawnFailure = (code) => () => {
+    throw new Error(`Engine did not run (${privateOutput}).`, {
+      cause: Object.assign(new Error(privateOutput), { code }),
+    });
+  };
+  const cases = [
+    ['spawn timeout', spawnFailure('ETIMEDOUT'), /timed out|timeout|ETIMEDOUT/i],
+    ['spawn output limit', spawnFailure('ENOBUFS'), /output limit|too much output|output[^\n]*too large|buffer|ENOBUFS/i],
+    ['spawn access denied', spawnFailure('EACCES'), /access|permission/i],
+    ['nonzero exit', () => ({ status: 4, stdout: privateOutput, stderr: privateOutput }), /\b(?:exit|exited|code|status)\b[^\n]*\b4\b/i],
+    ['invalid or oversized engine report', () => ({ status: 1,
+      stdout: '{"schemaVersion":1,"outcome":"failure","error":"invalid or oversized response"}' }), /invalid or oversized/i],
+    ['malformed JSON', () => ({ status: 0, stdout: privateOutput }), /malformed|invalid\s+JSON|not\s+(?:valid\s+)?JSON|could not parse/i],
+    ['incompatible report', () => ({ status: 0, stdout: JSON.stringify({ ...passed, schemaVersion: 2, detail: privateOutput }) }), /incompatible|unsupported|unexpected\s+(?:schema|report)/i],
+  ];
+  for (const [name, check, reason] of cases) {
+    await t.test(name, () => {
+      const { result, output } = run(check);
+      assert.equal(result.engine.setup, null);
+      assert.ok(!JSON.stringify(result.engine).includes(privateOutput));
+      assert.ok(!output.includes(privateOutput));
+      assert.match(result.engine.setupError, reason);
+      const unchecked = /Setup checks: unchecked[^\n]*(?:\n[^\n]*)?/.exec(output)?.[0] || '';
+      assert.match(unchecked, reason);
+      if (name !== 'spawn output limit') {
+        assert.match(unchecked, /\b(?:re-?run\b[^\n]*\bdoctor|run\b[^\n]*\bdoctor\b[^\n]*\bagain)\b/i);
+      }
+    });
+  }
+
+  await t.test('a qualifying project only gets the Factory panel suggestion after a setup report', () => {
+    assert.match(run(() => ({ status: 0, stdout: JSON.stringify(passed) })).output, /Suggestion: the Factory panel is missing/);
+    const unknown = { ...passed, setup: { ...passed.setup, status: 'unknown' } };
+    for (const check of [spawnFailure('ETIMEDOUT'), () => ({ status: 0, stdout: JSON.stringify(unknown) })]) {
+      assert.doesNotMatch(run(check).output, /Suggestion: the Factory panel/,
+        'unchecked or unknown setup must not suggest installing or updating the Factory panel');
+    }
+  });
+
+  await t.test('an unknown report includes a sanitized next step', () => {
+    const { output } = run(() => ({ status: 0, stdout: JSON.stringify({
+      ...passed, setup: { ...passed.setup, status: 'unknown', unchecked: [{
+        id: 'facts', title: 'Setup facts', reason: 'Facts unavailable.', next: 'Restore\nsetup facts and run doctor again.',
+      }] },
+    }) }));
+    assert.match(output, /Setup checks: unknown/);
+    assert.match(output, /Unchecked: Setup facts: Facts unavailable\./);
+    assert.match(output, /Next: Restore setup facts and run doctor again\./);
+  });
+
+  await t.test('report protocol limits with the toolkit version', () => {
+    const check = (result, limit) => {
+      assert.equal(result.result.engine.setup, null);
+      assert.match(result.output, limit);
+      assert.ok(result.output.includes(`toolkit ${require('../package.json').version}`));
+      assert.match(result.output, /report.+with.+toolkit/i);
+    };
+    check(run(spawnFailure('ENOBUFS')), /1 MiB output/);
+    const facts = require('../bin/doctor-facts.js');
+    const setupFacts = facts.setupFacts;
+    facts.setupFacts = () => ({ root, data: 'x'.repeat(1024 * 1024) });
+    try {
+      check(run(() => assert.fail('oversized facts should not start the engine')), /1 MiB input/);
+    } finally { facts.setupFacts = setupFacts; }
+  });
+
+  await t.test('an engine resolution error must not reveal a private path', () => {
+    const privatePath = path.resolve(root, '..', 'private-file-outside-project');
+    engine.resolveEngine = () => { throw new Error(`access denied: ${privatePath}`); };
+    const { result, output } = run(() => assert.fail('unverified engine ran'));
+    assert.equal(result.engine.setup, null);
+    assert.match(output, /Setup checks: unchecked.*integrity could not be verified/);
+    assert.ok(!output.includes(privatePath), 'doctor revealed the private engine path');
+  });
+});
+
 test('doctor and setup facts report a real placeholder, not shipped examples of the same name', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-placeholder-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

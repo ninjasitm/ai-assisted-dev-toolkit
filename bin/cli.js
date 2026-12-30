@@ -1325,15 +1325,20 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
   if (!steps && readConfigOrThrow(cwd)?.hooks === true && settled.includes('plugin')) settled = [...settled, 'hooks'];
   let engine = null;
   try { engine = engineMod.resolveEngine(); } catch (_) { /* the checks below say they could not run */ }
-  const check = engine && setupCheck(cwd, engine, flags);
+  const checked = engine ? setupCheck(cwd, engine, flags) : { value: null, error: 'engine integrity could not be verified' };
+  const check = checked.value;
   const gaps = check?.setup.gaps || [];
-  if (!always && !wrote && !gaps.length) return;
+  const unknown = !check || check.setup.status === 'unknown';
+  if (!always && !wrote && !gaps.length) {
+    if (unknown) info(uncheckedNote(checked.error || 'setup status is unknown'));
+    return;
+  }
   const items = [...(steps ? steps.left : optionalCommands(cwd, flags, selection))];
   const reload = new Set([...(restart || []), ...(steps?.restart || [])]);
   if (reload.size) items.unshift(`Restart ${[...reload].sort().reverse().join(' and ')} to load the changed commands, plugin and hooks.`);
   if (roadmapConflict(roadmap)) items.push('Decide which side of the roadmap conflict to keep; bootstrap asks you.');
   for (const gap of gaps) items.push(`${gap.level === 'blocker' ? 'Bootstrap settles this with you' : 'Suggestion for bootstrap'}: ${safe(gap.title)}`);
-  if (!check) items.push(`Setup checks could not run here. See: npx ${PKG_NAME} doctor`);
+  if (unknown) items.push(uncheckedNote(checked.error || 'setup status is unknown'));
   console.log('');
   if (!items.length) info('Left for you: nothing.');
   else {
@@ -1661,36 +1666,81 @@ function printPatchOutcome(done, flags, wrote = false) {
   ok(conflict ? 'Upgrade applied. The roadmap decision is still pending.' : 'Upgrade applied.');
 }
 
-// The engine's read-only setup checks, or null when they cannot run.
-function setupCheck(cwd, engine, flags) {
-  if (engine.status !== 'verified') return null;
-  try {
-    const facts = require('./doctor-facts.js').setupFacts(cwd, flags);
-    const input = JSON.stringify(facts);
-    if (Buffer.byteLength(input) + 1 > 1024 * 1024) throw new Error('facts exceed the protocol limit');
-    const check = engineMod.runEngine(engine, ['setup', 'check', '--root', facts.root, ...(flags.env ? ['--transient'] : [])], { cwd, input: `${input}\n` });
-    const value = JSON.parse(check.stdout);
-    if (check.status !== 0 || value.schemaVersion !== 1 ||
-        !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
-        !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked)) return null;
-    return value;
-  } catch (_) {
-    return null;
+// What to do before re-running doctor, for reasons where a plain re-run is unlikely to help.
+const SETUP_FIXES = {
+  'engine integrity could not be verified': 'Reinstall the package from the registry.',
+  'engine timed out': 'Wait until the machine is less busy.',
+  'engine executable or files missing or inaccessible': 'Check that the temporary directory is writable and allows running programs, or reinstall the package.',
+  'engine returned malformed JSON': 'Reinstall the package from the registry.',
+  'engine returned an incompatible setup report': 'Update or reinstall the package.',
+  'engine reported an invalid or oversized response': 'If it happens again, report it with the package version.',
+};
+
+const SETUP_INPUT_LIMIT = 'setup facts exceed the 1 MiB input limit';
+const SETUP_OUTPUT_LIMIT = 'engine exceeded the 1 MiB output limit';
+
+function uncheckedNote(reason) {
+  const note = `Setup checks: unchecked (${reason}).`;
+  if (reason === SETUP_INPUT_LIMIT || reason === SETUP_OUTPUT_LIMIT) {
+    return `${note} Report this limit with toolkit ${packageVersion()}.`;
   }
+  const fix = SETUP_FIXES[reason];
+  return `${note} ${fix ? `${fix} Then re-run` : 'Re-run'} doctor: npx ${PKG_NAME} doctor`;
+}
+
+// The engine's read-only setup checks and a safe reason when they cannot run.
+function setupCheck(cwd, engine, flags) {
+  if (engine.status !== 'verified') return { value: null, error: 'verified engine unavailable' };
+  let facts, input;
+  try {
+    facts = require('./doctor-facts.js').setupFacts(cwd, flags);
+    input = JSON.stringify(facts);
+  } catch (_) {
+    return { value: null, error: 'could not collect setup facts' };
+  }
+  if (Buffer.byteLength(input) + 1 > 1024 * 1024) return { value: null, error: SETUP_INPUT_LIMIT };
+  let check;
+  try {
+    check = engineMod.runEngine(engine, ['setup', 'check', '--root', facts.root, ...(flags.env ? ['--transient'] : [])], { cwd, input: `${input}\n` });
+  } catch (ex) {
+    const code = ex.cause?.code || ex.code;
+    const error = ex instanceof engineMod.EngineIntegrityError ? 'engine integrity could not be verified'
+      : code === 'ETIMEDOUT' ? 'engine timed out'
+      : code === 'ENOBUFS' ? SETUP_OUTPUT_LIMIT
+      : ['EACCES', 'EPERM', 'ENOENT'].includes(code) ? 'engine executable or files missing or inaccessible'
+      : 'engine execution failed';
+    return { value: null, error };
+  }
+  // The engine's own fixed fallback (internal/engine/cli.go). Nothing else it prints is repeated.
+  if (check.status !== 0 && check.stdout.trim() === '{"schemaVersion":1,"outcome":"failure","error":"invalid or oversized response"}')
+    return { value: null, error: 'engine reported an invalid or oversized response' };
+  if (check.status !== 0) return { value: null, error: Number.isInteger(check.status)
+    ? `engine exited with code ${check.status}` : 'engine terminated without an exit code' };
+  let value;
+  try { value = JSON.parse(check.stdout); } catch (_) { return { value: null, error: 'engine returned malformed JSON' }; }
+  if (!value || value.schemaVersion !== 1 ||
+      !value.setup || !['passed', 'gaps', 'unknown'].includes(value.setup.status) ||
+      !Array.isArray(value.setup.gaps) || !Array.isArray(value.setup.unchecked) ||
+      value.setup.gaps.some((item) => !item || typeof item !== 'object') ||
+      value.setup.unchecked.some((item) => !item || typeof item !== 'object'))
+    return { value: null, error: 'engine returned an incompatible setup report' };
+  return { value, error: null };
 }
 
 // Doctor's read-only view: engine status and roadmap validation (no writes).
 function doctorEngine(cwd, flags = {}) {
   let engine;
-  try { engine = engineMod.resolveEngine(); } catch (ex) {
-    err(ex.message);
-    info('Setup checks: unchecked (engine integrity could not be verified).');
-    return { status: 'integrity-failed' };
+  try { engine = engineMod.resolveEngine(); } catch (_) {
+    const setupError = 'engine integrity could not be verified';
+    info(uncheckedNote(setupError));
+    return { status: 'integrity-failed', setup: null, setupError };
   }
   let report = { status: engine.status };
   if (engine.status !== 'verified') {
     info(`Engine ${engine.status}: ${engine.reason}. Roadmap not validated.`);
-    info('Setup checks: unchecked (verified engine unavailable).');
+    report.setup = null;
+    report.setupError = 'verified engine unavailable';
+    info(uncheckedNote(report.setupError));
   } else {
     ok(`Engine verified: ${engine.target}.`);
     let r;
@@ -1707,7 +1757,7 @@ function doctorEngine(cwd, flags = {}) {
       warn(`Roadmap validation: ${out ? [out.status || out.outcome, ...details].filter(Boolean).join('; ') : 'no JSON outcome'} (exit ${r.status}). Doctor does not write it.`);
     }
     report = { ...engineMod.identity(engine), roadmap: out && out.status, roadmapExit: r.status };
-    const value = setupCheck(cwd, engine, flags);
+    const { value, error } = setupCheck(cwd, engine, flags);
     if (value) {
       info(`Setup checks: ${value.setup.status}.`);
       for (const item of value.setup.gaps) {
@@ -1716,8 +1766,15 @@ function doctorEngine(cwd, flags = {}) {
           ? 'Find each unfilled placeholder’s value in project files or ask for it (listed above).'
           : safe(item.prompt)}`);
       }
-      for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
-    } else info('Setup checks: unchecked (engine or facts unavailable or incompatible).');
+      for (const item of value.setup.unchecked) {
+        info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
+        const next = safe(item.next).trim();
+        if (next) info(`    Next: ${next}`);
+      }
+    } else {
+      report.setupError = error;
+      info(uncheckedNote(error));
+    }
     report.setup = value;
   }
   return { ...report, dcp: printDcp(setup.detectInheritedDcp(cwd)) };
@@ -2682,7 +2739,8 @@ function cmdDoctor(cwd, flags) {
       panelSelection = null;
     }
   }
-  if (panelSelection && selectionKeeps(FACTORY_README, panelSelection) &&
+  if (['passed', 'gaps'].includes(result.engine.setup?.setup.status) &&
+      panelSelection && selectionKeeps(FACTORY_README, panelSelection) &&
       pathState(panelDir, FACTORY_README).kind === 'file' && openchamberInstalled(panelDir)) {
     const state = factoryPanel.panelState();
     if (state !== 'current') info(`Suggestion: the Factory panel is ${state === 'older' ? 'out of date' : 'missing'} in OpenChamber. Run ${panelCommand}.`);
