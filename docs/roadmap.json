@@ -179,6 +179,14 @@
             "P-2"
           ],
           "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Keep each job's retro with the project history: when retros are on and one was made after the run, save it beside the job's summary in .nitm/analytics, with secrets and personal details left out, so it outlives the job's worktree and other machines can read it. The job page opens it, and jobs without a retro say nothing about it",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
         }
       ]
     },
