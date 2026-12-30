@@ -218,7 +218,10 @@ test('hooks end without process.exit, which can hang in Node (nodejs/node#64274)
   f.reply('gate', { decision: 'refuse', next: 'No.' });
   assert.equal(quick(() => f.before('Write', write(f))).denied, 'nitm: No.');
   f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
-  const { status, stderr } = await f.watch().done;
+  const waiting = f.watch();
+  const limit = setTimeout(() => waiting.child.kill('SIGKILL'), 5000);
+  const { status, stderr } = await waiting.done;
+  clearTimeout(limit);
   assert.equal(status, 2);
   assert.match(stderr, /--decision d1/);
   fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"hooks":false}');
