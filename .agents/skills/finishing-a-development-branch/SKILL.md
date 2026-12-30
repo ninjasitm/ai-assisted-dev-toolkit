@@ -5,7 +5,7 @@ description: Use when implementation is complete, all tests pass, and you need t
 
 # Finishing a Development Branch
 
-Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; each commit, push, PR, merge, release and deploy needs the user's own explicit approval, never Oracle's or another agent's.
+Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; the approved Factory job's push and PR have standing approval, while commits, other pushes and PRs, merges, releases and deploys need the user's own explicit approval, never Oracle's or another agent's.
 
 Announce at start: "I'm using the finishing-a-development-branch skill to complete this work."
 
@@ -54,7 +54,7 @@ For other work, obtain separate explicit user approvals for the push and PR crea
 
 ```bash
 git push -u origin <feature-branch>
-gh pr create --title "<title>" --body "$(cat <<'EOT'
+gh pr create --base dev --title "<title>" --body "$(cat <<'EOT'
 ## Summary
 <2-3 bullets of what changed>
 

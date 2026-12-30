@@ -85,9 +85,46 @@ test('fit brief is identical across src/repo and src/monorepo', () => {
   assert.equal(read('src/repo', BRIEF), read('src/monorepo', BRIEF));
 });
 
-test('root has no counterpart for these flows, so nothing extra is required there', () => {
-  assert.equal(fs.existsSync(path.join(ROOT, '.claude/prompt-snippets/plan.md')), false);
-  assert.equal(fs.existsSync(path.join(ROOT, '.claude/prompt-snippets/specify.md')), false);
+test('root plan and specify use independent goal-fit checks and human confirmation', () => {
+  const brief = read('.', BRIEF);
+  assert.match(brief, /never approves or decides a human gate/);
+  assert.doesNotMatch(brief, /Oracle session may also decide/);
+  for (const [file, gate] of [['plan.md', 'B'], ['specify.md', 'A']]) {
+    const prompt = read('.', `.claude/prompt-snippets/${file}`);
+    assert.match(prompt, new RegExp(`goal-fit check \\(${gate}\\)`));
+    assert.match(prompt, /read and follow \[fit-review\]\(\.\.\/rules-snippets\/fit-review\.md\)/);
+    assert.match(prompt, /fresh independent reviewer/);
+    assert.match(prompt, /human confirmation/);
+    assert.match(prompt, /requires user decision; do not auto-repair/);
+  }
+});
+
+test('root Factory engine settings match the maintainer wrapper', () => {
+  const readme = read('.', 'factory/README.md');
+  const wrapper = read('.', FACTORY);
+  const settings = readme.split('## Project settings')[1];
+  assert.ok(settings, 'engine settings section exists');
+  for (const [key, value] of [['DEFAULT_BRANCH', 'dev'], ['MERGE_MODE', 'push-mr'],
+    ['APPROVAL_MODE', 'human'], ['FACTORY_REVIEW_LENSES', 'code, security, ux']]) {
+    const row = settings.split(/\r?\n/).find((line) => line.split('|')[1]?.trim() === key);
+    assert.ok(row, `missing ${key}`);
+    assert.equal(row.split('|')[2].trim().replace(/^`|`$/g, ''), value);
+    assert.match(wrapper, new RegExp(`\\| ${key} \\| \`${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``));
+  }
+});
+
+test('root autonomous run starts the engine and reserves human approvals', () => {
+  const run = read('.', '.agents/skills/autonomous-mode/run.md');
+  assert.match(run, /nitm factory autonomous on/);
+  assert.match(run, /nitm factory autonomous status/);
+  assert.match(run, /nitm factory autonomous off/);
+  assert.match(run, /Oracle never approves a human gate/);
+  assert.match(run, /only an approved Factory job's own branch push and PR into `dev`/);
+  assert.match(run, /user explicitly approves the exact Factory merge/);
+  assert.doesNotMatch(run, /Do not start an engine-backed autonomous run/);
+  const link = run.match(/\]\((\.\.\/[^)]*src\/repo\/\.agents\/skills\/factory\/references\/push-mr\.md)\)/);
+  assert.ok(link, 'push-mr reference points to shipped source');
+  assert.ok(fs.existsSync(path.resolve(ROOT, '.agents/skills/autonomous-mode', link[1])));
 });
 
 test('root factory skill is only a maintainer wrapper: thin, points at the shipped skill, and is not published', () => {

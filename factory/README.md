@@ -8,7 +8,18 @@ Maintainer-only setup for running the Factory pipeline on this repository. It is
 
 ## Settings
 
-The values are in the wrapper's table, which the orchestrator must apply. Summary: base `dev`, approval `human`, review lenses `code, security, ux` (`ux` = instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, preview merge disabled, feature folders under `docs/features`.
+The values are in the wrapper's table, which the orchestrator must apply. Summary: base `dev`, approval `human`, review lenses `code, security, ux` (`ux` = instruction clarity), spec and plan gates mandatory, merge `push-mr`, preview merge disabled, feature folders under `docs/features`. The user's standing approval covers only an approved Factory job's feature-branch push and PR into `dev`; merging still needs explicit user approval. The operator records the engine's standing consent after setup is merged. The engine reads the settings table from the main checkout, including when invoked in a linked worktree.
+
+## Project settings
+
+| Setting | Value |
+| --- | --- |
+| DEFAULT_BRANCH | dev |
+| MERGE_MODE | push-mr |
+| APPROVAL_MODE | human |
+| FACTORY_REVIEW_LENSES | code, security, ux |
+| PREVIEW_MERGE | {"enabled": false, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": []} |
+| RETRO | off |
 
 ## Commands
 

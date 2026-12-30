@@ -31,14 +31,14 @@ Fix bugs with validation and documentation.
    - Verify: rerun the reproducing test, every AC check and the full test suite.
    - Review: the independent read-only reviewer also checks the reproducing test.
 
-5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Each commit, push, PR creation and deployment requires the user's separate explicit approval; tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
+5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Each commit and deployment requires the user's explicit approval; pushes and PRs do too, except an approved Factory job's own feature-branch push and PR into `dev` under the standing policy in `AGENTS.md`. Tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without approval, stop before that action, report it as pending and ask.
 
    ```bash
    git commit -m "fix(root): describe the fix"   # only with explicit user commit approval
-   git push -u origin fix/my-fix   # only with separate explicit user push approval
+   git push -u origin fix/my-fix   # only with user approval, including applicable Factory standing approval
    ```
 
-6. **Create Pull Request** (only if explicitly approved by the user) to `dev`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
+6. **Create Pull Request** (only with user approval, including applicable Factory standing approval) to `dev`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
 
 7. **Report Status**: root cause, verdict (`ACCEPTED`, or `BLOCKED` / `NOT ACCEPTED: needs decision` with open items), evidence per AC, and one row per file+issue pair, covering every fix:
 

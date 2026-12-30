@@ -5,7 +5,7 @@ description: Manage GitHub Issues and Pull Request review threads from the comma
 
 # GitHub Issues & PR Review CLI
 
-Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; each commit, push, PR, merge, release, deploy, GitHub reply and resolution needs the user's own explicit approval, never Oracle's or another agent's.
+Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; standing approval covers an approved Factory job's own feature-branch push and PR into `dev`. Other pushes and PRs, commits, merges, releases, deploys, GitHub replies and resolutions need the user's own explicit approval, never Oracle's or another agent's.
 
 ## Project context
 
@@ -13,7 +13,7 @@ Before project-specific operations, read the applicable `AGENTS.md` files (inclu
 
 Use `gh` when GitHub MCP tools are unavailable or failing, or for batch work. Check `gh auth status` (else `gh auth login`); `gh <command> --help` lists flags.
 
-**Remote writes** (create, edit, comment, resolve, transition, merge, close, delete, push, run) need the user's explicit authorization for the action; reading does not.
+**Remote writes** need the user's explicit authorization for the action; the approved Factory job's push and PR are covered by the standing approval above. Reading does not need it.
 
 ## Issues
 
@@ -51,7 +51,7 @@ gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: "PRRT_
 gh api repos/OWNER/REPO/pulls/123/reviews -X POST -f event="COMMENT" -f body="..."
 ```
 
-After fixes, obtain separate explicit user approvals for the push, each reply and each resolution; address only threads whose concern the pushed change really fixed. Leave the others open and say why. A review submission follows the remote-write rule.
+After fixes, obtain explicit user approval for the push unless it is covered by the Factory standing approval above, and separate approvals for each reply and resolution; address only threads whose concern the pushed change really fixed. Leave the others open and say why. A review submission follows the remote-write rule.
 
 ## Troubleshooting
 

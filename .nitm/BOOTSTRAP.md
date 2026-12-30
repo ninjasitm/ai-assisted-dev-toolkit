@@ -88,7 +88,7 @@ An uncited value is a question, not a default; park the work that depends on it.
 - Dev script or config, never a framework default: `{{DEV_PORT}}`, `{{DEV_PORT_FLAG}}` (flag or env var)
 - `{{DEFAULT_BRANCH}}`: `git symbolic-ref --short refs/remotes/origin/HEAD` minus `origin/`; otherwise ask (never assume `main`)
 - **Factory applies** when the project selects it (`.nitm/toolkit.json`: `exclude` has no `factory` and any non-empty `only` has it; `.nitm/retired.json` does not retire it) and the skill is present: `.agents/skills/factory/`, or in global mode (`"mode": "global"`) `~/.config/opencode/skills/factory/`. Otherwise skip the next two bullets.
-- For this repository, use the maintainer Factory settings and overrides in `AGENTS.md` and `.agents/skills/factory/SKILL.md`; automatic PRs stay off.
+- For this repository, use the maintainer Factory settings in `AGENTS.md` and `.agents/skills/factory/SKILL.md`: standing approval covers an approved Factory job's own feature-branch push and PR into `dev`.
 - Only if Factory applies, `{{FACTORY_REVIEW_LENSES}}`: Ask which review lenses to run (`code`, `security`, `ux`, `ui`; the last two need a UI and browser tool). If none is chosen, omit the setting; no default is assumed.
 
 **Tracker** (`{{ISSUE_TRACKER}}`, `{{PM_URL}}`, `{{PROJECT_KEY}}`, `{{PM_ISSUE_KEY}}`): a `"trackers"` list in `.nitm/retired.json` overrides detection, so check it first. `[]` means no tracker: do not detect or ask. Otherwise look for:
@@ -142,7 +142,7 @@ Applies when Claude Code, Codex or OpenCode is confirmed, `.nitm/toolkit.json` h
 
 **Hooks (OpenCode and Claude Code, npm path only):** only when the setup plugin was already registered there and `.nitm/toolkit.json` has no `hooks`, ask once: "Turn on the hooks for this project? They check workflow steps, deliver your app answers at once and show notices. 1. Yes (default) 2. No". On yes, run `node "$SOURCE_ROOT/bin/cli.js" hooks on`, on no `hooks off` (records the answer). Never turn them on without a yes to this or the plugin question, and tell the user to restart the tool afterwards.
 
-**Automatic pull requests:** off in this repository. Do not turn them on; `AGENTS.md` requires separate user approval for every push and PR.
+**Automatic pull requests:** the user approved them for qualifying Factory jobs. The operator records engine consent after this setup is merged; do not turn it on during bootstrap.
 
 **Retro reports:** when Factory is installed, `RETRO` in `factory/README.md` isn't `on` and the installer prompt doesn't list it, ask once: "Offer a short retrospective after Factory jobs you accept? 1. Yes 2. No (default)". On yes, set `RETRO` to `on` (add the row to the settings table if it is missing).
 

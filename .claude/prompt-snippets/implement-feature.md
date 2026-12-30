@@ -58,16 +58,16 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    a. **Final Validation**: run the project's full required regression checks once on the final integrated tree. All must pass. Any edit after this run requires revalidation.
 
-   **Each commit, push, PR creation and deployment requires the user's separate explicit approval; tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
+   **Each commit and deployment requires the user's explicit approval; pushes and PRs do too, except an approved Factory job's own feature-branch push and PR into `dev` under the standing policy in `AGENTS.md`. Tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without approval, stop before that action, report it as pending and ask.
 
    b. **Commit and push**: commit still-uncommitted accepted changes once, by path (skip when nothing is staged; no repair-only commits).
 
    ```bash
    git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"   # only with explicit user commit approval
-   git push -u origin feature/{{FEATURE_NAME}}   # only with separate explicit user push approval
+   git push -u origin feature/{{FEATURE_NAME}}   # only with user approval, including applicable Factory standing approval
    ```
 
-   If the user explicitly approves PR creation, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
+   If the user approves PR creation, including through the applicable Factory standing approval, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
 
 7. **Report Status**: tasks accepted, blocked or awaiting decision; feature verdict `ACCEPTED`, `BLOCKED` or `NOT ACCEPTED` with open items; PR URL only when accepted.
 

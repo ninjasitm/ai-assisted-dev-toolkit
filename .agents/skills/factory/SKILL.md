@@ -22,7 +22,7 @@ The shipped files contain `{{...}}` placeholders that are not configured for thi
 | APPROVAL_MODE | `human` | `human` |
 | FACTORY_REVIEW_LENSES | `code, security, ux` (`ux` means override 3) | `code, security` |
 | FACTORY_FEATURE_PATHS | `docs/features` | `docs/features` |
-| MERGE_MODE | `local`: merge on this machine, never push | `local` |
+| MERGE_MODE | `push-mr`: publish approved jobs to `dev` | `local` |
 | PREVIEW_MERGE | `{"enabled": false, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": []}` | enabled, no stack |
 
 Additional rules that apply on top of the shipped skill:
@@ -33,6 +33,6 @@ Additional rules that apply on top of the shipped skill:
 4. **Worktree (approved for job `001-global-project-install`, OVERRIDE).** The build location is `/mnt/projects/nitm/ai-assisted-dev-toolkit-worktrees/001-global-project-install`, on branch `factory/001-global-project-install` created from `dev`. The shipped skill has no setting for an external path, so set `worktree_path` to this path and do not create `.worktrees/`. Creating the worktree must not commit, stash, reset, or change the main checkout's uncommitted files, which stay where they are. The worktree is created at build time only, not before. Any other job needs its own approval. Do not edit the root `.gitignore` to make `.worktrees/` work.
 5. **Bootstrap (approved).** [factory/worktree-bootstrap.md](../../../factory/worktree-bootstrap.md) runs `npm install --no-save --no-package-lock --no-audit --no-fund` in the new worktree only, never in the main checkout, because `npm test` needs the `yaml` devDependency. Its SHA-256 is `0b77f59349b3d7497d044f812db94743363e73567e19aeeef4cb492fdf5c9949`. Stop if the file's digest differs. There is no lockfile, so never use `npm ci`.
 6. **Feature folders.** Feature docs go in `docs/features/<KEY-or-slug>/`. This repo has no `*` root and no app folders.
-7. **Git actions.** Commit, push, PR, merge, release, and deploy each need the operator's explicit approval for that action. Approval for one action does not cover another. Factory never touches `main`. The `dev` to `main` sync follows the maintainer policy in AGENTS.md.
+7. **Git actions.** Standing approval permits a Factory job whose spec, plan and final approval the user gave to push its own feature branch and open its PR into `dev`; follow the shipped [push-mr reference](../../../src/repo/.agents/skills/factory/references/push-mr.md). All commits, merges, releases, publishes, deploys, GitHub replies and resolutions, and pushes or PRs outside that approved job need the user's explicit approval. Factory never touches `main`. The `dev` to `main` sync follows the maintainer policy in AGENTS.md.
 
 Only the overrides listed above are approved. Any other override stops until the operator decides, and the shipped default is not used instead without asking. Approval records the decision, not execution: the runtime steps (worktree creation, bootstrap, the `ux` review) are still unverified.

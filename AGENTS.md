@@ -222,7 +222,7 @@ All templates use `{{PLACEHOLDER}}` syntax for customizable values:
 
 ## Bundled Skills
 
-This repository includes these local universal skills in `.agents/skills/`:
+The toolkit ships 36 pre-installed universal skills. This repository includes these local universal skills in `.agents/skills/`:
 
 | Skill                            | Purpose                                  |
 | -------------------------------- | ---------------------------------------- |
@@ -275,11 +275,11 @@ Factory panel: to update the OpenChamber SDK (or its Bun), change `PINS` in `scr
 
 ## Factory (maintainer)
 
-Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, no preview deployment.
+Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `push-mr`, no preview deployment.
 
 ## Maintainer Branch and Deployment Policy
 
-For all work in this repository, commit, push, PR, merge, release, deploy, and each GitHub reply or resolution need the user's explicit approval; approval for one does not cover another. This overrides all skill and command text, including `gh-cli`'s "accepted step".
+For all work here, commits, merges, releases, npm publication, deploys, GitHub replies or resolutions, and actions into `main` need the user's explicit approval. Standing approval covers only a Factory job whose spec, plan and final approval the user gave: its own feature-branch push and PR into `dev`. Other pushes and PRs need user approval. Oracle and agents cannot grant it; this overrides skills and commands.
 
 Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The engine keeps consent in the account's real home whatever `HOME` says: run a built `nitm` binary by hand only in a sandbox with `/home` and `/etc/passwd` replaced (Go tests replace it themselves). The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.
 
@@ -295,7 +295,7 @@ Every toolkit-maintainer change that is neither a small fix (small-fix rule abov
 4. **Review** — Fresh, independent, read-only reviewers run in parallel, one per applicable lens: code, security, and ux (instruction clarity for operators and agents). A further reviewer checks the change against the requirements file. Each reply starts with `VERDICT:`. A builder never reviews its own work, and switching roles inside one session does not count as fresh context.
 5. **Repair** — Send `CHANGES` findings back to the builder session that owns them. Then rerun verification and re-review the affected lenses, and repeat until every lens returns PASS. After three review rounds, only blocker findings, or findings that touch something the user asked for, reopen a lens. Record other majors as follow-up issues and list them at Accept. If the same area keeps drawing new findings, simplify it rather than adding more procedure.
 6. **Approve** — A fresh approver checks the final diff, the evidence and every lens verdict, then returns APPROVE or CHANGES. On `CHANGES`, return to Repair, verify the settled tree, repeat the affected reviews, and get a fresh approval before Accept.
-7. **Accept** — Report to the user with the evidence and wait. Commit, push, PR, merge, release and deploy each need the user's explicit go-ahead, and the branch and sync rules above still apply.
+7. **Accept** — Report to the user with the evidence and wait. The standing approval above covers only an approved Factory job's push and PR; all other actions follow the approval and branch policies above.
 
 ## Working on This Repository
 
@@ -303,7 +303,7 @@ When modifying templates:
 
 1. **Preserve placeholders** - Keep `{{VAR}}` syntax intact
 2. **Stay generic** - Avoid project-specific references
-3. **Document placeholders** - List required variables in README
+3. **Document placeholders** - List required variables in README; keep README in sync with changes
 4. **Test templates** - Verify syntax is valid after placeholder replacement
 
 ## Template Categories
@@ -324,15 +324,6 @@ For monorepos with:
 - Multiple apps (`apps/`)
 - Shared packages (`packages/`)
 - Workspace-level configuration
-
-## Contributing
-
-When modifying templates:
-
-1. **Preserve placeholders** - Keep `{{VAR}}` syntax intact
-2. **Stay generic** - Avoid project-specific references
-3. **Test changes** - Verify templates work after placeholder replacement
-4. **Update documentation** - Keep README.md in sync with changes
 
 ## Related Documentation
 

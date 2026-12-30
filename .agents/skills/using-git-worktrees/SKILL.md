@@ -5,7 +5,7 @@ description: Use when starting feature work that needs isolation from current wo
 
 # Using Git Worktrees
 
-Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; each commit, push, PR, merge, release and deploy needs the user's own explicit approval, never Oracle's or another agent's.
+Here `AGENTS.md`'s Maintainer Branch and Deployment Policy wins: base `dev`; standing approval covers an approved Factory job's own feature-branch push and PR into `dev`. Other pushes and PRs, commits, merges, releases and deploys need the user's own approval, never Oracle's or another agent's.
 
 Announce at start: "I'm using the using-git-worktrees skill to set up an isolated workspace."
 
