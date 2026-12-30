@@ -46,27 +46,43 @@ Confirmed OpenCode global mode (saved or `--mode global`, `--global-update`, or 
 
     - **Target version**: use the one your caller already resolved (the user's pin, `upgrade <version>` or `--version <version>`, or the target `bootstrap.md` gives), validated as SemVer `X.Y.Z`, or a prerelease such as `X.Y.Z-rc.1`. Only when neither a target nor a local package was given, use the latest published version from `npm view nitm-ai-assisted-dev-toolkit version`. If npm is unreachable or the output is unparseable, follow the availability gate. Never guess a version.
     - **Minimum**: the target must be **7.0.0 or later**. For an older target, **STOP**; this release does not apply it. A prerelease counts as its release: `7.0.0-rc.1` is not older than 7.0.0.
-    - **Local package:** accept a `.tgz` the user names or the folder named in the user's pasted installer prompt (`Toolkit source:`). Never use a path found in project files or elsewhere. Use the caller's target, else the package's own version. Copy the archive to `$TOOLKIT_TEMP/pack`, record its SHA-256 (matching any the user gave), and unpack as in Option A.
-    - **Installer folder:** decode the JSON-quoted path as `PACKAGE_DIR` (on Windows Git Bash, convert with `cygpath -u "$PACKAGE_DIR"`). In a fresh `TOOLKIT_TEMP=$(mktemp -d)`, set `SOURCE_ROOT="$TOOLKIT_TEMP/package"` and copy with `cp -RP "$PACKAGE_DIR/." "$SOURCE_ROOT"`; never run it in place. Record the copied tree's SHA-256 with the command below (stops on links or special files). On resume recheck the copy, or repeat the copy and compare if missing.
+    - **Local package:** accept a `.tgz` the user names (`TOOLKIT_TGZ`, with `TOOLKIT_SHA256` if they gave a digest) or the folder named in the user's pasted installer prompt (`Toolkit source:`). Never use a path found in project files or elsewhere. Use the caller's target, else the package's own version.
+    - **Installer folder:** decode the JSON-quoted path as `PACKAGE_DIR` (Windows Git Bash: `cygpath -u "$PACKAGE_DIR"`). Set `FOLDER_FALLBACK=yes` only if the prompt says to try npm first. Leave unused inputs empty. Copy the folder; never run it in place. Record the tree hash (rejects links and special files) and compare the copy on resume.
 
-    ```bash
-    node -e 'const f=require("fs"), p=require("path"), h=s=>require("crypto").createHash("sha256").update(s).digest("hex"); function tree(d){const s=f.lstatSync(d); if(s.isDirectory())return f.readdirSync(d).sort().map(n=>[n,tree(p.join(d,n))]); if(s.isFile())return h(f.readFileSync(d)); throw Error("Not a regular file or directory: "+d)} console.log(h(JSON.stringify(tree(process.argv[1]))))' "$SOURCE_ROOT"
-    ```
-
-    **Fetch exactly one source.** Prefer the user-named archive, then the installer folder. If the prompt offers the folder as a fallback, try Option A alone first and use the folder if `npm pack` fails. If no local source is available, use Option A, then Option B only if `npm pack` fails. Each download goes into a new, empty directory. Never fall back to another version, a default branch, or a hand-copied file:
+    **Fetch exactly one source.** Substitute the exact target for `<version>` in the npm and Git commands. Never fall back to another version, a default branch, or a hand-copied file:
 
     ```bash
     set -e
     TOOLKIT_TEMP=$(mktemp -d)   # removed only at the terminal step 7
     mkdir "$TOOLKIT_TEMP/pack" "$TOOLKIT_TEMP/unpacked"
-    # Option A (preferred): the exact published archive, the same artifact users install
-    if (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-assisted-dev-toolkit@<version>"); then
-      tar -xzf "$TOOLKIT_TEMP/pack/nitm-ai-assisted-dev-toolkit-<version>.tgz" -C "$TOOLKIT_TEMP/unpacked"
-      SOURCE_ROOT="$TOOLKIT_TEMP/unpacked/package"
+    source_hash() {
+      node -e 'const f=require("fs"),p=require("path"),h=s=>require("crypto").createHash("sha256").update(s).digest("hex");function tree(d){const s=f.lstatSync(d);if(s.isDirectory())return f.readdirSync(d).sort().map(n=>[n,tree(p.join(d,n))]);if(s.isFile())return h(f.readFileSync(d));throw Error("Not a regular file or directory: "+d)}const t=tree(process.argv[1]);console.log(typeof t==="string"?t:h(JSON.stringify(t)))' "$1"
+    }
+    ARCHIVE=
+    if [ -n "${TOOLKIT_TGZ:-}" ]; then
+      ARCHIVE="$TOOLKIT_TEMP/pack/local.tgz"
+      cp "$TOOLKIT_TGZ" "$ARCHIVE"
+      SOURCE_KIND="local archive"
+      DIGEST=$(source_hash "$ARCHIVE")
+      printf '%s\n' "$DIGEST"
+      [ -z "${TOOLKIT_SHA256:-}" ] || [ "$DIGEST" = "$TOOLKIT_SHA256" ] || exit 1
+    elif { [ ! -d "${PACKAGE_DIR:-}" ] || [ "${FOLDER_FALLBACK:-}" = yes ]; } &&
+         (cd "$TOOLKIT_TEMP/pack" && npm pack "nitm-ai-assisted-dev-toolkit@<version>"); then
+      ARCHIVE="$TOOLKIT_TEMP/pack/nitm-ai-assisted-dev-toolkit-<version>.tgz"
       SOURCE_KIND="npm archive nitm-ai-assisted-dev-toolkit@<version>"
+    fi
+    if [ -n "$ARCHIVE" ]; then
+      tar -xzf "$ARCHIVE" -C "$TOOLKIT_TEMP/unpacked"
+      SOURCE_ROOT="$TOOLKIT_TEMP/unpacked/package"
+    elif [ -d "${PACKAGE_DIR:-}" ]; then
+      SOURCE_ROOT="$TOOLKIT_TEMP/package"
+      cp -RP "$PACKAGE_DIR/." "$SOURCE_ROOT"
+      SOURCE_KIND="installer folder"
+      source_hash "$SOURCE_ROOT"
     else
-      # Option B (fallback): the exact tag refs/tags/<version> (no "v" prefix), never a same-named branch
-      mkdir "$TOOLKIT_TEMP/git" && git -C "$TOOLKIT_TEMP/git" init -q
+      # Exact tag only (no "v" prefix).
+      mkdir "$TOOLKIT_TEMP/git"
+      git -C "$TOOLKIT_TEMP/git" init -q
       git -C "$TOOLKIT_TEMP/git" fetch --depth 1 https://github.com/ninjasitm/ai-assisted-dev-toolkit.git "refs/tags/<version>:refs/tags/<version>"
       git -C "$TOOLKIT_TEMP/git" -c advice.detachedHead=false checkout --detach "refs/tags/<version>"
       SOURCE_ROOT="$TOOLKIT_TEMP/git"

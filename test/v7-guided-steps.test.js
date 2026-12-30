@@ -249,7 +249,7 @@ test('--setup-plugin is part of the one confirmation and is not asked again', (t
 const LOCAL = 'Use the local folder for OpenCode and Claude Code? [y/N]';
 const EITHER = '[local/published/N]';
 const ROOT = path.join(__dirname, '..');
-const namedSource = `use the package that did this upgrade, ${JSON.stringify(ROOT)}.`;
+const namedSource = `use the package that ran this installer, ${JSON.stringify(ROOT)}.`;
 const sourceLine = (out) => promptOf(out).split('\n').find((line) => line.startsWith('Toolkit source:'));
 const fallbackSource = `Toolkit source: if npm can't supply version ${VERSION}, ${namedSource}`;
 const npmCalls = (f) => f.calls().filter((line) => line.startsWith('npm '));
@@ -291,7 +291,7 @@ test('a version that is not on npm offers this folder, for this project only; no
   assert.ok(!f.read('.nitm/toolkit.json').includes(ROOT), 'no local path in a file that may be committed');
   const again = run(f, 'n\n', ['patch'], missing);
   assert.match(again.out, /Setup plugin: already set up \(OpenCode, this project/);
-  assert.equal(sourceLine(again.out), `Toolkit source: this project registered the package that did this upgrade; use ${JSON.stringify(ROOT)}.`);
+  assert.equal(sourceLine(again.out), `Toolkit source: this project registered the package that ran this installer; use ${JSON.stringify(ROOT)}.`);
   assert.deepEqual(npmCalls(f), [`npm view ${SPEC} version`, `npm view ${SPEC} version`]);
   // An entry someone else wrote by hand is never removed.
   const file = path.join(f.project, '.opencode', 'opencode.jsonc');
@@ -386,7 +386,7 @@ test('a yes to automatic pull requests that cannot be finished yet is handed to 
   const left = r.out.slice(r.out.indexOf('Left for you'), r.out.lastIndexOf('Read and follow'));
   assert.match(left, /Automatic pull requests: bootstrap finishes this\./);
   assert.ok(!left.includes('auto-pr'), r.out);
-  assert.match(promptOf(r.out), /Automatic pull requests: the user said yes; turn them on with `[^`]*factory auto-pr on` once the Factory settings are filled in\./);
+  assert.ok(promptOf(r.out).includes('Automatic pull requests: the user said yes; turn them on with `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr on` once the Factory settings are filled in.'), r.out);
   assert.ok(!/don't ask[^\n]*automatic pull requests/.test(promptOf(r.out)), r.out);
   assert.match(promptOf(run(f, 'n\nn\nn\n').out), /^(?![\s\S]*said yes)/);
 });

@@ -73,13 +73,13 @@ function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = fa
   ];
   if (packageRoot && source !== 'published') {
     const folder = JSON.stringify(packageRoot);
-    const use = `use the package that did this upgrade, ${folder}.`;
+    const use = `use the package that ran this installer, ${folder}.`;
     lines.push('Toolkit source: ' + (source === 'missing' ? `version ${to} is not on npm; ${use}`
-      : source === 'recorded' ? `this project registered the package that did this upgrade; use ${folder}.`
+      : source === 'recorded' ? `this project registered the package that ran this installer; use ${folder}.`
         : `if npm can't supply version ${to}, ${use}`));
   }
   if (settled.length) lines.push(`Already settled by the installer, so don't ask about it again: ${settled.map((k) => SETTLED[k]).join(', ')}.`);
-  if (pendingPR) lines.push('Automatic pull requests: the user said yes; turn them on with `npx nitm-ai-assisted-dev-toolkit engine run -- factory auto-pr on` once the Factory settings are filled in.');
+  if (pendingPR) lines.push('Automatic pull requests: the user said yes; turn them on with `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr on` once the Factory settings are filled in.');
   if (declined.length) lines.push(`Declined in the installer just now, so don't ask again: ${declined.map((k) => DECLINED[k]).join(', ')}.`);
   return lines;
 }

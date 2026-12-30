@@ -6,7 +6,9 @@ require('./helpers/tmp-clean.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const wrappers = [
@@ -124,6 +126,38 @@ for (const layout of ['repo', 'monorepo']) {
     assert.match(fetch, /never run it in place/);
     assert.match(fetch, /local folder tree SHA-256/);
     assert.match(fetch, /ask for the path of the `\.tgz` they installed from/);
+  });
+
+  test(`${layout}: the source block copies the installer folder when npm cannot supply the version`, (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'source-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(dir, 'installer folder'));
+    fs.writeFileSync(path.join(dir, 'installer folder', 'package.json'), '{"name":"nitm-ai-assisted-dev-toolkit","version":"7.0.0"}');
+    const block = /```bash\n\s*(set -e\n[\s\S]*?)```/.exec(fetch)[1].replaceAll('<version>', '7.0.0');
+    const script = `
+      unset BASH_ENV
+      export TMPDIR="$PWD"
+      [ "$PACKAGE_DIR" = "" ] || PACKAGE_DIR="$PWD/$PACKAGE_DIR"
+      npm() { echo npm; return 1; }
+      git() { echo "git $3"; [ "$3" = init ]; }
+      ${block}
+      [ "$SOURCE_ROOT" = "$TOOLKIT_TEMP/package" ]
+      cmp "$SOURCE_ROOT/package.json" "$PACKAGE_DIR/package.json"
+    `;
+    const run = (PACKAGE_DIR, FOLDER_FALLBACK) => spawnSync('bash', ['-c', script], {
+      cwd: dir, encoding: 'utf8', env: { ...process.env, BASH_ENV: '', TOOLKIT_TGZ: '', PACKAGE_DIR, FOLDER_FALLBACK },
+    });
+    const eager = run('installer folder', '');
+    const fallback = run('installer folder', 'yes');
+    const missing = run('', 'yes');
+    assert.ifError(eager.error);
+    assert.equal(fallback.status, 0, fallback.stdout + fallback.stderr);
+    assert.match(fallback.stdout, /^npm$/m);
+    assert.doesNotMatch(fallback.stdout, /^git /m);
+    assert.equal(eager.status, 0, eager.stdout + eager.stderr);
+    assert.doesNotMatch(eager.stdout, /^(?:npm|git )/m);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stdout, /^npm\r?\ngit init\r?\ngit fetch\r?$/m);
   });
 
   test(`${layout}: planner, independent alignment and a builder/reviewer loop precede any write`, () => {
