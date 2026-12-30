@@ -74,7 +74,7 @@ var staticFiles = map[string]string{
 	"/app/decision.js": scriptType, "/app/panel.js": scriptType, "/app/drafts.js": scriptType,
 	diagramPath: htmlType, "/vendor/mermaid.tiny.js.gz": gzipType, "/vendor/LICENSE-mermaid.txt": textType,
 	"/app/diagram.js": scriptType, "/app/diagram-frame.js": scriptType,
-	"/app/viewer.js": scriptType, "/app/client.js": scriptType, "/app/browser.js": scriptType,
+	"/app/viewer.js": scriptType, "/app/client.js": scriptType, "/app/browser.js": scriptType, "/app/routes.js": scriptType,
 	"/app/views/analytics.js": scriptType, "/app/views/charts.js": scriptType, "/app/views/job-time.js": scriptType, "/app/views/report.js": scriptType, "/app/views/evals.js": scriptType, "/app/views/board.js": scriptType, "/app/views/jobs.js": scriptType, "/app/views/needs.js": scriptType, "/app/views/pairing.js": scriptType,
 }
 

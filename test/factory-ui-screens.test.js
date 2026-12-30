@@ -851,3 +851,56 @@ describe('what Analytics says it could not show', () => {
     assert.doesNotMatch(screen({ blocked: true }), /data-action="analytics-on"/);
   });
 });
+
+describe('text sizes', () => {
+  const css = fs.readFileSync(path.join(WEB, 'app.css'), 'utf8');
+
+  it('scales no text in a narrow view', () => {
+    assert.doesNotMatch(css, /--(text|title)\b/);
+    const sized = [...css.matchAll(/^\s*html\[data-narrow\]([^{}]*)\{([^{}]*)\}/gm)]
+      .flatMap(([, selector, body]) => (/(^|;)\s*font(-size)?\s*:/.test(body) ? [`${selector.trim()} ${body.trim()}`] : []));
+    assert.deepEqual(sized, ['h1 font-size: calc(1.375 * var(--type));']); // smaller than the wide h1
+    assert.match(css, /^h1 \{ font-size: calc\(1\.5 \* var\(--type\)\);/m);
+  });
+
+  it('takes every text size from the host’s: none is a fixed rem or px', () => {
+    const declared = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?<![\w-])(font|font-size|line-height)\s*:\s*([^;}]+)/g)];
+    // Once the type unit and the body's size are taken out, no length in rem or px may be left, but a box's 16px floor.
+    const fixed = declared.map(([, name, value]) => `${name}: ${value.trim()}`)
+      .filter((text) => /\d(rem|px)\b/.test(text.replaceAll('var(--base, .9375rem)', '').replace('max(16px,', 'max(')));
+    assert.deepEqual(fixed, []);
+    assert.match(css, /--type: 1rem;/);
+  });
+
+  it('gives body text the panel host’s size, on the browser’s own root', async () => {
+    const { followHost } = await import(pathToFileURL(path.join(ROOT, 'extensions/factory/src/theme.js')).href);
+    const set = new Map();
+    const root = { getAttribute: () => null, style: { setProperty: (k, v) => set.set(k, v), removeProperty: (k) => set.delete(k) } };
+    const before = globalThis.MutationObserver;
+    globalThis.MutationObserver = class { observe() {} };
+    try {
+      const paint = followHost(root);
+      paint({ mode: 'dark', tokens: { fontSize: '14px' } });
+      assert.equal(set.get('--base'), '14px');
+      assert.equal(set.get('--type'), 'calc(14px * 8 / 7)'); // 16px at the usual 14
+      assert.ok(!set.has('font-size'));
+      const cleared = () => !set.has('--base') && !set.has('--type');
+      // OpenChamber offers 50% to 200% of its 14px (16px on a phone). Anything else leaves the default.
+      for (const size of ['7px', '13.5px', '32px']) {
+        paint({ mode: 'dark', tokens: { fontSize: size } });
+        assert.equal(set.get('--base'), size);
+      }
+      for (const size of ['0px', '6.9px', '33px', '1000px', '-14px', '1.2em', '.875rem', '14', 'NaNpx', 'Infinitypx', 'calc(14px)', '', 14, undefined]) {
+        paint({ mode: 'dark', tokens: { fontSize: '14px' } });
+        paint({ mode: 'dark', tokens: { fontSize: size } });
+        assert.ok(cleared(), `kept a size for ${size}`);
+      }
+      for (const gone of [{ mode: 'dark' }, undefined]) {
+        paint({ mode: 'dark', tokens: { fontSize: '14px' } });
+        paint(gone);
+        assert.ok(cleared(), 'kept a size without tokens');
+      }
+    } finally { globalThis.MutationObserver = before; }
+    assert.match(css, /^body \{[^}]*font: 400 var\(--base, \.9375rem\)/m);
+  });
+});

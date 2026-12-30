@@ -3,11 +3,17 @@ package factoryui
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -39,8 +45,46 @@ func TestStaticAllowlistAndPolicy(t *testing.T) {
 			t.Fatal(target, csp)
 		}
 	}
-	if len(staticFiles) != 34 {
+	if len(staticFiles) != 35 {
 		t.Fatal(len(staticFiles))
+	}
+}
+
+func TestBrowserModuleGraphIsServed(t *testing.T) {
+	s := &server{}
+	local := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 4321}
+	get := func(target, kind string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Host = local.String()
+		res := httptest.NewRecorder()
+		s.ServeHTTP(res, req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, local)))
+		if res.Code != http.StatusOK || res.Header().Get("Content-Type") != kind || res.Body.Len() == 0 {
+			t.Fatalf("GET %s: got status %d, content type %q and %d bytes; want 200 with non-empty %s", target, res.Code, res.Header().Get("Content-Type"), res.Body.Len(), kind)
+		}
+		return res.Body.String()
+	}
+
+	entry := regexp.MustCompile(`<script type="module" src="([^"]+)"`).FindStringSubmatch(get("/", htmlType))
+	if entry == nil {
+		t.Fatal("index has no browser module entry")
+	}
+	// Match the app's static import and re-export declarations, not arbitrary JavaScript expressions.
+	imports := regexp.MustCompile(`(?m)^[ \t]*(?:import\s+(?:[^;'"]*?\bfrom\s+)?|export\s+[*{][^;'"]*?\bfrom\s+)['"](\.\.?/[^'"\r\n]+)['"]`)
+	seen := map[string]bool{}
+	var visit func(string)
+	visit = func(target string) {
+		if seen[target] {
+			return
+		}
+		seen[target] = true
+		for _, match := range imports.FindAllStringSubmatch(get(target, scriptType), -1) {
+			visit(path.Join(path.Dir(target), match[1]))
+		}
+	}
+	visit(entry[1])
+	if len(seen) < 2 {
+		t.Fatal("did not discover any relative imports from the browser entry")
 	}
 }
 

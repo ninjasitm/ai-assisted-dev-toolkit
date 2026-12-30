@@ -15,6 +15,7 @@ import { analytics, listSheet, hasJob, isArchived } from './views/analytics.js';
 import { timeSection, timeLink, archivedSheet } from './views/job-time.js';
 import { evals, evalSheet, hasSheet, exerciseDialog, removeDialog, fixDialog, CHAT_SAYS, removalNotice, mergeChat } from './views/evals.js';
 import { addDays, RANGES, span, windows } from './views/charts.js';
+import { routeAddress } from './routes.js';
 
 const THEMES = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']];
 const VIEWS = { needs: { name: 'Needs you', icon: 'needs' }, jobs: { name: 'Jobs', icon: 'job' }, analytics: { name: 'Analytics', icon: 'chart' }, evals: { name: 'Evals', icon: 'checks' } };
@@ -62,7 +63,8 @@ function reveal(field) {
   else if (top < above) (panel ?? window).scrollBy(0, top - above);
 }
 
-export function start(client) {
+export function start(client, { inPanel = false } = {}) {
+  const address = routeAddress(inPanel);
   const make = (id, attrs = {}) => {
     let el = document.getElementById(id);
     if (!el) {
@@ -159,7 +161,7 @@ export function start(client) {
   }
 
   function parse() {
-    const [path, search = ''] = location.hash.replace(/^#\/?/, '').split('?');
+    const [path, search = ''] = address.hash.replace(/^#\/?/, '').split('?');
     const parts = path.split('/').filter(Boolean);
     const view = VIEWS[parts[0]] ? parts[0] : 'needs';
     const item = parts[1] === 'item' ? parts[2] : null;
@@ -173,7 +175,7 @@ export function start(client) {
   };
   // A job opened from Evals is the running exercise's; the address says which.
   const inExercise = () => (route.view === 'evals' && route.item ? route.query.get('x') : null);
-  const go = (target) => { location.hash = hashFor(target); };
+  const go = (target) => address.go(hashFor(target));
   const place = (r) => `${r.item}/${r.doc ?? ''}`;
   // An answered decision is not offered again while the record catches up.
   function openJob() {
@@ -699,7 +701,7 @@ export function start(client) {
     Object.assign(ui, { trail: [], full: false, scroll: {}, seen: null, pick: null });
     route = { ...route, item: null, pick: null, doc: null, query };
     listPlace = null;
-    history.pushState(null, '', hashFor());
+    address.push(null, hashFor());
     docs.clear();
     render();
     if (stay) return;
@@ -771,7 +773,7 @@ export function start(client) {
   function setStats(changes) {
     if (route.item) client.open(null);
     route = { ...route, item: null, pick: null, doc: null, query: queryWith({ ...changes, s: '', o: '' }) };
-    history.replaceState(null, '', hashFor());
+    address.replace(null, hashFor());
     render();
   }
 
@@ -840,11 +842,12 @@ export function start(client) {
       ${themeOpen ? `<div class="menu" role="menu" aria-label="Theme">${THEMES.map(([id, name]) => `<button type="button" role="menuitemradio" aria-checked="${id === themeId}" tabindex="-1" class="menu-item" data-theme-choice="${id}" data-focus="menu-theme-${id}"><span>${name}</span>${id === themeId ? icon('check') : ''}</button>`).join('')}</div>` : ''}</div>`;
     const news = note ? button(note.text, `data-open="${esc(note.item)}" data-focus="note"`, 'news') : '';
     const checked = state.checkedAt ? ` Last checked ${clock(state.checkedAt)}.` : '';
-    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}</div>` : '';
+    const retry = state.error?.reopen ? '' : actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'));
+    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${retry}</div>` : '';
     const unsaved = view && !state.writable ? '<p class="saving">Settings can’t be saved, so changes last until you close this.</p>' : '';
     let body;
     if (view) body = tab === 'analytics' ? statsPage() : tab === 'evals' ? checksPage() : tab === 'jobs' ? jobs(view, route.query, shown(), hidden, Boolean(menu) && menu !== 'theme', narrow) : needs(view, hidden, client, shown(), narrow);
-    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'))}`;
+    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${retry}`;
     else body = '<header class="view-head"><h1 tabindex="-1" id="view-title">Factory jobs</h1><p class="lead" role="status">Loading your jobs…</p></header>';
     // Behind the navbar the views are a full screen of their own; beside the page they are the sidebar's.
     const views = `<nav aria-label="Views"><ul>${nav}</ul></nav>`;
@@ -868,7 +871,7 @@ export function start(client) {
   // Opening it is a step in the history, so the browser's Back closes it.
   function openViews() {
     closeMenu(false);
-    history.pushState({ views: true }, '');
+    address.push({ views: true });
     viewsEl.showModal();
     (viewsEl.querySelector('[aria-current]') ?? viewsEl.querySelector('[data-nav]'))?.focus();
   }
@@ -877,15 +880,15 @@ export function start(client) {
   let leaving = false;
   const closeViews = () => {
     viewsEl.close();
-    if (leaving || !history.state?.views) return;
+    if (leaving || !address.state?.views) return;
     leaving = true;
-    history.back();
+    address.back();
     toOpener();
   };
   viewsEl.addEventListener('cancel', (event) => { event.preventDefault(); closeViews(); });
   // The browser can shut it by itself: a second Escape, or a window too wide for it.
   viewsEl.addEventListener('close', () => { if (!viewsEl.open) closeViews(); });
-  window.addEventListener('popstate', () => { leaving = false; if (viewsEl.open && !history.state?.views) { viewsEl.close(); toOpener(); } });
+  address.onBack(() => { leaving = false; if (viewsEl.open && !address.state?.views) { viewsEl.close(); toOpener(); } });
   // Focus goes round inside it, and doesn't leave for the browser's own controls.
   viewsEl.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') return;
@@ -898,8 +901,8 @@ export function start(client) {
     if (!viewsEl.open) return go(target);
     if (view === current()) return closeViews();
     viewsEl.close();
-    history.replaceState(null, '', hashFor(target));
-    return window.dispatchEvent(new HashChangeEvent('hashchange'));
+    address.replace(null, hashFor(target));
+    routeChanged();
   }
 
   // Keeps anything scrolled into view, by keyboard too, below the navbar.
@@ -1041,7 +1044,7 @@ export function start(client) {
     const fromStats = current() === 'analytics';
     const time = fromStats && stats.load.report?.enabled ? { link: timeLink(statsContext(), route.item), section: timeSection(statsContext(), route.item) } : null;
     // Nothing changed, nothing repainted: preview frames would reload.
-    const signature = JSON.stringify([time, context().exercise, route.query.get('s'), route.item, route.doc, job, job ? null : state.view?.jobs.length, showStale, job ? null : state.error, docs.rev(), ui.full, ui.view, ui.zoom, ui.pick, ui.seen, ui.trail,
+    const signature = JSON.stringify([time, context().exercise, route.query.get('s'), route.item, route.doc, job, job ? null : state.view?.jobs.length, showStale, state.error, docs.rev(), ui.full, ui.view, ui.zoom, ui.pick, ui.seen, ui.trail,
       [...ui.tab], [...ui.feedback], [...ui.answered], [...ui.loaded], context().nextJob,
       [...sending], [...repairSends], job && answeredHere.get(job.incarnation)]);
     if (signature === paintedPanel) {
@@ -1142,12 +1145,20 @@ export function start(client) {
   }
 
   function close() {
+    if (inPanel) {
+      if (route.doc) return go({ item: route.item, pick: route.pick });
+      if (ui.trail.length) return go({ item: ui.trail.pop() });
+      if ((route.item || route.query.get('o')) && current() === 'analytics' && route.query.get('s')) {
+        ui.full = false;
+        return go({ query: queryWith({ o: '' }) });
+      }
+    }
     if (current() === 'analytics' || current() === 'evals') return closeSheet();
     const id = route.item;
     Object.assign(ui, { trail: [], full: false, scroll: {}, seen: null, pick: null });
     ui.answered.clear();
     route = { ...route, item: null, pick: null, doc: null };
-    history.pushState(null, '', hashFor());
+    address.push(null, hashFor());
     client.open(null);
     docs.clear();
     render();
@@ -1282,9 +1293,10 @@ export function start(client) {
     noteTimer = setTimeout(fade, 10000);
   }
 
-  window.addEventListener('hashchange', () => {
+  address.onChange(routeChanged);
+  function routeChanged() {
     // A one-time code is the client's business, not a page.
-    if (location.hash && !location.hash.startsWith('#/')) return;
+    if (address.hash && !address.hash.startsWith('#/')) return;
     const previous = route;
     route = parse();
     if (previous.view !== route.view || previous.item !== route.item ||
@@ -1333,7 +1345,7 @@ export function start(client) {
     } else if (previous.item && !route.item) {
       (appEl.querySelector(`[data-focus="${ui.trigger}"]`) || document.getElementById('view-title'))?.focus();
     }
-  });
+  }
 
   const toggle = (set, key) => { if (!set.delete(key)) set.add(key); renderPanel(); };
   async function copyText(el, id) {
@@ -1364,7 +1376,11 @@ export function start(client) {
     const d = currentDecision(openJob(), ui);
     if (current() === 'analytics' && el.closest('#main, #panel') && (data.sheet || data.sort || data.range || data.period || data.measure || data.unit || data.sel !== undefined || data.disclose || data.jump) && statsClick(el, data)) return;
     if (current() === 'evals' && (!route.item || el.closest('#main')) && el.closest('#main, #panel') && (data.sheet || data.sel || data.tab || data.recheck !== undefined || data.remove !== undefined || data.fix || data.notNeeded || data.needed || data.exercise || data.level || data.choice || data.jump || data.disclose || data.send !== undefined || data.fill || data.card) && checksClick(el, data)) return;
-    if (data.action === 'prefs-dismiss') {
+    if (data.action === 'skip') {
+      const target = document.getElementById('view-title');
+      target?.focus();
+      target?.scrollIntoView();
+    } else if (data.action === 'prefs-dismiss') {
       prefsError = '';
       render();
       const target = [...appEl.querySelectorAll('[data-focus]')].find((item) => item.dataset.focus === prefsTrigger);
@@ -1498,7 +1514,7 @@ export function start(client) {
       const query = new URLSearchParams(route.query);
       if (event.target.value) query.set(event.target.dataset.filter, event.target.value); else query.delete(event.target.dataset.filter);
       route = { ...route, query };
-      history.replaceState(null, '', hashFor());
+      address.replace(null, hashFor());
       document.getElementById('results').innerHTML = jobResults(state.view, query, shown(), hidden);
       painted = '';
     }
@@ -1729,7 +1745,18 @@ export function start(client) {
       checks = freshChecks();
       closeCleanup();
       if (!ask?.gap) closeAsk();
-      if (route.item) close();
+      if (inPanel) {
+        // The new project need not offer the old view. Reset its sheet, job and
+        // filters without consulting that view or touching its saved drafts.
+        route = { view: route.view, item: null, pick: null, doc: null, query: new URLSearchParams() };
+        address.replace(null, hashFor());
+        if (viewsEl.open) viewsEl.close();
+        leaving = false;
+        listPlace = sheetTrigger = null;
+        Object.assign(ui, { full: false, view: null, zoom: 1, trail: [], trigger: null, scroll: {}, seen: null, pick: null });
+        for (const field of [ui.loaded, ui.tab, ui.feedback, ui.answered]) field.clear();
+        docs.clear();
+      } else if (route.item) close();
     }
     hadView = Boolean(state.view);
     announce();

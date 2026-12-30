@@ -50,7 +50,8 @@ function readTheme() {
   return {
     darkMode: parseInt(bg.slice(1, 3), 16) < 128,
     fontFamily: `factory-diagram, ${styles.getPropertyValue('--sans').trim() || 'system-ui, sans-serif'}`,
-    fontSize: '14px',
+    // The panel's text follows the host's size (--base), diagrams too.
+    fontSize: styles.getPropertyValue('--base') ? getComputedStyle(document.body).fontSize : '14px',
     background: sunk, textColor: ink, titleColor: ink, lineColor: control,
     primaryColor: bg, primaryTextColor: ink, primaryBorderColor: control,
     secondaryColor: infoBg, secondaryTextColor: ink, secondaryBorderColor: control,
