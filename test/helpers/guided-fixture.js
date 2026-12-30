@@ -30,6 +30,9 @@ fs.writeFileSync(cfg, JSON.stringify(config));`,
 fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
 if (process.env.STUB_NPM === 'offline') { console.error('npm error code ENOTFOUND'); process.exit(1); }
 if (process.env.STUB_NPM === 'missing') { console.error('npm error code E404\\nnpm error 404 No match found for version ' + args[1].split('@').pop()); process.exit(1); }
+for (const [mode, host] of [['never', 'registry.npmjs.org'], ['mirror', 'npm.example.com']]) {
+  if (process.env.STUB_NPM === mode) { console.error('npm error code E404\\nnpm error 404 Not Found - GET https://' + host + '/' + args[1].split('@')[0] + ' - Not found'); process.exit(1); }
+}
 if (process.env.STUB_NPM === 'private') { console.error('npm error code E404\\nnpm error 404 is not in this registry'); process.exit(1); }
 if (process.env.STUB_NPM === 'empty') process.exit(0);
 console.log(args[1].split('@').pop());`,

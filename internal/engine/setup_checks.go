@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1519,7 +1521,7 @@ func (c *setupCheck) hooks() {
 		c.open("hooks.config")
 		return
 	}
-	on := false
+	on, folder := false, c.installedFolder()
 	for _, config := range c.configs {
 		raw, ok := config["plugins"]
 		if !ok {
@@ -1541,7 +1543,7 @@ func (c *setupCheck) hooks() {
 				spec = entry.Package
 			}
 			name, off := strings.CutPrefix(spec, "-")
-			if name, _, _ = strings.Cut(name, "@"); name == setupToolkit {
+			if registry, _, _ := strings.Cut(name, "@"); registry == setupToolkit || folder != "" && name == folder {
 				on = !off
 			}
 		}
@@ -1549,6 +1551,24 @@ func (c *setupCheck) hooks() {
 	if !on {
 		c.gap("hooks.registration")
 	}
+}
+
+// installedFolder is the package folder the installer registered here because
+// this version is not on npm, from its private record, or "".
+func (c *setupCheck) installedFolder() string {
+	var record map[string]struct{ OpenCode string }
+	data, ok := c.file(localPlugins)
+	if !ok || json.Unmarshal(data, &record) != nil {
+		return ""
+	}
+	folder := record[c.root].OpenCode
+	if !filepath.IsAbs(folder) { // also when nothing is recorded for this project
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(folder, "package.json")); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return folder
 }
 
 // global checks the toolkit's own record of what it shares between projects
