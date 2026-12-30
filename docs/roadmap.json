@@ -86,6 +86,14 @@
           "title": "Manage what's installed: AI tools, features, skills that don't fit the project, unneeded files, and the plugins and app panel on this computer",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-10",
+          "title": "Install or update button on the dashboard, shown only when the project doesn't have the toolkit yet or can be updated to the current version. It previews the changes, applies them once the user confirms, then offers the resulting bootstrap prompt to send to the chat, or to copy in the browser app",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
         }
       ]
     },
