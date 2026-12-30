@@ -26,14 +26,14 @@ Exit `0` ok, `1` fix the input it names, `2` retry, `3` ask the user, `4` refuse
 | `create` | `record` |
 | `resume` | optional `decisionID`. Returns saved answers (`userInput`) and `nextAction` |
 | `update` | `set`, `unset` |
-| `approach` | `evidence`: `[ref]`, one `review` ref of the approach check, `revision` = the plan confirmation's `contentDigest` (in `job.json` `decisions`) |
-| `completion` | `evidence`: `[ref]` with a `verification` ref; `documentation`: `{"status":"updated"}` or `{"status":"not_applicable","reason":…}` |
-| `approver` | `verdict` `APPROVE` \| `ESCALATE`; with `APPROVE` also `decision` as for `approval` |
+| `approach` | `evidence`: `[ref]` of the approach check, made with `--kind review --revision <contentDigest>` of the plan confirmation (`job.json` `decisions`) |
+| `completion` | `evidence`: `[ref]`, made with `--kind verification --revision <full HEAD SHA of the build location>`; `documentation`: `{"status":"updated"}` or `{"status":"not_applicable","reason":…}` |
+| `approver` | `verdict` `APPROVE` \| `ESCALATE`; with `APPROVE` also `decision`: `{"kind":"approval","prompt":…}` |
 | `publish` | `decision`: asks the user |
 | `answer` | `replyID`, `decisionID`, `viewedDigest`, `answer`: records the user's chat reply |
 | `respond` | `decisionID`, `response`: your reply to a change request |
 
-A ref is printed by `nitm evidence ref --root <checkout holding the file> --kind <kind> --ref <repo path> --revision <rev> < <file>`.
+`ref` is the whole object, not its `id`, printed by `nitm evidence ref --root <checkout holding the file> --kind <kind> --ref <repo path> --revision <rev> < <file>`.
 
 `nitm factory oracle` takes only `answer`, and only in an active `/nitm:autonomously` run; see the `autonomous-mode` skill's `run.md`.
 
