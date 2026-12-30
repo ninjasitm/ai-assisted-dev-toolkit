@@ -7,12 +7,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
-// These suites repeatedly install or scan full template trees. The first Windows
-// runner took about five times as long per comparable install as Linux.
-const windowsIO = /^(?:cli|cli-workflow|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
+// These suites repeatedly install or scan full template trees. Windows runners take several times as long
+// as Linux, and a busy Linux runner has needed 267 of the usual 300 seconds.
+const slowFiles = /^(?:cli|cli-workflow|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
 // Evals start real OpenCode several times per file; their own tests carry tighter limits.
-const fileTimeout = (file, platform = process.platform) =>
-  /^evals-/.test(path.basename(file)) || (platform === 'win32' && windowsIO.test(path.basename(file))) ? 1_200_000 : 300_000;
+const fileTimeout = file =>
+  /^evals-/.test(path.basename(file)) || slowFiles.test(path.basename(file)) ? 1_200_000 : 300_000;
 
 async function runFiles(files, { args = [], timeoutMs, concurrency = 4, write = text => process.stdout.write(text) } = {}) {
   const failures = [];
