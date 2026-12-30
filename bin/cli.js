@@ -22,6 +22,7 @@ const skillIntegrity = require('./skill-integrity.js');
 const engineMod = require('./engine.js');
 const setup = require('./v7-setup.js');
 const setupPlugin = require('./setup-plugin.js');
+const factoryPanel = require('./factory-panel.js');
 const openCodeCommands = require('./opencode-commands.js');
 const { isShippedTemplate, earlier, earlierAvailable, crlfDigest, preserveCRLF } = require('./template-origin.js');
 const earlierUpgrade = require('./earlier-upgrade.js');
@@ -1034,8 +1035,9 @@ function forgeRemote(cwd) {
 }
 
 const openchamberInstalled = (cwd) => Boolean(setupPlugin.resolveBin('openchamber', cwd))
-  || [path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'openchamber'),
+  || [factoryPanel.dataDir(),
     ...(process.platform === 'darwin' ? ['/Applications/OpenChamber.app'] : [])].some((dir) => fs.existsSync(dir));
+const panelCommand = `npx ${PKG_NAME} factory panel`;
 
 // The tools found on this computer and whether each already has the plugin.
 function pluginTools(cwd, flags, selection) {
@@ -1244,18 +1246,23 @@ function retroStep(cwd, out) {
   });
 }
 
-// OpenChamber can't be asked what it has installed, so the panel is offered every time.
 function panelStep(out) {
   console.log('');
-  info('Factory panel: writes one zip to a temporary folder. OpenChamber will ask you to approve full account access. Undo: remove it under Settings > Extensions.');
-  if (!guided.yes('Build the Factory panel zip for OpenChamber?')) {
+  const state = factoryPanel.panelState();
+  if (state === 'current') return info('Factory panel: already up to date in OpenChamber.');
+  const update = state === 'older';
+  info('Factory panel: runs with full account access. OpenChamber asks for approval. Undo: remove it under Settings > Extensions.');
+  const answer = guided.ask(`${update ? 'Update the Factory panel in OpenChamber?' : 'Add the Factory panel to OpenChamber?'} [Y/n]`);
+  if (answer === null || !/^(y(es)?)?$/i.test(answer)) {
     out.declined.add('panel');
     return;
   }
-  attempt(out, 'Factory panel', `npx ${PKG_NAME} factory panel`, () => {
-    if (require('./factory-panel.js').cmdFactoryPanel() !== 0) throw new Error('see above');
+  attempt(out, 'Factory panel', panelCommand, () => {
+    const { file, link } = factoryPanel.buildPanel();
+    const step = `Settings > Extensions > Add${update ? ', choose Reinstall' : ''}, then approve it`;
+    out.panel = { file, link, step };
     out.settled.add('panel');
-    out.left.push('Add the panel zip printed above in OpenChamber: Settings > Extensions > Add, then approve it.');
+    out.left.push(`In OpenChamber, add the Factory panel zip ${JSON.stringify(file)}: ${step}.`);
   });
 }
 
@@ -1297,7 +1304,9 @@ function optionalCommands(cwd, flags, selection) {
       ...(factorySetting(cwd, 'RETRO') === 'on' ? [] : ['retro reports']),
     ];
     if (unset.length) out.push(`Optional, Factory's ${unset.join(' and ')}: run ${run} patch in a terminal`);
-    if (openchamberInstalled(cwd)) out.push(`Optional, the Factory panel for OpenChamber: ${run} factory panel`);
+    if (openchamberInstalled(cwd) && factoryPanel.panelState() !== 'current') {
+      out.push(`Optional, the Factory panel for OpenChamber: ${panelCommand}`);
+    }
   }
   return out;
 }
@@ -1332,7 +1341,7 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
   const declined = [...(steps?.declined || [])].filter((key) => !all.includes(key));
   const source = steps?.npmState ?? (setupPlugin.recordedFolder(cwd, PKG_ROOT) ? 'recorded' : 'unknown');
   guided.bootstrapPrompt({ from, to: packageVersion(), settled: all, declined, pendingPR: steps?.pendingPR,
-    source, packageRoot: PKG_ROOT }).forEach((line) => console.log(line));
+    source, packageRoot: PKG_ROOT, panel: steps?.panel }).forEach((line) => console.log(line));
 }
 
 // Whether a run changed something OpenCode only reads at start-up.
@@ -2613,6 +2622,10 @@ function cmdDoctor(cwd, flags) {
   info(result.setupPlugin);
   const hooksOn = readConfigOrThrow(cwd)?.hooks === true;
   info(`Hooks: ${hooksOn ? 'on' : 'off'}.${hooksOn && pluginHosts(flags, selection).includes('claude') ? ` In Claude Code: ${setupPlugin.claudeHooks({ cwd }).text}.` : ''}`);
+  if (selectionKeeps(FACTORY_README, selection) && pathState(cwd, FACTORY_README).kind === 'file' && openchamberInstalled(cwd)) {
+    const state = factoryPanel.panelState();
+    if (state !== 'current') info(`Suggestion: the Factory panel is ${state === 'older' ? 'out of date' : 'missing'} in OpenChamber. Run ${panelCommand}.`);
+  }
   console.log('');
   info('Run your AI agent on .nitm/BOOTSTRAP.md to finish configuration, then re-run doctor.');
   return result;
@@ -2847,7 +2860,7 @@ function cmdFactory(cwd, flags) {
         return;
       }
     }
-    process.exitCode = require('./factory-panel.js').cmdFactoryPanel(options);
+    process.exitCode = factoryPanel.cmdFactoryPanel(options);
     return;
   }
   if (sub === 'status') return factory.cmdFactoryStatus(cwd, flags);
@@ -3947,8 +3960,9 @@ Usage:
   npx nitm-ai-assisted-dev-toolkit factory ui: open your Factory jobs in a browser on this computer
 
   npx nitm-ai-assisted-dev-toolkit factory panel [--link] [--out <new file.zip>]
-      Write the OpenChamber Factory panel as one zip for this computer, then print the steps to add
-      it. --link also prints the install link for OpenChamber chat. Touches no project.
+      Build the Factory panel zip for this computer. Add it in OpenChamber Settings > Extensions
+      and approve full account access; choose Reinstall to update. --link prints a link for chat.
+      Does not install the panel or write to OpenChamber's settings.
 
   npx nitm-ai-assisted-dev-toolkit factory watch [--dir <path>] [--interval <ms>] [--all]
       Live terminal view of factory jobs. ↑/↓ or j/k select, Enter opens a job's

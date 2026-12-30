@@ -101,6 +101,43 @@ function extract(file) {
   return to;
 }
 
+test('panel state is read-only, version-aware, and compares same-version bytes but not the gzip', { skip }, () => {
+  const data = folder('openchamber data');
+  const { panelState } = require(path.join(packed(), 'bin/factory-panel.js'));
+  assert.equal(panelState(data), 'missing');
+  const unpacked = extract(build().out);
+  const installed = path.join(data, 'extensions', 'nitm-factory');
+  fs.mkdirSync(path.dirname(installed));
+  fs.renameSync(unpacked, installed);
+  const manifest = path.join(installed, 'package.json');
+  const pin = path.join(installed, 'bin/nitm-engine.sha256');
+  const originalPin = fs.readFileSync(pin);
+  const original = fs.readFileSync(manifest);
+  assert.equal(panelState(data), 'current');
+  fs.writeFileSync(path.join(installed, 'service/toolkit.json.gz'), zlib.gzipSync('other gzip'));
+  assert.equal(panelState(data), 'current');
+  fs.writeFileSync(pin, `${'f'.repeat(64)}\n`);
+  assert.equal(panelState(data), 'older');
+  fs.writeFileSync(pin, originalPin);
+  fs.appendFileSync(path.join(installed, 'panel/main.js'), '\n// another build\n');
+  assert.equal(panelState(data), 'older');
+  for (const [version, state] of [['8.0.0', 'current'], ['6.9.9', 'older'], ['invalid', 'missing']]) {
+    fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), version }));
+    assert.equal(panelState(data), state);
+  }
+  fs.writeFileSync(manifest, original);
+  fs.truncateSync(path.join(installed, 'panel/main.js'), 41 * 1024 * 1024);
+  assert.equal(panelState(data), 'missing');
+  const panel = path.join(installed, 'panel');
+  fs.rmSync(panel, { recursive: true });
+  fs.symlinkSync(path.join(packed(), 'extensions/factory/panel'), panel, 'junction');
+  assert.equal(panelState(data), 'missing');
+  fs.rmSync(installed, { recursive: true });
+  fs.symlinkSync(path.join(packed(), 'extensions/factory'), installed, 'junction');
+  assert.equal(panelState(data), 'missing');
+  assert.equal(fs.existsSync(path.join(data, 'extensions.json')), false);
+});
+
 test('the zip is the extension with its engine for this computer, within OpenChamber limits', { skip }, (t) => {
   const { out, stdout } = build();
   const files = unzip(out);

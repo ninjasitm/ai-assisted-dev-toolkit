@@ -19,7 +19,8 @@ const APPLY = 'Apply these changes? [y/N]';
 const PLUGIN = 'turn on hooks? [Y/n]';
 const PR = 'open pull requests by itself? [y/N]';
 const RETRO = 'retrospective after Factory jobs you accept? [y/N]';
-const PANEL = 'Build the Factory panel zip for OpenChamber? [y/N]';
+const PANEL = 'Add the Factory panel to OpenChamber? [Y/n]';
+const PANEL_UPDATE = 'Update the Factory panel in OpenChamber? [Y/n]';
 const count = (text, part) => text.split(part).length - 1;
 const promptOf = (out) => out.slice(out.lastIndexOf('Read and follow .nitm/BOOTSTRAP.md'));
 const run = (f, answers, args = ['patch'], extra = {}) => inTerminal(f, args, answers, { ...ENV, ...extra });
@@ -200,16 +201,73 @@ test('retro reports: yes is saved as the project default and shown as done, no i
   assert.match(table(f), /\| RETRO \| on \|\n$/);
 });
 
-test('the Factory panel is offered only when OpenChamber is installed, every time', (t) => {
+test('the Factory panel defaults to yes when missing, and a no is not saved', (t) => {
   const f = fixture(t);
   assert.ok(!run(f, 'y\nn\nn\n').out.includes(PANEL));
-  fs.mkdirSync(path.join(f.home, '.config', 'openchamber'), { recursive: true });
-  const offered = run(f, 'n\nn\ny\n');
+  const data = path.join(f.home, 'custom data');
+  fs.mkdirSync(data);
+  const env = { OPENCHAMBER_DATA_DIR: data };
+  const declined = run(f, 'n\nn\nn\n', ['patch'], env);
+  assert.match(promptOf(declined.out), /Declined[^\n]*Factory panel/);
+  const offered = run(f, 'n\nn\n\n', ['patch'], env);
   assert.equal(count(offered.out, PANEL), 1, offered.out);
   // The stub engine has no program to pack: the step fails, says so and names the command.
   assert.match(offered.out, /Left for you:[\s\S]*Factory panel step failed[\s\S]*factory panel/);
   assert.equal(offered.status, 0, offered.out);
-  assert.ok(run(f, 'n\nn\nn\n').out.includes(PANEL));
+});
+
+test('a successful guided panel build hands off one install link, and -y only suggests it', (t) => {
+  const f = fixture(t);
+  const data = path.join(f.home, 'openchamber data');
+  fs.mkdirSync(data);
+  const options = { OPENCHAMBER_DATA_DIR: data, STUB_PANEL_BUILD: 'yes' };
+  const apply = f.cli(['patch', '-y'], { ...ENV, ...options });
+  assert.match(apply.out, /Optional, the Factory panel for OpenChamber: .* factory panel/);
+  assert.doesNotMatch(apply.out, /openchamber:\/\/|zip built/);
+  const result = run(f, 'n\nn\n\n', ['patch'], options);
+  assert.match(result.out, /Left for you:[\s\S]*Settings > Extensions > Add/);
+  assert.match(promptOf(result.out), /Factory panel zip built/);
+  const link = /\[Install the Factory panel\]\(openchamber:\/\/extensions\/install\?path=([^)]+)\)/.exec(promptOf(result.out));
+  assert.ok(link, result.out);
+  const zip = decodeURIComponent(link[1]);
+  t.after(() => fs.rmSync(path.dirname(zip), { recursive: true, force: true }));
+  assert.equal(fs.readFileSync(zip).readUInt32LE(), 0x04034b50);
+  assert.match(promptOf(result.out), /node "\$SOURCE_ROOT\/bin\/cli\.js" factory panel --link/);
+  assert.deepEqual(fs.readdirSync(data), []);
+});
+
+test('doctor suggests the missing Factory panel without changing its exit code', (t) => {
+  const f = fixture(t);
+  f.cli(['patch', '-y'], ENV);
+  const before = f.cli(['doctor'], ENV);
+  const data = path.join(f.home, 'openchamber data');
+  fs.mkdirSync(data);
+  const after = f.cli(['doctor'], { ...ENV, OPENCHAMBER_DATA_DIR: data });
+  assert.equal(after.status, before.status, after.out);
+  assert.match(after.out, /Suggestion: the Factory panel is missing[^\n]*factory panel/);
+  assert.doesNotMatch(before.out, /Suggestion: the Factory panel/);
+});
+
+test('an older panel offers Reinstall, while a current panel needs no action', (t) => {
+  const f = fixture(t);
+  const data = path.join(f.home, '.config', 'openchamber');
+  fs.mkdirSync(data, { recursive: true });
+  const env = { STUB_PANEL_BUILD: 'yes' };
+  const current = run(f, 'y\nn\nn\n', ['patch'], { ...env, STUB_PANEL_STATE: 'current' });
+  assert.match(current.out, /Factory panel: already up to date in OpenChamber\./);
+  assert.ok(!current.out.includes(PANEL) && !current.out.includes(PANEL_UPDATE));
+  const update = run(f, 'n\nn\n\n', ['patch'], { ...env, STUB_PANEL_STATE: 'older' });
+  assert.ok(update.out.includes(PANEL_UPDATE), update.out);
+  const match = /openchamber:\/\/extensions\/install\?path=([^)]+)/.exec(update.out);
+  assert.ok(match, update.out);
+  t.after(() => fs.rmSync(path.dirname(decodeURIComponent(match[1])), { recursive: true, force: true }));
+  assert.match(update.out, /Left for you:[\s\S]*Settings > Extensions > Add, choose Reinstall, then approve it/);
+  const doctor = f.cli(['doctor'], { ...ENV, STUB_PANEL_STATE: 'older' });
+  assert.match(doctor.out, /Suggestion: the Factory panel is out of date[^\n]*factory panel/);
+  const fresh = fixture(t);
+  fs.mkdirSync(path.join(fresh.home, '.config', 'openchamber'), { recursive: true });
+  assert.doesNotMatch(fresh.cli(['patch', '-y'], { ...ENV, STUB_PANEL_STATE: 'current' }).out,
+    /Optional, the Factory panel/);
 });
 
 real('terminal: stopped at the plugin question the upgrade is complete, and a rerun finishes the rest', (t) => {
@@ -485,7 +543,7 @@ test('each question says first what runs, what changes and how to undo it', (t) 
   assert.match(before(PLUGIN), /runs its code in OpenCode and Claude Code[\s\S]*\.claude\/settings\.json[\s\S]*Undo:[\s\S]*Undo: npx nitm-ai-assisted-dev-toolkit hooks off/);
   assert.match(before(PR), /factory\/README\.md[\s\S]*Undo: [^\n]*auto-pr off/);
   assert.match(before(RETRO), /Retro reports:[^\n]*factory\/README\.md\. Undo:/);
-  assert.match(before(PANEL), /full account access\. Undo:/);
+  assert.match(before(PANEL), /full account access\. OpenChamber asks for approval\. Undo: remove it under Settings > Extensions/);
 });
 
 test('without a terminal only what applies and is not set is suggested', (t) => {

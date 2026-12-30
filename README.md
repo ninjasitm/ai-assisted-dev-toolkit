@@ -276,7 +276,7 @@ In a terminal, `install`, `patch` and `upgrade` guide you:
 | Setup plugin, and hooks where they work (OpenCode) | yes | registers the plugin for OpenCode and Claude Code in this project (answer `all` for all your projects) and sets `"hooks": true`; `hooks off` turns them off. Saved `"hooks": false` stays off. Codex has no project scope and is asked separately (default no) |
 | Automatic pull requests (Factory, with a GitHub, GitLab or Bitbucket Cloud remote) | no | sets `MERGE_MODE` to `push-mr` and records your `factory auto-pr on` consent, or says what is still missing. Nothing is pushed or merged |
 | Retro reports (Factory) | no | sets `RETRO` to `on` in `factory/README.md` |
-| Factory panel (when OpenChamber is installed) | no | writes the panel zip; you add it under Settings > Extensions |
+| Factory panel (missing or out of date in OpenChamber) | yes | builds the zip; use the link in OpenChamber chat or add the zip under Settings > Extensions |
 
 3. They list what is left for you. Project installs end with a bootstrap prompt.
 
@@ -661,7 +661,7 @@ npx nitm-ai-assisted-dev-toolkit factory prune [--all] [--abandoned] [--dry-run]
 
 The factory's placeholders are listed under [Factory Placeholders](#factory-placeholders).
 
-`factory panel` writes the Factory panel for [OpenChamber](https://openchamber.dev) as one zip, with the engine for this computer only, so run it on the computer that runs the OpenChamber server. The panel is available on desktop and phones. Add the zip in Settings > Extensions > Add (`--link` prints an install link for chat instead) and approve it; it asks for full account access, to send a message to your chat when you confirm it, and to see your chats. OpenChamber’s permission for that last one would also allow opening and creating chats and worktrees; the panel only lists chats. To update, run the command with the new version, add the new zip and choose Reinstall. OpenChamber keeps its own copy, so delete the zip afterwards.
+`factory panel` builds a zip on the computer running the [OpenChamber](https://openchamber.dev) server. The guided installer offers to build it when it is missing or out of date; `--apply` never builds it. Use the install link in OpenChamber chat (`--link` prints one), or add the zip in Settings > Extensions > Add. Choose Reinstall for an update. OpenChamber asks you to approve full account access; undo by removing the panel under Settings > Extensions. OpenChamber keeps its own copy, so delete the zip afterwards. The panel is available on desktop and phones.
 
 ### Autonomous runs: `/nitm:autonomously`
 
