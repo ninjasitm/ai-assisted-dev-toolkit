@@ -8,7 +8,7 @@ The panel is for people who use OpenChamber and Factory in a project.
 
 ## What you need
 
-- OpenChamber on the computer that runs its server. The panel is built for that computer, and its zip works only there. You can connect to that server from another computer or a phone. Nothing is needed on the device you view it from.
+- OpenChamber on the computer that runs its server. Build the panel on that computer: its zip works only on the same operating system and processor type. You can connect to that server from another computer or a phone. Nothing is needed on the device you view it from.
 - Node 18 or newer, for the `npx` commands.
 - Factory set up in your project. The guided installer offers the panel only in a project where Factory is set up.
 
@@ -104,7 +104,8 @@ Some messages go to your open chat in this project. You see the text first, and 
 
 - **Send to chat** sends the message now.
 - **Send when free** appears only when the open chat is busy. The message waits and is sent when that chat is open and free for two seconds.
-- Only one message can wait at a time. If you ask for another, the panel asks whether to replace the waiting one. Cancel keeps it. Cancel also stops a message that is waiting.
+- Only one message can wait at a time. If you ask for another, the panel asks whether to replace the waiting one. Choose **Cancel** in that question to keep it.
+- To stop a waiting message, choose **Cancel** beside it at the top of the page.
 - If you open another chat, the waiting message pauses. It goes on when you return to the first chat.
 - A waiting message for a setup check is cancelled if you change that check or it is resolved.
 - **Keep the panel open.** If you close the panel, a waiting message is dropped.
@@ -117,7 +118,7 @@ Some messages go to your open chat in this project. You see the text first, and 
 
 Connect to an OpenChamber server from another computer or a phone, and the panel runs on the server's computer. Install it once there, for that computer's system. Nothing is needed on the device you view it from.
 
-Build another zip only for a different computer that runs its own OpenChamber server. A zip works only on the kind of computer it was built for.
+Build another zip only for a different computer that runs its own OpenChamber server. A zip works only on the operating system and processor type it was built for.
 
 The layout changes on a phone, and the same pages and buttons are there.
 
