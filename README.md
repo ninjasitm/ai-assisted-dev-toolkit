@@ -58,6 +58,14 @@ Standalone `nitm tracker sync` refuses with exit 4. In protected CI, `nitm host 
 
 See [target CI continuation](src/repo/docs/guides/ci-continuation.md) for protected hosts, retries and exit codes. The standalone CLI never approves work; it publishes an approved job only with the consent described under Remote publication in Factory. Keep native compaction enabled.
 
+## Factory panel
+
+The Factory panel shows your project's Factory jobs inside [OpenChamber](https://openchamber.dev). You can answer your agent's questions and approve its work there.
+
+![Factory panel with four example jobs in their stages and one question waiting for you](https://raw.githubusercontent.com/ninjasitm/ai-assisted-dev-toolkit/main/docs/guides/images/factory-panel.png)
+
+Read the [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) before you install it.
+
 ## Repository Structure
 
 ```
@@ -664,7 +672,7 @@ npx nitm-ai-assisted-dev-toolkit factory prune [--all] [--abandoned] [--dry-run]
 
 The factory's placeholders are listed under [Factory Placeholders](#factory-placeholders).
 
-`factory panel` builds a zip on the computer running the [OpenChamber](https://openchamber.dev) server. The guided installer offers to build it when it is missing or out of date; `--apply` never builds it. Use the install link in OpenChamber chat (`--link` prints one), or add the zip in Settings > Extensions > Add. Choose Reinstall for an update. OpenChamber asks you to approve full account access; undo by removing the panel under Settings > Extensions. OpenChamber keeps its own copy, so delete the zip afterwards. The panel is available on desktop and phones.
+`factory panel` builds the OpenChamber panel zip. The [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) explains installing, updating and removing it.
 
 ### Autonomous runs: `/nitm:autonomously`
 
@@ -718,63 +726,7 @@ Questions arrive in your first message or under Needs you. Answer them there. An
 
 The Factory app shows the feature work your agent does here. Each piece of feature work is a **job**. A job goes through these steps: Spec (what to build), Plan (how), review the approach, build, review the result, final check, and merge. At some steps it waits for you.
 
-**Open the app.** In a terminal in your project, run `npx nitm-ai-assisted-dev-toolkit factory ui`. It prints a link that works only on this computer. No browser opens, so paste the link into one, and keep the terminal open. In OpenChamber, use the panel from `factory panel` (see above).
-
-The app has four tabs. Analytics and Evals appear only when the server offers them.
-
-| Tab | What it shows |
-| --- | --- |
-| Needs you | Decisions waiting for you |
-| Jobs | Every job and its current step |
-| Analytics | Counts and timings for a period |
-| Evals | Setup checks, practice exercises and results |
-
-### Needs you
-
-Each card is one decision: a question, a Spec or Plan to confirm, work to approve, or a stopped job. Picking an option doesn't send it. Press **Send**.
-
-The app saves your answer, and the agent picks it up on its next run. If a card says "Saved. Not picked up yet", copy `/nitm:factory start <job-id>` into your agent. In the OpenChamber panel, you can instead review the text and open chat before asking OpenChamber to send it. The host chooses the open chat when it sends; Copy remains available if no chat is open or sending fails.
-
-**Approve** under `local` allows one thing: the agent merges that exact work into the base branch on this computer. Nothing is pushed, published or deployed. Under `push-mr`, Approve can also lead to a push and a request, but only where consent already stands (`auto-pr` on, or `/nitm:factory approve` in chat); the card says which. Neither covers a forge merge or a deploy. If the work changes while you read it, your choice is cleared.
-
-### Jobs
-
-Closed jobs (merged or abandoned) stay hidden until you choose **Show closed** (the eye button on a phone). Search by title or job name.
-
-A stopped job offers two choices:
-
-- **Try again**: the agent picks up where it stopped. No approval is skipped.
-- **Leave it stopped**: nothing runs. The work and files are kept.
-
-The **Actions** menu, beside the Jobs title, handles closed jobs:
-
-| Action | Effect |
-| --- | --- |
-| Archive closed jobs | Moves them to the archive. Nothing is deleted. |
-| Delete closed jobs | Permanently deletes them and their records. Can't be undone. Code and branches stay. |
-
-Both show the list first. Skipped jobs are listed with a reason. A stopped delete is finished by running it again. It removes only entries whose path, kind and content (for folders, identity) match the confirmed list; a file replaced by a byte-identical one counts as the confirmed file. If Git doesn't answer in time, archive and delete stop and ask you to try again.
-
-### Analytics
-
-Analytics counts steps reached, merges, stops, answers, review rounds, findings, failed checks and rework. Records hold counts, timings and short names, not free text. It all stays on this computer.
-
-- **When it's on:** the first install in a project turns it on and says so. Later installs, `patch` and `upgrade` never change your choice. The choice is per project, so a new project starts with it on even if you turned it off elsewhere.
-- **How much it keeps:** two years, with a 64 MiB storage budget per repository. A batch that doesn't fit is dropped and its days are marked partial. Maintenance makes room by dropping the oldest days first; the report gives the first day with complete data. Two days after a day ends, token, cost and skill records are added up per job, and the exact time of each step is no longer kept.
-- **Turn it off:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics off`. Nothing is counted until you select **Turn on** in Analytics or run the same command with `on`.
-- **Erase it:** `npx nitm-ai-assisted-dev-toolkit engine run -- analytics erase`. This turns counting off and starts a fresh record, so earlier history no longer appears. Use **Turn on** in Analytics or the `on` command to resume. If something in the folder isn't an Analytics file, it stays: the command fails and lists it under `left`. Look at it, then erase again.
-
-### Evals
-
-| Tab | What it's for |
-| --- | --- |
-| Status | Setup checks. They read your files and change nothing. Under Not needed here, **Remove** deletes unedited toolkit files you don't need, after asking. |
-| Exercises | Practice tasks by level on Linux or WSL 2. Use your own API key. The chosen paid model costs money. |
-| Results | Earlier setup checks and exercise runs. |
-
-A setup check shows whether your files look set up correctly. It doesn't test whether your agent follows the rules. You can copy a fix prompt, or review and send it to a chat from the panel; your agent proposes the change for you to review.
-
-**Problems?** Report them at https://github.com/ninjasitm/ai-assisted-dev-toolkit/issues
+The app has four pages: Needs you, Jobs, Analytics and Evals. The [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) explains each page, what sending an answer or approving work does, Analytics and Evals, and common problems. To open the same screens in a browser, run `npx nitm-ai-assisted-dev-toolkit factory ui` in your project.
 
 ## AI Agent Skills
 
