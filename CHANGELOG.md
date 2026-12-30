@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Include third-party copyright and license notices in the npm package.
+- Bootstrap asks before keeping an older Factory workflow, and the Factory app groups older jobs and explains how to make new jobs appear.
 - Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
 - On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
 - Docs: the README has a Factory panel section with a screenshot, and the panel's install, consent and use are in `docs/guides/panel.md`.
@@ -24,11 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.0] - Unreleased
 
+- Factory plans show affected record outcomes for review and confirmation.
+
+- Factory and `/nitm:plan` ask clearly about real record outcomes; Factory uses one approval verdict format.
+
 - Factory intake shows consequential choices for confirmation; reviewers check that plans reflect them and return readable verdicts.
+- The full paid eval suite and the paid comparison with version 6 are deferred to 7.1; the 7.0.0 paid sample does not establish that version 7 performs at least as well as version 6.
 
 ### Added
 
 - The Factory panel is available in OpenChamber on phones.
+- The Factory panel shows the NITM logo as its icon in OpenChamber.
 - Guided `install`, `patch` and `upgrade` in a terminal: a preview, one question before writing (default no), then the optional steps that aren't set up (setup plugin with hooks, automatic pull requests, retro reports, the Factory panel), what is left for you and, last, the prompt to paste into your agent. A no is never saved; run it again to apply any step.
 - `--apply` (`-y`) applies at once without preview or questions.
 - A project-wide default for retro reports: `RETRO` in `factory/README.md`'s settings table (off when missing).

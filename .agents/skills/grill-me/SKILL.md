@@ -18,7 +18,8 @@ _Attribution: the design-tree, frontier, and round format are adapted from mattp
 
 - **Read-only.** No file, tracker, git, or other writes.
 - **Facts are yours.** Look them up first; ask the user only for decisions.
-- **Decisions are the user's.** Put each one to the user; never assume an answer.
+- **Decisions are the user's.** Put each one to the user as its own question; never assume an answer. Routine technical choices users won't notice are yours.
+- **Real records.** Check real states and records in code and data. If neither the request nor a documented rule settles their treatment and plausible options give users different results, ask, naming the state and a real record. Otherwise ask nothing about it. Your default, reused code or a generic exclusion does not settle it.
 - **Blocking only.** Ask what blocks the next step; record a non-blocking preference as open.
 - **Batch.** Ask every question whose prerequisites are settled in one round; dependent ones wait.
 - **Recommend and trade off.** Numbered options with a short pro/con and one recommendation, worded so "yes" accepts it.

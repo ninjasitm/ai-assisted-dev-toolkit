@@ -39,7 +39,7 @@ Trace O → G → US → FR → AC → evidence where applicable, from actual in
 
 ## Plan goal-fit check (B)
 
-It is letter B. It is not a separate checkpoint. It covers a written execution plan, or one driving delegated or multi-task work, not bookkeeping todos, approach notes covered by C, or trivial single-file work. Substance decides, not format: a consequential scope, approach, requirement or acceptance change cannot escape it by being called a todo, note or single-file edit. Order: planner revision, B `PASS`, the applicable human confirmation, execution. Repairs from B go to the planner, not the builder. Note the PASS and plan version in the conversation or progress record; no new file. The coordinator owns freshness and reuse, and a skill entry point alone never starts a second check.
+It is letter B. It is not a separate checkpoint. It covers a written execution plan, or one driving delegated or multi-task work, not bookkeeping todos, approach notes covered by C, or trivial single-file work. Substance decides, not format: a consequential scope, approach, requirement or acceptance change cannot escape it by being called a todo, note or single-file edit. Order: planner revision, B `PASS`, the applicable human confirmation, execution. Repairs from B go to the planner, not the builder. Note the PASS and plan version in the conversation or progress record; no new file. The coordinator owns freshness and reuse, and a skill entry point alone never starts a second check. For affected records, inspect code and data independently. Trace each real state and its planned result to the request, documented rules or confirmed decisions. An unresolved user-visible difference requires a user decision.
 
 ## Checkpoints and dispatch
 

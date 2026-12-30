@@ -29,11 +29,13 @@
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "I-8"
+      ],
       "phases": [
         {
           "id": "P-1",
-          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages; first in the menu, on phones too",
+          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages. The project name at the top, with an icon, is its link; there is no separate Dashboard entry in the menu. It works like the other navigation links, on phones too, and shows when the dashboard is open",
           "dependsOn": [],
           "stories": []
         },
@@ -112,10 +114,23 @@
         },
         {
           "id": "P-13",
-          "title": "Settings panel on the dashboard with every toolkit setting for the project: what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
+          "title": "Toolkit settings, as further sections of the Settings page from I-8: every toolkit setting for the project, with what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-14",
+          "title": "A grid of switches on the dashboard for settings that are on or off, such as hooks, automatic pull requests, Analytics, job notifications, list columns and running jobs autonomously. Each has a tooltip that says what it does, reachable by mouse, keyboard and touch. It shows the same settings as the Settings page, so a change in one place shows in the other, and a setting that needs a confirmation asks for it here too",
           "dependsOn": [
-            "P-1"
+            "P-1",
+            "P-13"
           ],
+          "stories": []
+        },
+        {
+          "id": "P-15",
+          "title": "Defaults for all projects: one place on this computer for the settings a person wants everywhere, such as theme, list or board, hooks, retro and job notifications. A project's own setting always wins. The Settings page shows for each setting whether it comes from the project or from the defaults, with Use for all projects and Back to default. Settings that let the agent push, open pull requests, merge or deploy are only ever set per project",
+          "dependsOn": [],
           "stories": []
         }
       ]
@@ -254,7 +269,7 @@
     },
     {
       "id": "I-7",
-      "title": "Import jobs made by older toolkit versions, so they show up in Jobs with their history (planned for 7.1)",
+      "title": "Bring jobs made by older toolkit versions into the new format automatically, so they show up in Jobs with their history (planned for 7.1)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -262,13 +277,13 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Import an older job, one at a time or all at once, from the Jobs page or with a command, after a preview of what will come over: title, stage, dates, review results, branch and documents, and anything that is missing or unclear",
+          "title": "Older jobs are converted automatically when the project moves to the new version, with no import step for each job. The upgrade preview says how many there are, and title, stage, dates, review results, branch and documents come over. Projects already on version 7 get the same with the next patch",
           "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-2",
-          "title": "Finished older jobs come in as closed. Unfinished ones wait until the user chooses to continue, close or leave them; old approvals are shown as history but never allow a push, merge or deployment",
+          "title": "Finished older jobs come in as closed. Unfinished ones keep their stage and history but never continue by themselves: the user continues or closes them from the job. Old approvals are shown as history but never allow a push, merge or deployment",
           "dependsOn": [
             "P-1"
           ],
@@ -276,9 +291,516 @@
         },
         {
           "id": "P-3",
-          "title": "Once a job is imported and checked, its old files are deleted. The preview lists them, a backup on this computer lets the import be undone, and if anything fails or can't be read the old files stay. A job is never imported twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
+          "title": "Once a job is converted and checked, its old files are deleted. The upgrade preview says so, and a backup on this computer lets it be undone. If anything fails or can't be read, the old files stay. A job is never converted twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
           "dependsOn": [
             "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "The Jobs page lists only older jobs that couldn't be converted, each with the reason and what to do, such as a folder without a job record or a stage the new version doesn't know",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Actions for older jobs, such as trying a conversion again or undoing one, are in the Jobs page's existing Actions button, next to archive and delete, and only when there is something to do. The list of older jobs has no buttons of its own",
+          "dependsOn": [
+            "P-4"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-8",
+      "title": "Make the panel tidier and adjustable: settings, spacing, corners and navigation (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Older jobs on the Jobs page in one collapsible list, closed at first, with their number in its heading, so 100 of them take one line instead of 100 boxes",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Settings page, opened with a settings icon that replaces the light and dark switch at the top. Its first section, Appearance, holds light, dark or system, spacing (compact, normal or comfortable; normal is today's) and corner radius (small, normal or large; large is today's). Changes show at once and are remembered on this computer",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The views move into the hamburger menu at 768px and below instead of 1024px. The phone layout, which now starts at 832px, starts at the same width",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "\"Leave as is\" beside Apply fix on setup checklist items: the item moves to a list of what was left, for this project, and can be brought back there. It comes back by itself when what was found changes. Items that would stop something from working say so first",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Places that wait for the user stand out: the action bar, action section and action cards in job details, and every other action bar in the panel, get their own tonal background, clearly different from the content around them, in light and dark and on phones",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Columns for the Jobs and Needs you lists: three on large screens, two on medium and one on small. The user turns them on or off with a control next to List and Board, which only works in the list view. The choice is remembered on this computer, and the number of columns follows the room the panel really has",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "A recorded decision, such as \"You confirmed the Spec\", shows as a green success message at the top of the job details, with an icon and what happens next, so it is clear at a glance that it was accepted. Asking for changes and answers that were not delivered look different",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-8",
+          "title": "\"Next decision\" closes the current job and opens the next one in its place, so after ten answers there is one job to close. Back still returns to the previous job",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-9",
+          "title": "Specs and plans show related items, such as estimates, files and requirements, as bullet points instead of a line separated by commas",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-10",
+          "title": "Copy error and Copy fix buttons beside Apply fix on every setup check that found something. Copy error copies what was found, with its file and details; Copy fix copies the instructions for the agent. Both also work without an open chat",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-11",
+          "title": "The fix window shows the full instructions for the agent in their own section below the details, with a copy button, and a button beside Apply fix that copies the error",
+          "dependsOn": [
+            "P-10"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-12",
+          "title": "Confirm, approve and other main buttons use the brand colour in light mode as they do in dark, never gray. This also holds when the panel is set to light while OpenChamber is dark, or the other way round, and when OpenChamber's own theme has a gray main colour. Selected cards and choices follow the same colour, and the text stays easy to read",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-9",
+      "title": "Tell real placeholders from examples, so the setup check only reports values that are really missing (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "The setup check no longer reports names that change with every feature, fix or issue, such as {{ISSUE_ID}} and {{FEATURE_NAME}}, however the line around them is worded. Values that are really missing in the same files are still reported",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Examples get their own style: {{NAME}} only means a value filled in once during setup, and names filled in each time are written like <issue-id>-<feature-name>. Commands meant for copying use a sample name, and document templates stay as they are. Projects with the old wording aren't reported either",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-10",
+      "title": "Prove with paid models that version 7 does at least as well as version 6 (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Limits that fit a whole job: a larger request size, reservations based on a token count, and higher spending caps per run, with a new price for the comparison to approve",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Full comparison of versions 6 and 7 on Haiku, Sonnet and Opus, with every result reported. After it, the release check requires the complete paid evals again",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-11",
+      "title": "Work in parallel by default (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Each plan names the files a job changes, what it shares with other jobs and what it needs first. The engine works out which jobs can run together, which wait and why, and warns before two open jobs change the same files",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "One chat can have several jobs under way: each change is checked against the job whose worktree it lands in, and answers reach the chat that asked, whichever job it is on",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "What can safely run in parallel does so automatically, with up to three jobs building at once. When the user has to decide, the agent recommends what to run together, what waits and why, in one step. Comes with a short guide",
+          "dependsOn": [
+            "P-1",
+            "P-2"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Autonomous runs work on several independent jobs at once and still merge them one at a time",
+          "dependsOn": [
+            "P-3"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "When a plan made with the plan command is accepted, its jobs are created and started in the same step, and the card says so. A large plan comes with a recommended split into several jobs",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "When another job merges first, a waiting job keeps its reviews and approval if nothing conflicts. The combined result is always tested again, and a conflict, shared files or a failed test brings the review back",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-12",
+      "title": "Run Factory jobs autonomously by default (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [
+        "I-11"
+      ],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A project setting, off until the user turns it on, that makes every new Factory job run autonomously without typing the autonomous command. Only the user can turn it on. Merging and deploying are chosen separately in the same place. A job's autonomous run has no time limit: it ends when the job is finished, nothing more can be done or the user stops it",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "A single job can still be started with the usual confirmations, and a running one can be switched either way",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The app shows which jobs run autonomously and has the setting on its Settings page. Questions only the user can answer are collected for the end, as in an autonomous run today",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "An autonomous run merges by itself when automatic merging is turned on in the project settings. The user is asked to merge only when the job does not run autonomously or the setting is off. The start of the run, the Spec and the Plan say which of the two applies and where to change it",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-13",
+      "title": "Review requests come with the thing to review (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Every card that asks the user to review something opens it from the card: image, document, mockup or a page of the app. An agent can't ask for a review without naming what to open and what to check",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "When a mockup or the app has to run first, the card offers to start it from the job's own worktree and ports, shows when it is ready or why it failed, and opens it at the right page. It says so when it is already running",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The user answers on the same card after looking, and what was started for the review is stopped once it is no longer needed. When the panel runs on another computer, the card only offers what can be opened from there",
+          "dependsOn": [
+            "P-2"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-14",
+      "title": "Read a job's code changes in the app, so the user stays in the engineering seat (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A Changes tab next to Artifacts in job details: the changed files with lines added and removed, and each file's diff inline. It covers what the job changed since it started from the default branch, also while it is still building and after it merged. Large, generated and binary files stay closed or show only their name",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "An approval shows exactly the commit that would be merged, links to its changes and says so when the code changed after the user looked. Reading the code stays optional",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The user can comment on a line or file and send the comments to the agent working on the job, which fixes them or answers",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-15",
+      "title": "Advise compacting earlier, at 80% (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "The advice to finish the current unit of work and then compact or hand off comes when the context is 80% full instead of 90%, everywhere the toolkit gives it. It stays advice, and the threshold stays the same for every model",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-16",
+      "title": "See from outside the panel that a job needs you (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [
+        "I-8"
+      ],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A number on the Factory icon in OpenChamber: how many jobs of the open project need the user, the same number as on Needs you. It goes down only when they are answered, not just because the panel was opened, and it shows on phones too",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "The number also shows after OpenChamber starts, before the panel was opened for the first time, if OpenChamber allows it. Otherwise the guide says so",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Optional: a notification when a job starts to need the user, at most one per question. A switch on the panel's Settings page turns it on or off at any time; it starts off",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-17",
+      "title": "Answer once, in the panel or in the chat, and the agent carries on (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "An answer given in the panel also closes the matching question card in OpenChamber, and an answer given there shows in the panel. The same decision never has to be answered twice, and only the card for that exact decision is closed",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "A chat that is paused on its own question card picks up an answer given in the panel by itself, instead of leaving it at \"Saved. Not picked up yet\"",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Send to chat button on every job in the lists whose answer was not picked up yet, so it can be sent again without opening the job. Sending twice never applies an answer twice",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Send when free holds several messages: they are listed, can be removed one by one, and go out together in one message once the chat is free. If the chat changes or a message is out of date, the panel says so and does not send that one",
+          "dependsOn": [
+            "P-3"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-18",
+      "title": "Check in with Gerald's future-ai-sdlc and adopt what helps (planned for after 7.2.0)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Compare https://github.com/futuregerald/future-ai-sdlc with the version 7.0.0 looked at (commit f77990f) and list what is new, what the toolkit already has and what is worth adopting, with a recommendation for each. The user chooses",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Adopt the chosen items and credit them under Attributions in the README. The repository has no license file so far, so files are only copied with Gerald's permission or once it has a license; until then only ideas are used and everything is written anew",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-19",
+      "title": "A better console install (planned for 7.3)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "The installer detects the project first, asks everything next, shows one short summary, then writes once. It says what was found instead of listing hundreds of files, and finished questions collapse to one line. Built with Clack, bundled into the package; Node versions older than Clack supports keep today's plain questions. Mockups of install, upgrade, failure and cancel come first",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Ask which AI tools the project uses, with the detected ones ticked, and install files only for those. --env accepts a list",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "One question for all extras, showing only those that apply and aren't on yet. A matching --extras flag, and --yes works like --apply for install, patch and upgrade. Without a terminal or in CI nothing is asked, and extras stay off unless named",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "--force backs up every file it overwrites, and says where",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "A first install that finds existing files such as AGENTS.md continues and keeps them, instead of stopping",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Every question explains itself: what the choice does for you in one plain line, what it changes and how to undo it, without internal names such as setup plugin. Every list to choose from has Select all as its first item and its defaults already ticked",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-20",
+      "title": "Factory panel in Claude Desktop (planned for 7.4, low priority)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Built as a mod: a pane of its own in the Code tab, shipped in the Claude Code plugin we already have. First a small trial on Windows and Mac and over SSH, which also confirms that Claude can't press the pane's buttons itself. Mods don't run in WSL sessions, so the docs say what to use there",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "The pane shows the jobs and the questions that need the user, and answers reach the agent, as in OpenChamber. Only the user can answer or approve",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Offer it in the installer when Claude Code is among the chosen tools",
+          "dependsOn": [
+            "P-2"
           ],
           "stories": []
         }

@@ -37,11 +37,11 @@ func (f *factoryRun) reviewMismatch(j state.Job) string {
 }
 
 // approverMismatch is the same for the approver's report. Its role file asks
-// for the bare word; the VERDICT: form is read too.
+// for the VERDICT: form; the bare word is read too for existing jobs.
 func (f *factoryRun) approverMismatch(j state.Job, verdict string) string {
 	name := "factory/jobs/" + j.ID + "/decision.md"
 	if first, ok := f.firstLine(name); !ok || strings.TrimPrefix(first, "VERDICT: ") != verdict {
-		return fmt.Sprintf("%s must exist with first line %q, the approver's verdict.", name, verdict)
+		return fmt.Sprintf("%s must exist with first line %q, the approver's verdict.", name, "VERDICT: "+verdict)
 	}
 	return ""
 }

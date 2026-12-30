@@ -58,7 +58,7 @@ for (const layout of LAYOUTS) {
   });
 
   test(`${layout}/learn: requires a current APPROVE; skips awaiting, abandoned, needs-human, and superseded decisions`, () => {
-    assert.match(text, /The final `decision\.md` must be `APPROVE`/);
+    assert.match(text, /The final `decision\.md` must start with `VERDICT: APPROVE` or `APPROVE`\. Skip/);
     assert.match(text, /Skip a job still awaiting approval or merge/);
     assert.match(text, /an `abandoned` job/);
     assert.match(text, /a job that needs a human/);

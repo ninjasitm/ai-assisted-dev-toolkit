@@ -166,7 +166,7 @@ var setupUnchecked = map[string]setupUncheckedText{
 	"commands.unread": {true, "Some workflow commands", "A command or the text it leads to is a link, too large, not plain text, outside the project, or couldn’t be opened.",
 		"Make it an ordinary file inside the project" + checkAgain},
 	"commands.unlisted": {true, "Some workflow commands", "The toolkit named no command for a chosen tool.", "Run the toolkit’s doctor command" + checkAgain},
-	"commands.unsupported": {false, "Commands that chain or build shell steps", "Setup checks can’t tell what those end up running.",
+	"commands.unsupported": {false, "Script commands not checked", "Setup checks can’t tell what these commands run.",
 		"Run them yourself once, or make each a named project script."},
 	"commands.scripts":     {true, "The project’s scripts", "A package.json couldn’t be read.", "Fix the file" + checkAgain},
 	"factory.unverified":   {true, "Factory’s engine", "It couldn’t be verified on this computer.", "Run the toolkit’s “engine verify” command" + checkAgain},

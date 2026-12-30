@@ -52,4 +52,4 @@ Missing inputs: <none, or the list>
 1. [Blocker | Repair | Friction] <category>: <one-line finding>. Evidence: <artifact:line, redacted>. Guardrail: <deterministic: the check> | <judgment: the rule and where it goes>. Advice: <one specific change>.
 ```
 
-The orchestrator may save it once as `round-<R>/retro-<D>.md` in the job folder, its first two lines copied from the current `decision.md` (`Decision`, `Tested commit`). If the file exists and those match, skip; if they differ, do not overwrite. A manual run on a job saves it only when the operator asks; with no job, print in chat and write nothing.
+The orchestrator may save it once as `round-<R>/retro-<D>.md` in the job folder, its first two lines using the decision word without `VERDICT:` and round from `decision.md` (`Decision`), and its `Tested commit`. If the file exists and those match, skip; if they differ, do not overwrite. A manual run on a job saves it only when the operator asks; with no job, print in chat and write nothing.

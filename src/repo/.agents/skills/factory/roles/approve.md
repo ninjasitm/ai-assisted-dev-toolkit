@@ -12,4 +12,4 @@ Decide whether this goes to merge or to a person. Read the goals, spec, plan, `q
 
 Human QA rows are not yours to decide. When in doubt, `ESCALATE`.
 
-Reply only; first line exactly `APPROVE` or `ESCALATE`, then the reason, the reviews read, your spot check, the merge dry run and any trigger (file and line).
+Reply only; first line exactly `VERDICT: APPROVE` or `VERDICT: ESCALATE`, then the reason, the reviews read, your spot check, the merge dry run and any trigger (file and line).
