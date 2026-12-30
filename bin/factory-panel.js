@@ -10,7 +10,6 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 const engineMod = require('./engine.js');
-const { createReader } = require('./doctor-reader.js');
 
 const ROOT = path.join(__dirname, '..');
 const EXTENSION = ['package.json', 'service/main.js', 'panel/index.html', 'panel/main.js', 'panel/app.css', 'panel/icon.svg'];
@@ -31,6 +30,7 @@ const dataDir = () => process.env.OPENCHAMBER_DATA_DIR ||
 // Only read named files below the selected data directory, never OpenChamber's registry.
 function panelState(data = dataDir()) {
   try {
+    const { createReader } = require('./doctor-reader.js');
     const reader = createReader(data, { maxBytes: MAX_ZIPPED });
     const read = (file) => {
       const found = reader.read(`extensions/nitm-factory/${file}`);
