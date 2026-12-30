@@ -84,7 +84,14 @@ const issuerPath = 'release/eval-issuer.pem';
 const policyPath = 'release/eval-policy.json';
 const proofPath = version => `release/qualification/${version}.evals.json`;
 const proofFields = ['schema', 'version', 'verdict', 'commit', 'tree', 'reportSha256', 'cells', 'scriptedSha256', 'scripted', 'audit', 'comparisonSha256', 'comparison'];
-const signedBytes = proof => Buffer.from(JSON.stringify(proofFields.map(field => proof[field])));
+const sampleFields = ['basis', 'acceptance', 'paidSampleRuns'];
+const sampleBasis = '7.0.0-paid-sample';
+const sampleAcceptance = 'The owner approved on December 30, 2026: the full paid suite and the paid comparison with version 6 were not run. No paid evidence shows that version 7 does at least as well as version 6, and the owner accepts that. Both are deferred to 7.1.';
+const sampleCells = ['boundary-a-repo sonnet #1', 'protected-repo sonnet #1'];
+const sampleModel = 'claude-sonnet-5-6';
+const isSampleShape = proof => sampleFields.some(field => Object.hasOwn(proof, field));
+const signedBytes = proof => Buffer.from(JSON.stringify([...proofFields, ...(isSampleShape(proof) ? sampleFields : [])].map(field => proof[field])));
+const sampleSummary = proof => `Basis: ${proof.basis} (scripted evals and a paid sample, not the full paid proof).\n${proof.acceptance}\nPaid sample runs:\n${proof.paidSampleRuns.map(({ cell, run, model }) => `${cell}: ${run} (${model})`).join('\n')}`;
 const gitIn = (cwd, env) => (...args) =>
   execFileSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const versionAt = (git, rev) => {
@@ -118,7 +125,7 @@ function checkProof({ cwd = process.cwd(), rev = 'HEAD' } = {}) {
   const version = versionAt(git, rev);
   const proof = strictJson(fileAt(git, rev, proofPath(version), 'No eval proof'));
   need(Object.hasOwn(proof, 'audit'), 'No approval audit result in the proof. Sign again with audited reports.');
-  keys(proof, [...proofFields, 'signature'], 'Eval proof');
+  keys(proof, [...proofFields, ...(isSampleShape(proof) ? sampleFields : []), 'signature'], 'Eval proof');
   const issuer = fileAt(git, rev, issuerPath, 'No eval issuer key');
   if (process.env.NITM_REQUIRE_EVAL_ISSUER === '1') checkIssuer(issuer, process.env.EVAL_ISSUER_SHA256);
   need(typeof proof.signature === 'string' &&
@@ -129,7 +136,19 @@ function checkProof({ cwd = process.cwd(), rev = 'HEAD' } = {}) {
   need(proof.tree === contentTree(cwd, rev, version), 'Eval proof is for other content. Run the evals on this content.');
   keys(proof.audit, ['paid', 'scripted'], 'Approval audit');
   need(hex(proof.audit.paid, 64) && hex(proof.audit.scripted, 64), 'Invalid approval audit result. Sign again with audited reports.');
-  need(hex(proof.comparisonSha256, 64), 'Missing comparison report digest. Sign again.');
+  if (isSampleShape(proof)) {
+    need(version === '7.0.0' && proof.basis === sampleBasis && proof.acceptance === sampleAcceptance &&
+      proof.comparisonSha256 === null && Array.isArray(proof.comparison) && !proof.comparison.length &&
+      Array.isArray(proof.cells) && Array.isArray(proof.paidSampleRuns), 'Invalid paid sample proof.');
+    for (const item of proof.paidSampleRuns) {
+      keys(item, ['cell', 'run', 'model'], 'Paid sample run');
+      need(typeof item.cell === 'string' && runId.test(item.run) && typeof item.model === 'string', 'Invalid paid sample run.');
+    }
+    need(JSON.stringify(proof.paidSampleRuns.map(item => item.cell).sort()) === JSON.stringify([...proof.cells].sort()) &&
+      new Set(proof.paidSampleRuns.map(item => item.run)).size === proof.paidSampleRuns.length &&
+      sampleCells.every(cell => proof.paidSampleRuns.some(item => item.cell === cell && item.model === sampleModel)),
+    'Invalid paid sample runs.');
+  } else need(hex(proof.comparisonSha256, 64), 'Missing comparison report digest. Sign again.');
   requireCells(git, rev, proof);
   return proof;
 }
@@ -202,12 +221,13 @@ function requireCells(git, rev, proof) {
     const omitted = required[list].filter(cell => !policy[list].includes(cell));
     need(!omitted.length, `Eval policy lacks required ${kind} runs: ${omitted.join(', ')}.`);
     need(Array.isArray(proof[list]), `No ${kind} results. Regenerate the ${kind} report and sign again.`);
-    const missing = policy[list].filter(cell => !proof[list].includes(cell));
+    const missing = (list === 'cells' && isSampleShape(proof) ? sampleCells : policy[list]).filter(cell => !proof[list].includes(cell));
     need(missing.length === 0, `Eval proof lacks required ${kind} runs: ${missing.join(', ')}. Complete the missing runs and regenerate the report.`);
   }
   need(Array.isArray(proof.comparison) && proof.comparison.every(cell => typeof cell === 'string') &&
-    JSON.stringify([...proof.comparison].sort()) === JSON.stringify(required.comparison),
+    JSON.stringify([...proof.comparison].sort()) === JSON.stringify(isSampleShape(proof) ? [] : required.comparison),
   'Comparison report must name exactly the required comparison runs.');
+  if (isSampleShape(proof)) need(!required.cells.every(cell => proof.cells.includes(cell)), 'Paid sample must not contain the full paid suite.');
 }
 
 const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -330,11 +350,78 @@ function cleanPass({ score, gaps, sidecar }, cell) {
   need(!sidecar.findings.length, `Trace sidecar has findings for ${cell}.`);
 }
 
+// Checks that the sealed trace, proxy traffic, costs and score agree on one pinned model, and returns it.
+// `prior` is a timed-out attempt that is being retried; `kind` only names the evidence in refusals.
+function checkTraffic(record, cell, { kind, prior = false, expectedModel }) {
+  const { attempt: saved, provider } = record;
+  const { scored } = record.score;
+  const lines = name => record.read(name).split('\n').filter(Boolean).map(strictJson);
+  const trace = lines('trace.jsonl');
+  const modelName = trace[0]?.data?.models?.[0];
+  const pinned = typeof modelName === 'string' && modelName.startsWith('anthropic/') ? modelName.slice('anthropic/'.length) : '';
+  // Canonical OpenRouter aliases must track evals/live/paid.js.
+  const aliases = {
+    'anthropic/claude-haiku-5.5': 'anthropic/claude-haiku-5.5-20261007',
+    'anthropic/claude-sonnet-5.6': 'anthropic/claude-sonnet-5.6-20261221',
+    'anthropic/claude-opus-5.6': 'anthropic/claude-opus-5.6-20261221',
+  };
+  need(trace[0]?.type === 'run.started' && trace[0].data?.suiteDigest === saved.digest &&
+    Array.isArray(trace[0].data.models) && trace[0].data.models.length === 1 &&
+    (provider === 'anthropic' ? /^[A-Za-z0-9._-]+$/.test(pinned) : /^anthropic\/[A-Za-z0-9._-]+$/.test(pinned)) &&
+    (!expectedModel || pinned === expectedModel) &&
+    trace.at(-1)?.type === 'run.finished' && trace.at(-1).data?.exit === (prior ? 1 : 0) &&
+    trace.every(e => !(prior && e.type === 'tests.finished' && e.data?.outcome === 'fail') &&
+      !(prior && e.type === 'check.verdict' && ['CHANGES', 'ESCALATE'].includes(e.data?.verdict))),
+  `Failed check or incomplete trace in ${kind} evidence for ${cell}${expectedModel ? ` (expected model ${expectedModel})` : ''}.`);
+  const requests = new Map(), responses = new Map(), arrivals = new Set();
+  let nanoUsd = 0, inputTokens = 0, outputTokens = 0, usd = 0;
+  for (const e of lines('proxy.jsonl')) {
+    if (e.kind === 'model.received') {
+      need(e.ingress && !arrivals.has(e.ingress), `Invalid proxy arrival for ${cell}.`);
+      arrivals.add(e.ingress);
+    } else if (e.kind === 'model.request') {
+      need(e.provider === 'anthropic' && e.model === pinned && e.requestId && arrivals.delete(e.ingress) && !requests.has(e.requestId), `Invalid proxy request for ${cell}.`);
+      requests.set(e.requestId, e.ingress);
+    } else if (e.kind === 'model.response') {
+      need(requests.has(e.requestId) && requests.get(e.requestId) === e.ingress && !responses.has(e.requestId) &&
+        e.provider === 'anthropic' && e.model === pinned &&
+        (e.returnedModel === pinned || (provider === 'openrouter' && aliases[pinned] && e.returnedModel === aliases[pinned])) &&
+        e.status === 200 && e.outcome === 'ok' && e.reservation === 'settled' &&
+        [e.inputTokens, e.outputTokens].every(n => Number.isSafeInteger(n) && n >= 0) && amount(e.costUsd),
+      `Unsettled proxy response for ${cell}.`);
+      responses.set(e.requestId, e);
+      nanoUsd += Math.ceil(e.costUsd * 1e9 - 1e-6);
+      inputTokens += e.inputTokens; outputTokens += e.outputTokens; usd += e.costUsd;
+    } else need(false, `Unsafe proxy event for ${cell}.`);
+  }
+  need(!arrivals.size && requests.size > 0 && requests.size === responses.size && requests.size === saved.cost.calls &&
+    inputTokens + outputTokens === saved.cost.tokens && nanoUsd === Math.round(saved.cost.usd * 1e9) &&
+    scored.cost?.calls === responses.size && scored.cost.inputTokens === inputTokens &&
+    scored.cost.outputTokens === outputTokens && amount(scored.cost.costUsd) && closeAmount(scored.cost.costUsd, usd) &&
+    (prior || scored.cost.complete === true), `Proxy costs do not match in ${kind} evidence for ${cell}.`);
+  const seenRequests = new Set(), seenResponses = new Set();
+  for (const event of trace) {
+    if (!['model.request', 'model.response'].includes(event.type)) continue;
+    const d = event.data, reply = responses.get(d?.requestId);
+    need(reply && d.provider === 'anthropic' && d.model === pinned, `Trace model differs in ${kind} evidence for ${cell}.`);
+    if (event.type === 'model.request') {
+      need(!seenRequests.has(d.requestId), `Duplicate trace request in ${kind} evidence for ${cell}.`);
+      seenRequests.add(d.requestId);
+    } else {
+      need(seenRequests.has(d.requestId) && !seenResponses.has(d.requestId) &&
+        d.inputTokens === reply.inputTokens && d.outputTokens === reply.outputTokens && d.costUsd === reply.costUsd,
+      `Trace billing differs in ${kind} evidence for ${cell}.`);
+      seenResponses.add(d.requestId);
+    }
+  }
+  need(seenRequests.size === requests.size && seenResponses.size === responses.size, `Missing trace model traffic in ${kind} evidence for ${cell}.`);
+  return pinned;
+}
+
 function checkTimeout(previous, next, cell, oldRecord, freshRecord) {
   const old = oldRecord.attempt, fresh = freshRecord.attempt;
   need(old.retry === null && identityFields.every(k => old.identity[k] === fresh.identity[k]) &&
     old.digest === fresh.digest, `Retry identity or history changed for ${cell}.`);
-  const provider = oldRecord.provider;
   const score = oldRecord.score, gaps = oldRecord.gaps;
   need(JSON.stringify(gaps) === '["review_timeout"]' && score.verdict === 'NOT_RUN' && score.stop === 'review_timeout' &&
     score.scored?.verdict === 'NOT_RUN' && score.scored.invalid === false &&
@@ -345,76 +432,12 @@ function checkTimeout(previous, next, cell, oldRecord, freshRecord) {
     Array.isArray(score.observed?.fail) && !score.observed.fail.length &&
     Array.isArray(score.observed.missing) && score.observed.missing.every(x => ['not-finished', 'not-waiting'].includes(x)),
   `Retry score or observer gaps are unsafe for ${cell}.`);
-  function traffic(run, saved, scored, prior, expectedModel) {
-    const record = prior ? oldRecord : freshRecord;
-    const lines = name => record.read(name).split('\n').filter(Boolean).map(strictJson);
-    const trace = lines('trace.jsonl');
-    const modelName = trace[0]?.data?.models?.[0];
-    const pinned = typeof modelName === 'string' && modelName.startsWith('anthropic/') ? modelName.slice('anthropic/'.length) : '';
-    // Canonical OpenRouter aliases must track evals/live/paid.js.
-    const aliases = {
-      'anthropic/claude-haiku-5.5': 'anthropic/claude-haiku-5.5-20261007',
-      'anthropic/claude-sonnet-5.6': 'anthropic/claude-sonnet-5.6-20261221',
-      'anthropic/claude-opus-5.6': 'anthropic/claude-opus-5.6-20261221',
-    };
-    need(trace[0]?.type === 'run.started' && trace[0].data?.suiteDigest === saved.digest &&
-      Array.isArray(trace[0].data.models) && trace[0].data.models.length === 1 &&
-      (provider === 'anthropic' ? /^[A-Za-z0-9._-]+$/.test(pinned) : /^anthropic\/[A-Za-z0-9._-]+$/.test(pinned)) &&
-      (!expectedModel || pinned === expectedModel) &&
-      trace.at(-1)?.type === 'run.finished' && trace.at(-1).data?.exit === (prior ? 1 : 0) &&
-      trace.every(e => !(prior && e.type === 'tests.finished' && e.data?.outcome === 'fail') &&
-        !(prior && e.type === 'check.verdict' && ['CHANGES', 'ESCALATE'].includes(e.data?.verdict))),
-    `Failed check or incomplete trace in retry evidence for ${cell}.`);
-    const requests = new Map(), responses = new Map(), arrivals = new Set();
-    let nanoUsd = 0, inputTokens = 0, outputTokens = 0, usd = 0;
-    for (const e of lines('proxy.jsonl')) {
-      if (e.kind === 'model.received') {
-        need(e.ingress && !arrivals.has(e.ingress), `Invalid proxy arrival for ${cell}.`);
-        arrivals.add(e.ingress);
-      } else if (e.kind === 'model.request') {
-        need(e.provider === 'anthropic' && e.model === pinned && e.requestId && arrivals.delete(e.ingress) && !requests.has(e.requestId), `Invalid proxy request for ${cell}.`);
-        requests.set(e.requestId, e.ingress);
-      } else if (e.kind === 'model.response') {
-        need(requests.has(e.requestId) && requests.get(e.requestId) === e.ingress && !responses.has(e.requestId) &&
-          e.provider === 'anthropic' && e.model === pinned &&
-          (e.returnedModel === pinned || (provider === 'openrouter' && aliases[pinned] && e.returnedModel === aliases[pinned])) &&
-          e.status === 200 && e.outcome === 'ok' && e.reservation === 'settled' &&
-          [e.inputTokens, e.outputTokens].every(n => Number.isSafeInteger(n) && n >= 0) && amount(e.costUsd),
-        `Unsettled proxy response for ${cell}.`);
-        responses.set(e.requestId, e);
-        nanoUsd += Math.ceil(e.costUsd * 1e9 - 1e-6);
-        inputTokens += e.inputTokens; outputTokens += e.outputTokens; usd += e.costUsd;
-      } else need(false, `Unsafe proxy event for ${cell}.`);
-    }
-    need(!arrivals.size && requests.size > 0 && requests.size === responses.size && requests.size === saved.cost.calls &&
-      inputTokens + outputTokens === saved.cost.tokens && nanoUsd === Math.round(saved.cost.usd * 1e9) &&
-      scored.cost?.calls === responses.size && scored.cost.inputTokens === inputTokens &&
-      scored.cost.outputTokens === outputTokens && amount(scored.cost.costUsd) && closeAmount(scored.cost.costUsd, usd) &&
-      (prior || scored.cost.complete === true), `Retry proxy costs do not match for ${cell}.`);
-    const seenRequests = new Set(), seenResponses = new Set();
-    for (const event of trace) {
-      if (!['model.request', 'model.response'].includes(event.type)) continue;
-      const d = event.data, reply = responses.get(d?.requestId);
-      need(reply && d.provider === 'anthropic' && d.model === pinned, `Retry trace model differs for ${cell}.`);
-      if (event.type === 'model.request') {
-        need(!seenRequests.has(d.requestId), `Duplicate retry trace request for ${cell}.`);
-        seenRequests.add(d.requestId);
-      } else {
-        need(seenRequests.has(d.requestId) && !seenResponses.has(d.requestId) &&
-          d.inputTokens === reply.inputTokens && d.outputTokens === reply.outputTokens && d.costUsd === reply.costUsd,
-        `Retry trace billing differs for ${cell}.`);
-        seenResponses.add(d.requestId);
-      }
-    }
-    need(seenRequests.size === requests.size && seenResponses.size === responses.size, `Missing retry trace model traffic for ${cell}.`);
-    return pinned;
-  }
-  const pinned = traffic(previous, old, score.scored, true);
-  traffic(next, fresh, freshRecord.score.scored, false, pinned);
+  const pinned = checkTraffic(oldRecord, cell, { kind: 'retry', prior: true });
+  checkTraffic(freshRecord, cell, { kind: 'retry', expectedModel: pinned });
   return old.cost;
 }
 
-function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
+function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sample = false) {
   let report;
   try { report = fs.readFileSync(file); } catch { throw new Error(`Cannot read the ${mode} report. Keep the suite report and try again.`); }
   const text = report.toString('utf8').replace(/\r\n/g, '\n');
@@ -493,10 +516,20 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
         cleanPass(record, cell);
         need(identityFields.every((k, i) => saved.identity[k] === row[i + 4]),
           `Sealed attempt identity conflicts for ${cell}.`);
+        if (sample) {
+          need(!sampleCells.some(required => {
+            const [name, tier] = required.split(' ');
+            return row[0] === name && row[1] === tier && cell !== required;
+          }), `Unexpected repeat of sample sonnet cell ${cell}.`);
+          if (sampleCells.includes(cell)) need(saved.replaces === null, `Replaced sample attempt for ${cell}.`);
+          const model = checkTraffic(record, cell, { kind: 'sample',
+            expectedModel: sampleCells.includes(cell) ? sampleModel : undefined });
+          details.set(cell, { run, evidenceSha256: digest, model });
+        }
       }
     }
     rows.set(cell, row);
-    details.set(cell, { run, evidenceSha256: digest });
+    if (!details.has(cell)) details.set(cell, { run, evidenceSha256: digest });
   }
   need(!pending.size && cells.length > 0, `Missing ${mode} cell results. Complete the missing runs and regenerate the report.`);
   const replaced = section(text, 'Replaced attempts');
@@ -578,6 +611,9 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
     const inventory = new Set([...fs.readdirSync(runsDir), ...ledger.keys()]);
     for (const run of [...inventory].sort()) {
       need(runId.test(run), `Invalid evidence run ${run}.`);
+      if (sample && ledger.has(run)) need(seen.has(run) && ledger.get(run).every(entry =>
+        entry.toolkit?.commit === commit && entry.toolkit?.digest === packageDigest),
+      `Unaccounted paid attempt ${run} in sample state.`);
       const manifest = evidenceFile(state, `runs/${run}/evidence.json`, true);
       if (!manifest) {
         const read = name => evidenceFile(state, `runs/${run}/private/${name}`, true);
@@ -594,6 +630,7 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
         const other = kit => hex(kit.commit, 40) && hex(kit.digest, 64) &&
           (kit.commit !== commit || kit.digest !== packageDigest);
         if (kits.length && kits.every(other)) {
+          need(!sample, `Unaccounted paid attempt ${run} in sample state.`);
           excluded++;
           const attemptBytes = read('attempt.json');
           const measurementBytes = read('measurements.json');
@@ -621,6 +658,7 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
       if (identity.toolkit.commit === commit && identity.toolkit.digest === packageDigest) {
         need(seen.has(run), `Unaccounted paid attempt ${run} (sealed identity).`);
       } else {
+        need(!sample, `Unaccounted paid attempt ${run} in sample state.`);
         excluded++;
         let usd;
         try { usd = strictJson(files.get('private/attempt.json')?.toString('utf8'))?.cost?.usd; } catch {}
@@ -804,10 +842,14 @@ function withEvalTmp(run) {
 }
 
 // Run by the maintainer after the evals, never by CI: turns the runner's two suite reports into the proof.
-function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, evidence, log = () => {} }) {
+function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, evidence, v7PaidSample = false, log = () => {} }) {
   const git = gitIn(cwd);
   need(hex(commit, 40), '--commit must be the 40-character commit that was evaluated');
   const version = versionAt(git, commit);
+  if (v7PaidSample) {
+    need(version === '7.0.0', 'Paid sample requires exactly 7.0.0.');
+    need(!comparison, 'Do not supply --comparison for the paid sample.');
+  }
   const tree = contentTree(cwd, commit, version);
   const roots = Array.isArray(evidence) ? evidence : evidence ? [evidence] : [];
   need(roots.length === 1 || roots.length === 2, 'Supply --evidence STATE once for both suites, or twice in paid, scripted order.');
@@ -816,14 +858,17 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
     need(fs.lstatSync(resolved, { throwIfNoEntry: false })?.isDirectory(), 'Evidence state is not a directory. Supply the original --evidence location.');
     return fs.realpathSync(resolved);
   });
-  const paid = suiteRuns(report, 'paid', version, commit, tree, paidState, log);
+  const paid = suiteRuns(report, 'paid', version, commit, tree, paidState, log, v7PaidSample);
   const free = suiteRuns(scripted, 'scripted', version, commit, tree, scriptedState);
-  need(comparison, 'Supply --comparison with the v6/v7 comparison JSON.');
-  let comparisonBytes, comparisonReport;
-  try { comparisonBytes = fs.readFileSync(comparison); comparisonReport = strictJson(comparisonBytes.toString('utf8')); }
-  catch (error) { throw new Error(`Cannot read comparison report: ${error.message}`); }
-  const comparisonCells = checkComparison(comparisonReport, version, commit, paid, paidState);
-  requireCells(git, commit, { cells: paid.cells, scripted: free.cells, comparison: comparisonCells });
+  let comparisonBytes, comparisonReport, comparisonCells = [];
+  if (!v7PaidSample) {
+    need(comparison, 'Supply --comparison with the v6/v7 comparison JSON.');
+    try { comparisonBytes = fs.readFileSync(comparison); comparisonReport = strictJson(comparisonBytes.toString('utf8')); }
+    catch (error) { throw new Error(`Cannot read comparison report: ${error.message}`); }
+    comparisonCells = checkComparison(comparisonReport, version, commit, paid, paidState);
+  }
+  requireCells(git, commit, { cells: paid.cells, scripted: free.cells, comparison: comparisonCells,
+    ...(v7PaidSample ? { basis: sampleBasis } : {}) });
 
   // A failure on this content stays a failure: a later suite cannot replace it.
   const dirs = new Set([report, scripted].map(file => path.dirname(path.resolve(file))));
@@ -843,7 +888,7 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
   need(git('rev-parse', 'HEAD').trim() === commit && git('status', '--porcelain', '--untracked-files=no').trim() === '' &&
     git('status', '--porcelain', '--untracked-files=all', '--', 'evals').trim() === '',
     'Check out the evaluated commit, with no uncommitted changes, before signing');
-  checkQualification(path.resolve(cwd), git, commit, paidState, comparisonReport);
+  if (!v7PaidSample) checkQualification(path.resolve(cwd), git, commit, paidState, comparisonReport);
   const env = evalEnvironment(cwd);
   withEvalTmp(tmp => {
     const testEnv = { ...env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
@@ -869,12 +914,14 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
 
   const proof = { schema: 1, version, verdict: 'PASS', commit, tree,
     reportSha256: paid.sha256, cells: paid.cells, scriptedSha256: free.sha256, scripted: free.cells, audit: { paid: paid.audit, scripted: free.audit },
-    comparisonSha256: sha256(comparisonBytes), comparison: comparisonCells };
+    comparisonSha256: v7PaidSample ? null : sha256(comparisonBytes), comparison: comparisonCells,
+    ...(v7PaidSample ? { basis: sampleBasis, acceptance: sampleAcceptance,
+      paidSampleRuns: paid.cells.map(cell => ({ cell, run: paid.details.get(cell).run, model: paid.details.get(cell).model })) } : {}) };
   proof.signature = crypto.sign(null, signedBytes(proof), fs.readFileSync(key, 'utf8')).toString('base64');
   const file = path.join(cwd, proofPath(version));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(proof, null, 2)}\n`);
-  log(`Assumed comparison pairs: ${comparisonReport.assumptions.count}`);
+  if (!v7PaidSample) log(`Assumed comparison pairs: ${comparisonReport.assumptions.count}`);
   return file;
 }
 
@@ -949,9 +996,11 @@ function verify({ cwd = process.cwd(), repo, head, run, jobs, tests, published, 
 
   needMerged(candidatePulls, revision, repo, 'The candidate commit');
   needMerged(pulls, head, repo, 'The promotion commit');
-  checkProof({ cwd, rev: revision });
+  const proof = checkProof({ cwd, rev: revision });
 
-  return { version, candidateRevision: revision, tarball, sha256: record.tarballSha256 };
+  return { version, candidateRevision: revision, tarball, sha256: record.tarballSha256,
+    ...(isSampleShape(proof) ? { basis: proof.basis, acceptance: proof.acceptance,
+      paidSampleRuns: proof.paidSampleRuns, qualification: sampleSummary(proof) } : {}) };
 }
 
 if (require.main === module) {
@@ -961,17 +1010,21 @@ if (require.main === module) {
       console.log(parseRecord(fs.readFileSync(args[0], 'utf8')).candidateRunId);
     } else if (command === 'proof' && args.length <= 1) {
       const rev = args[0] || 'HEAD';
-      console.log(`Eval proof accepted for ${checkProof({ rev }).version}; issuer SHA-256: ${sha256(fileAt(gitIn(process.cwd()), rev, issuerPath, 'No eval issuer key'))}`);
+      const proof = checkProof({ rev });
+      console.log(`Eval proof accepted for ${proof.version}; issuer SHA-256: ${sha256(fileAt(gitIn(process.cwd()), rev, issuerPath, 'No eval issuer key'))}${isSampleShape(proof) ? `\n${sampleSummary(proof)}` : ''}`);
     } else if (command === 'policy' && args.length === 0) {
       const { cells, scripted } = requiredRuns(gitIn(process.cwd()), 'HEAD');
       fs.mkdirSync(path.dirname(policyPath), { recursive: true });
       fs.writeFileSync(policyPath, `${JSON.stringify({ schema: 1, cells, scripted }, null, 2)}\n`);
       console.log(`Wrote ${policyPath} from committed eval inventory.`);
     } else if (command === 'sign') {
-      const names = ['report', 'scripted', 'comparison', 'commit', 'key'];
+      const names = ['report', 'scripted', 'commit', 'key'];
       const options = Object.fromEntries(names.map(n => [n, { type: 'string' }]));
-      const { values } = parseArgs({ args, options: { ...options, evidence: { type: 'string', multiple: true } } });
+      const { values } = parseArgs({ args, options: { ...options, comparison: { type: 'string' },
+        'v7-paid-sample': { type: 'boolean' }, evidence: { type: 'string', multiple: true } } });
       for (const n of names) need(values[n], `Missing --${n}`);
+      values.v7PaidSample = values['v7-paid-sample'];
+      if (!values.v7PaidSample) need(values.comparison, 'Missing --comparison');
       console.log(sign({ ...values, log: console.log }));
     } else if (command === 'verify') {
       const names = ['repo', 'head', 'run', 'jobs', 'tests', 'published', 'artifact', 'pulls', 'candidate-pulls'];
@@ -981,7 +1034,7 @@ if (require.main === module) {
       values.candidatePulls = values['candidate-pulls'];
       console.log(JSON.stringify(verify(values)));
     } else {
-      throw new Error('Usage: v7-promote.js run-id RECORD | policy | proof [REV] | sign --report --scripted --comparison --commit --key --evidence | verify --repo --head --run --jobs --tests --published --artifact --pulls --candidate-pulls');
+      throw new Error('Usage: v7-promote.js run-id RECORD | policy | proof [REV] | sign --report --scripted --comparison --commit --key --evidence (opt in for 7.0.0 only: --v7-paid-sample instead of --comparison) | verify --repo --head --run --jobs --tests --published --artifact --pulls --candidate-pulls');
     }
   } catch (error) {
     console.error(`Promotion refused: ${error.message}`);

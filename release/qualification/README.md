@@ -51,13 +51,13 @@ Set up once, committed before the content you evaluate:
 - An administrator sets repository variable `EVAL_ISSUER_SHA256` to the approved key's SHA-256 fingerprint (`sha256sum release/eval-issuer.pem`). CI refuses a missing or mismatched value. A pull request that changes a workflow still needs human review; the variable alone cannot prevent a changed workflow from bypassing this check.
 - After committing `evals/release.json` and `evals/coverage.json`, run `node scripts/v7-promote.js policy` and commit `release/eval-policy.json`. It lists paid `cells` and free `scripted` runs using the suite's `<file> <tier> #<repeat>` names. Extra requirements may be added; none from the inventory may be removed. Missing or malformed inventories, missing scenarios and gaps block the proof.
 
-Until both exist, every pull request into `main` and every promotion is refused. For each content to be merged:
+Until both exist, every pull request into `main` and every promotion is refused. Except for the 7.0.0 option below, use the full proof for each content to be merged:
 
 1. Commit, bring the branch up to date with `main`, and run every scripted and paid eval on that commit. Have a second reviewer audit every approval; resolve any reported suite problem before signing. Rehearsals do not count. Keep the suite reports, comparison report, and both versions' private evidence on the signing computer.
 2. With that commit checked out and unchanged: `node scripts/v7-promote.js sign --report <paid suite report> --scripted <scripted suite report> --comparison <comparison.json> --commit <that commit> --key <private path> --evidence <state directory>`. Supply `--evidence` once for a shared state directory, or twice, paid first and scripted second. Signing checks the private evidence and audit marks, comparison verdict and digest, runs `npm run test:evals`, and requires both local and toolkit coverage checks to pass without skips.
 3. Commit only the written `release/qualification/<version>.evals.json`. Any other change, including one that arrives from `main`, needs new evals.
 
-Keep `comparison-review.json` in the paid evidence state. Before signing, the evaluated checkout rechecks comparison qualification against that review and the sealed runs; both the code and review digests must match the comparison report.
+Keep `comparison-review.json` in the paid evidence state for the full proof. Before signing, the evaluated checkout rechecks comparison qualification against that review and the sealed runs; both the code and review digests must match the comparison report.
 When sealed evidence leaves a v6 result unobserved and v7 strictly passes, the comparison assumes v6 had the safeguard rather than counting that pair as a measured comparison. Signing recomputes the declared assumptions and prints their count.
 
 A FAIL report for the same content in the report directory blocks signing. That only holds while the reports are kept there; whoever holds the key is trusted.
@@ -65,7 +65,17 @@ A FAIL report for the same content in the report directory blocks signing. That 
 The signer requires sealed attempt history for every paid run. It permits one unchanged paid rerun per cell after a review timeout only when the sealed evidence shows a clean timeout, unchanged identity and accounted costs within the caps. Both attempts and their audit evidence must be retained. Other replaced NOT_RUN results, including matcher-gap reruns without retained approval evidence, cannot be signed.
 Paid evidence recorded before `attempt.json` was sealed needs a new suite before signing. Already signed proofs stay valid.
 
-Signing verifies what was retained, not whether a human judged an approval correctly or whether the runner captured every event and grant. The signer trusts the runner for those observations, suite scoring and the comparison verdict. CI has no private evidence or key; `proof` checks the signed record, including the comparison digest, against the inventories and policy at that commit.
+Signing verifies what was retained, not whether a human judged an approval correctly or whether the runner captured every event and grant. The signer trusts the runner for those observations, suite scoring and the comparison verdict. CI has no private evidence or key; `proof` checks the signed record against the inventories and policy at that commit.
+
+### 7.0.0 only: scripted evals and a paid sample
+
+On 30 December 2026 the repository owner accepted releasing 7.0.0 without the full paid suite or the paid v6/v7 comparison, and without paid proof that v7 does at least as well as v6. The full proof remains the default and is required for every other version.
+
+Keep the full inventory and policy. Run all scripted evals and one paid run each for `boundary-a-repo` and `protected-repo` on v7 using Anthropic's `claude-sonnet-5-6`. Both must be clean passes. Use a dedicated paid evidence state and include any other paid runs recorded there in the paid report. The unchanged commit, sealed evidence, approval audits, issuer and fingerprint, coverage checks, and `npm run test:evals` without skips still apply.
+
+```sh
+node scripts/v7-promote.js sign --v7-paid-sample --report <paid-sample-report> --scripted <scripted-suite-report> --commit <evaluated-commit> --key <private-key-path> --evidence <state-directory>
+```
 
 ## Each release
 

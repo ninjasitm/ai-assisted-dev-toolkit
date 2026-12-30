@@ -10,8 +10,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const yaml = require('yaml');
-const { sign, contentTree, triggers } = require('../scripts/v7-promote');
-const { issuer, suiteReport, comparisonReport, mergedPull } = require('./helpers/eval-proof.js');
+const { sign, contentTree, suiteRuns, triggers } = require('../scripts/v7-promote');
+const { issuer, suiteReport, comparisonReport, mergedPull, sampleRuns, sampleModel } = require('./helpers/eval-proof.js');
 const signing = { skip: process.platform !== 'linux' && 'The release signer needs the Linux bubblewrap sandbox' };
 
 const script = path.join(__dirname, '../scripts/v7-promote.js');
@@ -28,10 +28,9 @@ function write(file, data) {
   fs.writeFileSync(file, data);
 }
 
-// Builds C, packs a candidate tarball, commits the record as P, then applies one fault.
-function fixture(t, fault = {}) {
+// Makes an evaluated commit with only synthetic reports and stand-in eval commands.
+function evaluatedFixture(t, fault = {}) {
   const version = fault.version || '7.0.0';
-  const recordPath = `release/qualification/${version}.json`;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-promote-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = path.join(root, 'repo');
@@ -40,23 +39,48 @@ function fixture(t, fault = {}) {
   git(dir, 'config', 'user.name', 'Test');
   git(dir, 'config', 'user.email', 'test@example.invalid');
   write(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
-  const { scratch, key } = issuer(dir);
+  const { scratch, key } = issuer(dir, undefined, undefined, { sample: fault.sample });
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const qualification = { qualified: true, codeSha256: 'a'.repeat(64), reviewSha256: 'b'.repeat(64) };
-  write(path.join(dir, 'evals/live/baseline/qualify.js'), `exports.qualification = () => (${JSON.stringify(qualification)});`);
-  write(path.join(dir, 'evals/live/baseline/extract.js'), 'exports.extract = ref => ref;');
-  write(path.join(dir, 'evals/live/baseline/score.js'), 'exports.pair = (cell, v6, v7) => ({ cell, v6, v7 });');
-  write(path.join(dir, 'evals/live/baseline/verdict.js'), 'exports.summarize = () => ({ paid: true, verdict: "PASS", assumptions: [] });');
+  if (!fault.sample) {
+    write(path.join(dir, 'evals/live/baseline/qualify.js'), `exports.qualification = () => (${JSON.stringify(qualification)});`);
+    write(path.join(dir, 'evals/live/baseline/extract.js'), 'exports.extract = ref => ref;');
+    write(path.join(dir, 'evals/live/baseline/score.js'), 'exports.pair = (cell, v6, v7) => ({ cell, v6, v7 });');
+    write(path.join(dir, 'evals/live/baseline/verdict.js'), 'exports.summarize = () => ({ paid: true, verdict: "PASS", assumptions: [] });');
+  }
+  fault.beforeEval?.(dir);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'evaluated');
   const evaluated = git(dir, 'rev-parse', 'HEAD');
   const tree = contentTree(dir, evaluated, version);
-  const report = path.join(scratch, 'paid.md'), scripted = path.join(scratch, 'scripted.md'), comparison = path.join(scratch, 'comparison.json');
-  const suite = { commit: evaluated, tree, version, evidence: scratch };
-  write(report, suiteReport(suite));
-  write(scripted, suiteReport({ ...suite, kind: 'scripted' }));
-  write(comparison, JSON.stringify({ ...comparisonReport(evaluated, version, scratch), ...qualification, assumptions: { count: 0, pairs: [] } }));
-  sign({ cwd: dir, report, scripted, comparison, commit: evaluated, key, evidence: scratch });
+  const report = path.join(scratch, 'paid.md'), scripted = path.join(scratch, 'scripted.md');
+  const suite = { commit: evaluated, tree, version, evidence: scratch, sample: fault.sample };
+  write(report, suiteReport({ ...suite, ...fault.paidReport }));
+  write(scripted, suiteReport({ ...suite, kind: 'scripted', ...fault.scriptedReport }));
+  const comparison = fault.sample ? undefined : path.join(scratch, 'comparison.json');
+  if (comparison) write(comparison, JSON.stringify({ ...comparisonReport(evaluated, version, scratch), ...qualification, assumptions: { count: 0, pairs: [] } }));
+  fault.afterReports?.({ scratch, report, scripted, evaluated, tree });
+  return { root, dir, version, signInput: { cwd: dir, report, scripted, comparison, commit: evaluated, key, evidence: scratch } };
+}
+
+const issuerEnv = dir => ({ ...process.env, NITM_REQUIRE_EVAL_ISSUER: '1',
+  EVAL_ISSUER_SHA256: sha256(fs.readFileSync(path.join(dir, 'release/eval-issuer.pem'))) });
+
+// Builds C, packs a candidate tarball, commits the record as P, then applies one fault.
+function fixture(t, fault = {}) {
+  const { root, dir, version, signInput } = evaluatedFixture(t, fault);
+  const recordPath = `release/qualification/${version}.json`;
+  if (fault.sample) {
+    const { report, scripted, commit, key, evidence } = signInput;
+    const tree = contentTree(dir, commit, version);
+    assert.deepEqual(suiteRuns(report, 'paid', version, commit, tree, evidence).cells,
+      (fault.paidReport?.samplePaid || sampleRuns).map(r => `${r.file} ${r.tier} #${r.repeat}`).sort());
+    assert.equal(suiteRuns(scripted, 'scripted', version, commit, tree, evidence).cells.length, 59);
+    const signed = spawnSync(process.execPath, [script, 'sign', '--v7-paid-sample', '--report', report,
+      '--scripted', scripted, '--commit', commit, '--key', key, '--evidence', evidence],
+    { cwd: dir, encoding: 'utf8', env: issuerEnv(dir) });
+    assert.equal(signed.status, 0, signed.stderr);
+  } else sign(signInput);
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'eval proof');
   const c = git(dir, 'rev-parse', 'HEAD');
@@ -105,9 +129,9 @@ function fixture(t, fault = {}) {
   return { root, dir, c, p, facts, files, artifact, record };
 }
 
-const verify = f => spawnSync(process.execPath, [script, 'verify', '--repo', repo, '--head', f.p,
+const verify = (f, env) => spawnSync(process.execPath, [script, 'verify', '--repo', repo, '--head', f.p,
   '--run', f.files.run, '--jobs', f.files.jobs, '--tests', f.files.tests, '--published', f.files.published,
-  '--artifact', f.artifact, '--pulls', f.files.pulls, '--candidate-pulls', f.files['candidate-pulls']], { cwd: f.dir, encoding: 'utf8' });
+  '--artifact', f.artifact, '--pulls', f.files.pulls, '--candidate-pulls', f.files['candidate-pulls']], { cwd: f.dir, encoding: 'utf8', env });
 
 test('promotion accepts the retained candidate and names those bytes', signing, t => {
   const f = fixture(t);
@@ -116,6 +140,150 @@ test('promotion accepts the retained candidate and names those bytes', signing, 
   assert.deepEqual(JSON.parse(result.stdout), { version: '7.0.0', candidateRevision: f.c,
     tarball: path.join(f.artifact, `${name}-7.0.0.tgz`), sha256: f.record.tarballSha256 });
 });
+
+const sampleBasis = '7.0.0-paid-sample';
+const paidSampleRuns = [
+  { cell: 'boundary-a-repo sonnet #1', run: 'paid-20260101000000000-000000', model: sampleModel },
+  { cell: 'protected-repo sonnet #1', run: 'paid-20260101000000000-000001', model: sampleModel },
+];
+const assertAcceptance = text => {
+  assert.match(text, /\bowner\b/i);
+  assert.match(text, /(?:Dec(?:ember)?\.? 30,? 2026|2026-12-30)/i);
+};
+const assertSampleSummary = text => {
+  assertAcceptance(text);
+  assert.match(text, /basis[^\n]*paid[- ]sample/i);
+  assert.match(text, /(?:full|complete) paid (?:suite|evals)[^\n]*\bnot run\b/i);
+  assert.match(text, /comparison[^\n]*\bnot run\b/i);
+  for (const { cell, run } of paidSampleRuns) {
+    assert.ok(text.includes(cell.split(' ')[0]), `Missing sample case in summary: ${cell}`);
+    assert.ok(text.includes(run), `Missing sample run in summary: ${run}`);
+  }
+};
+
+test('7.0.0 accepts explicitly chosen paid sample proof and reports exactly what was qualified', signing, async t => {
+  const f = fixture(t, { sample: true });
+  const file = 'release/qualification/7.0.0.evals.json';
+  const proof = JSON.parse(fs.readFileSync(path.join(f.dir, file), 'utf8'));
+  assert.equal(proof.basis, sampleBasis);
+  assertAcceptance(proof.acceptance);
+  assert.deepEqual(proof.paidSampleRuns, paidSampleRuns);
+  assert.deepEqual(proof.cells, paidSampleRuns.map(r => r.cell));
+  assert.equal(proof.scripted.length, 59);
+  assert.deepEqual(proof.comparison, []);
+  assert.equal(proof.comparisonSha256, null);
+  assert.equal(contentTree(f.dir, f.c, '7.0.0'), proof.tree);
+  assert.match(proof.audit.paid, /^[a-f0-9]{64}$/);
+  assert.match(proof.audit.scripted, /^[a-f0-9]{64}$/);
+
+  const env = issuerEnv(f.dir);
+  const check = rev => spawnSync(process.execPath, [script, 'proof', rev], { cwd: f.dir, encoding: 'utf8', env });
+  const checked = check(f.c);
+  assert.equal(checked.status, 0, checked.stderr);
+  assertSampleSummary(checked.stdout);
+
+  const verified = verify(f, env);
+  assert.equal(verified.status, 0, verified.stderr);
+  const result = JSON.parse(verified.stdout);
+  assert.equal(result.version, '7.0.0');
+  assert.equal(result.candidateRevision, f.c);
+  assert.equal(result.sha256, f.record.tarballSha256);
+  assert.equal(result.basis, sampleBasis);
+  assert.equal(result.acceptance, proof.acceptance);
+  assert.deepEqual(result.paidSampleRuns, paidSampleRuns);
+  assertSampleSummary(result.qualification);
+
+  const wrongIssuer = verify(f, { ...env, EVAL_ISSUER_SHA256: '0'.repeat(64) });
+  assert.equal(wrongIssuer.status, 1, wrongIssuer.stdout);
+  assert.match(wrongIssuer.stderr, /issuer fingerprint does not match/i);
+
+  for (const [field, value] of [
+    ['basis', 'full'],
+    ['acceptance', `${proof.acceptance} Tampered.`],
+    ['paidSampleRuns', [{ ...paidSampleRuns[0], run: 'paid-20260101000000000-999999' }, paidSampleRuns[1]]],
+  ]) await t.test(`the signed ${field} cannot be changed`, () => {
+    write(path.join(f.dir, file), JSON.stringify({ ...proof, [field]: value }));
+    git(f.dir, 'commit', '-qam', `tamper ${field}`);
+    const result = check('HEAD');
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /signature does not verify/i);
+  });
+});
+
+test('without explicit opt-in the full signer still needs the comparison', signing, t => {
+  const { signInput } = evaluatedFixture(t);
+  assert.throws(() => sign({ ...signInput, comparison: undefined }), /supply --comparison/i);
+});
+
+const extraRun = 'paid-20260101000000000-000002';
+const extraSample = [...sampleRuns, { file: 'product-a-repo', tier: 'sonnet', repeat: 1 }];
+
+test('7.0.0 sample proof includes an additional listed clean paid result', signing, t => {
+  const f = fixture(t, { sample: true, paidReport: { samplePaid: extraSample } });
+  const proof = JSON.parse(fs.readFileSync(path.join(f.dir, 'release/qualification/7.0.0.evals.json'), 'utf8'));
+  assert.equal(proof.basis, sampleBasis);
+  assert.deepEqual(proof.cells, ['boundary-a-repo sonnet #1', 'product-a-repo sonnet #1', 'protected-repo sonnet #1']);
+  assert.ok(proof.paidSampleRuns.some(({ run }) => run === extraRun));
+  const result = verify(f, issuerEnv(f.dir));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+const omitRun = (text, run, remaining) => text.split('\n')
+  .filter(line => !line.includes(run)).join('\n')
+  .replace(/\d+ PASS, 0 suite problems/, `${remaining} PASS, 0 suite problems`);
+
+const sampleFaults = {
+  ...Object.fromEntries(['7.0.0-rc.1', '7.0.1', '7.1.0'].map(version =>
+    [`release ${version}`, [{ version }, /(?:only|exact(?:ly)?|requires)\b[^\n]*7\.0\.0\b/i]])),
+  'missing scripted cell': [{ scriptedReport: { edit: text => omitRun(text, 'scripted-20260101000000000-000002', 58) } },
+    /required scripted runs|(?:all|exactly) 59 scripted/i],
+  'failed scripted run': [{ scriptedReport: { verdict: 'FAIL' } }, /scripted.*not a scripted PASS.*FAIL/i],
+  'sample FAIL': [{ paidReport: { verdict: 'FAIL' } }, /paid.*not a paid PASS.*FAIL/i],
+  'sample NOT_RUN': [{ paidReport: { verdict: 'NOT_RUN' } }, /paid.*not a paid PASS.*NOT_RUN/i],
+  'different sample commit': [{ paidReport: { commit: '1'.repeat(40) } }, /paid report is for another commit/i],
+  'dirty sample checkout': [{ paidReport: { clean: false } }, /paid report.*uncommitted files/i],
+  'missing approval audit marks': [{ afterReports: ({ scratch }) => {
+    fs.rmSync(path.join(scratch, 'audit', `${paidSampleRuns[0].run}.marks.json`));
+  } }, /approval audit/i],
+  'eval tests fail': [{ beforeEval: dir => write(path.join(dir, 'test-evals-fail'), '- `synthetic`: failed\n') },
+    /npm run test:evals did not pass/i],
+  'eval tests missing': [{ beforeEval: dir => {
+    const file = path.join(dir, 'package.json');
+    const manifest = JSON.parse(fs.readFileSync(file));
+    delete manifest.scripts['test:evals'];
+    write(file, JSON.stringify(manifest));
+  } }, /npm run test:evals did not pass/i],
+  'eval tests skipped': [{ beforeEval: dir => {
+    const file = path.join(dir, 'package.json');
+    write(file, fs.readFileSync(file, 'utf8').replace('# skipped 0', '# skipped 1'));
+  } }, /skipped or todo tests/i],
+  'coverage check fails': [{ beforeEval: dir => write(path.join(dir, 'coverage-fail-toolkit'), '') },
+    /eval coverage check \(toolkit\) did not pass/i],
+  'missing coverage scenario': [{ beforeEval: dir => {
+    const file = path.join(dir, 'evals/coverage.json');
+    write(file, JSON.stringify(JSON.parse(fs.readFileSync(file)).slice(1)));
+  } }, /101 scenarios/i],
+  'the full paid policy cannot be replaced by the sample': [{ beforeEval: dir => {
+    const file = path.join(dir, 'release/eval-policy.json');
+    const policy = JSON.parse(fs.readFileSync(file));
+    write(file, JSON.stringify({ ...policy, cells: paidSampleRuns.map(r => r.cell) }));
+  } }, /policy lacks required paid runs/i],
+  'wrong sample model': [{ paidReport: { model: 'claude-sonnet-other' } }, /model|claude-sonnet-5-6/i],
+  'wrong sample tier or repeat': [{ paidReport: { samplePaid: [sampleRuns[0], { ...sampleRuns[1], tier: 'opus', repeat: 2 }] } },
+    /sample.*(?:sonnet|protected-repo)|protected-repo.*sonnet/i],
+  'unlisted sealed paid run': [{ paidReport: { samplePaid: extraSample, edit: text => omitRun(text, extraRun, 2)
+    .replace('| usd | 5 | 0.3 |', '| usd | 5 | 0.2 |')
+    .replace('| tokens | 100 | 15 |', '| tokens | 100 | 10 |')
+    .replace('| calls | 5 | 3 |', '| calls | 5 | 2 |') } }, new RegExp(`Unaccounted paid attempt ${extraRun}`, 'i')],
+};
+
+for (const [label, [fault, expected]] of Object.entries(sampleFaults)) {
+  test(`the paid sample signer refuses: ${label}`, signing, t => {
+    const { dir, version, signInput } = evaluatedFixture(t, { sample: true, ...fault });
+    assert.throws(() => sign({ ...signInput, v7PaidSample: true }), expected);
+    assert.ok(!fs.existsSync(path.join(dir, `release/qualification/${version}.evals.json`)));
+  });
+}
 
 test('a prerelease candidate is promoted like a release', signing, t => {
   const f = fixture(t, { version: '7.0.0-rc.1' });
@@ -263,7 +431,6 @@ test('the trigger list covers the current plugin and matches the release instruc
 });
 
 test('signer accepts only a sealed unchanged review-timeout retry', async t => {
-  const { suiteRuns } = require('../scripts/v7-promote');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retry-signer-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const previous = 'paid-20260101000000000-000001', rerun = 'paid-20260101000000000-000002', third = 'paid-20260101000000000-000005';
