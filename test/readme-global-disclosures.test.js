@@ -9,7 +9,9 @@ const path = require('node:path');
 const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
 
 test('Evals documents where exercises run and what they cost', () => {
-  const row = /^\| Exercises \|.*$/m.exec(readme)?.[0] || '';
+  // The Evals table moved from the README to the Factory panel guide.
+  const guide = fs.readFileSync(path.join(__dirname, '..', 'docs', 'guides', 'panel.md'), 'utf8');
+  const row = /^\| Exercises \|.*$/m.exec(guide)?.[0] || '';
   assert.match(row, /Linux or WSL 2.*your own API key.*paid model costs money/i);
 });
 
