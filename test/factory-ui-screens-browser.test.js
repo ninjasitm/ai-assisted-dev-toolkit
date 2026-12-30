@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
 
 const ROOT = path.join(__dirname, '..');
 const WEB = path.join(ROOT, 'internal', 'factoryui', 'web');
@@ -18,6 +19,8 @@ const CHROME = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe']
   .find((file) => file && fs.existsSync(file));
 const SKIP = !CHROME ? 'no Chrome or Chromium installed' : typeof WebSocket !== 'function' ? 'needs Node 22+ (WebSocket)' : false;
+const PANEL_TOOLS = process.env.FACTORY_PANEL_TOOLS;
+const PANEL_TEXT_ZOOM = process.env.FACTORY_PANEL_TEXT_ZOOM === '1';
 
 const AT = '2026-03-02T10:00:00Z';
 const question = (id, prompt) => ({ decisionID: id, kind: 'question', subjectID: `s-${id}`, contentDigest: `sha256:${id}`, publishedAt: AT, counted: true,
@@ -34,6 +37,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   let sequence = 0;
   const pending = new Map();
   let world;
+  let guestStyles = '';
 
   // ---------- The server ----------
 
@@ -72,7 +76,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     };
     const other = url.searchParams.get('directory') === '/b';
     const offered = !other || !world.noOtherViews;
-    const view = { analytics: offered && world.analytics, evals: offered && world.evals, projectName: other ? 'b' : 'a', jobs: other ? [] : [world.job, ...(world.extraJobs ?? [])], unadopted: world.unadopted ?? [], problems: [] };
+    const view = { analytics: offered && world.analytics, evals: offered && world.evals, projectName: other ? 'b' : (world.projectName ?? 'a'), jobs: other ? [] : [world.job, ...(world.extraJobs ?? [])], unadopted: world.unadopted ?? [], problems: [] };
     if (url.pathname === '/api/pair') return json({ token: 'test' });
     if (url.pathname === '/api/preferences') {
       if (request.method === 'PUT') {
@@ -150,11 +154,17 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     if (url.pathname === '/panel-wrapper.html') {
       const panel = path.join(ROOT, 'extensions', 'factory', 'panel');
       const inline = (script) => `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`;
-      const guest = fs.readFileSync(path.join(panel, 'index.html'), 'utf8')
+      let guest = fs.readFileSync(path.join(panel, 'index.html'), 'utf8')
         .replace('<link rel="stylesheet" href="app.css">', () => `<style>${fs.readFileSync(path.join(panel, 'app.css'), 'utf8')}</style>`)
-        .replace('<script src="main.js"></script>', () => inline(`(${guestProbe})()`) + inline(fs.readFileSync(path.join(panel, 'main.js'), 'utf8')));
+        .replace('<script src="main.js"></script>', () => inline(`(${guestProbe})(${jobScrollLayout})`) + inline(fs.readFileSync(path.join(panel, 'main.js'), 'utf8')));
+      const zoom = url.searchParams.has('textZoom');
+      const guestZoom = url.searchParams.get('guestZoom') ?? (zoom ? '130' : null);
+      if (guestZoom !== null) guest = guest.replace('</head>', `<style>:root{-webkit-text-size-adjust:${Number(guestZoom)}%}</style></head>`)
+        .replace('<body>', '<body><span id="zoom-probe" style="position:absolute;visibility:hidden;display:block;width:100px;font-size:100px">x</span>');
+      if (url.searchParams.has('hostStyles')) guest = guest.replace(/^(<!doctype[^>]*>)/i, '$1<meta name="color-scheme" content="light dark">') + guestStyles;
       const wrapper = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'"><style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style><body>` + inline(`(${guestWrapper})(${JSON.stringify(guest)})`);
-      return reply('text/html', '<!doctype html><body>' + inline(`(${panelHost})(${JSON.stringify(wrapper)},${Number(url.searchParams.get('width'))})`));
+      const appearance = { fontSize: url.searchParams.get('fontSize'), formFactor: url.searchParams.get('formFactor'), zoom };
+      return reply('text/html', '<!doctype html><body>' + inline(`(${panelHost})(${JSON.stringify(wrapper)},${Number(url.searchParams.get('width'))},${JSON.stringify(appearance)})`));
     }
     if (url.pathname === '/panel.html') return reply('text/html', `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><script type="importmap">{"imports":{"@openchamber/sdk":"/sdk.js"}}</script><script type="module" src="/panel-boot.js"></script>`);
     if (url.pathname === '/sdk.js') return reply('text/javascript', 'export const connectHost = () => null;');
@@ -230,12 +240,19 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     document.body.append(guest);
   }
 
-  function panelHost(html, width) {
+  function panelHost(html, width, { formFactor, fontSize, zoom }) {
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.style.cssText = `width:${width}px;height:750px`;
     frame.srcdoc = html;
     window.probe = { requests: 0, retires: 0, errors: [], links: 0 };
+    if (zoom) {
+      document.documentElement.style.cssText = `font-size:${fontSize};-webkit-text-size-adjust:130%;--text-markdown:1rem`;
+      const computed = getComputedStyle(document.documentElement);
+      // OpenChamber 2.12.1 reads a computed root size and a raw markdown rem factor.
+      fontSize = `${Math.round(parseFloat(computed.fontSize) * parseFloat(computed.getPropertyValue('--text-markdown')) * 100) / 100}px`;
+    }
+    probe.fontSize = fontSize;
     window.askPanel = (message) => {
       return new Promise((resolve) => {
         const onReply = (event) => {
@@ -254,7 +271,20 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       if (data === 'retired') { probe.retires++; return; }
       if (data?.channel !== 'openchamber.sdk') return;
       const send = (message) => event.source.postMessage({ channel: data.channel, v: 1, ...message }, '*');
-      if (data.type === 'hello') send({ type: 'ready', payload: { directory: '/a', features: { serviceBytes: true }, session: null } });
+      if (data.type === 'hello') {
+        const payload = { directory: '/a', features: { serviceBytes: true }, session: null };
+        if (fontSize) {
+          const colors = 'background elevated foreground muted subtle border hover selection focus primary mutedSurface elevatedForeground active selectionForeground primaryForeground primaryText successText warningText errorText infoText success warning error info';
+          const tokens = Object.fromEntries(colors.split(' ').map((key) => [key, '#777']));
+          Object.assign(tokens, { font: 'system-ui', mono: 'monospace', radius: '8px', fontSize });
+          Object.assign(payload, { theme: { mode: 'light', tokens }, locale: 'en', surface: 'panel', connection: { connected: true, account: '' }, settings: {}, item: null });
+          if (formFactor) payload.device = { formFactor, pointer: formFactor === 'phone' ? 'coarse' : 'fine', keyboard: 0, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+          window.setPanelFont = (fontSize, font) => send({ type: 'ready', payload: {
+            ...payload, theme: { ...payload.theme, tokens: { ...tokens, fontSize, font } },
+          } });
+        }
+        send({ type: 'ready', payload });
+      }
       if (data.type === 'open-url') {
         probe.links++;
         send({ type: 'result', id: data.id, ok: true });
@@ -273,17 +303,59 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     document.body.append(frame);
   }
 
-  function guestProbe() {
+  function jobScrollLayout() {
+    const panel = document.querySelector('#panel');
+    const body = panel.querySelector('.panel-body');
+    const box = body.getBoundingClientRect();
+    return { outer: panel.offsetWidth, client: body.clientWidth, gutter: body.offsetWidth - body.clientWidth,
+      content: body.querySelector('.page').offsetWidth, height: body.clientHeight, scroll: body.scrollHeight,
+      top: body.scrollTop, x: box.left, y: box.top, right: box.right, hover: body.matches(':hover'),
+      rootHover: document.documentElement.matches(':hover'), moving: panel.getAnimations().length > 0,
+      scrolling: body.hasAttribute('data-oc-scrolling'), mode: getComputedStyle(body).colorScheme };
+  }
+
+  function guestProbe(measure) {
     const error = (value) => parent.parent.postMessage({ probeError: value }, '*');
     addEventListener('error', (event) => error(event.message));
     addEventListener('unhandledrejection', (event) => error(String(event.reason)));
     addEventListener('message', (event) => {
       if (event.source !== parent.parent) return;
-      const { selector, click, property } = event.data;
+      const { selector, click, property, textZoom } = event.data;
       const element = selector && document.querySelector(selector);
+      const root = document.documentElement;
+      if (textZoom !== undefined) root.style.webkitTextSizeAdjust = `${textZoom}%`;
       if (property === 'escape') element?.dispatchEvent(new Event('cancel', { cancelable: true }));
       if (click) element?.click();
-      const reply = property === 'hash' ? location.hash : property === 'text' ? element?.innerText ?? '' : Boolean(element);
+      if (property === 'panel-size') {
+        const reply = { base: parseFloat(root.style.getPropertyValue('--base')), font: parseFloat(getComputedStyle(element).fontSize), family: root.style.getPropertyValue('--sans') };
+        event.source.postMessage({ probeReply: true, reply }, '*');
+        return;
+      }
+      if (property === 'box') {
+        const rect = element?.getBoundingClientRect();
+        const reply = rect && { font: parseFloat(getComputedStyle(element).fontSize), width: rect.width, height: rect.height, overflow: element.scrollWidth - element.clientWidth };
+        event.source.postMessage({ probeReply: true, reply }, '*');
+        return;
+      }
+      if (property === 'project-bar') {
+        const bar = element.closest('.side');
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        const reply = {
+          text: element.textContent,
+          lines: Math.round(rect.height / parseFloat(style.lineHeight)),
+          ellipsis: style.textOverflow === 'ellipsis' && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth,
+          fits: rect.right <= bar.querySelector('.ext-links').getBoundingClientRect().left && document.documentElement.scrollWidth <= innerWidth,
+          barHeight: bar.getBoundingClientRect().height,
+          controls: [...bar.querySelectorAll('button, a')].map((control) => {
+            const { x, y, width, height } = control.getBoundingClientRect();
+            return [x, y, width, height];
+          }),
+        };
+        event.source.postMessage({ probeReply: true, reply }, '*');
+        return;
+      }
+      const reply = property === 'scroll-layout' ? measure() : property === 'hash' ? location.hash : property === 'text' ? element?.innerText ?? '' : Boolean(element);
       event.source.postMessage({ probeReply: true, reply }, '*');
     });
   }
@@ -331,7 +403,8 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     origin = `http://127.0.0.1:${server.address().port}`;
     chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run',
       '--no-default-browser-check', '--disable-gpu', '--disable-background-networking', '--disable-component-update',
-      '--disable-sync', '--window-size=1440,900', 'about:blank'], { stdio: 'ignore' });
+      '--disable-sync', '--window-size=1440,900',
+      ...(PANEL_TEXT_ZOOM ? ['--blink-settings=textSizeAdjustEnabled=true'] : []), 'about:blank'], { stdio: 'ignore' });
     const port = await until(() => fs.readFileSync(path.join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0], 'Chrome');
     const page = await until(async () => (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((t) => t.type === 'page'), 'a page');
     socket = new WebSocket(page.webSocketDebuggerUrl);
@@ -2177,6 +2250,61 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     }
   }
   const frames = () => run('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+
+  for (const [width, mode] of [[1440, 'light'], [390, 'dark']]) {
+    it(`keeps job details in place when the pointer enters the ${width}px OpenChamber guest`, {
+      skip: !PANEL_TOOLS && 'set FACTORY_PANEL_TOOLS to the pinned OpenChamber SDK',
+    }, async () => {
+      Object.assign(world.job, { pending: [], history: [], artifacts: Array.from({ length: 48 }, (_, i) =>
+        ({ id: `note-${i}`, name: `Note ${i}.md`, kind: 'document', available: true })) });
+      world.preferences = { theme: mode, view: 'list', showClosed: false, collapsed: [] };
+      const sdk = path.join(PANEL_TOOLS, 'node_modules', '@openchamber', 'sdk');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(sdk, 'package.json'), 'utf8')).version,
+        require('../extensions/factory/panel/build.json').tools['@openchamber/sdk']);
+      const load = (file) => import(pathToFileURL(path.join(sdk, 'dist', file)).href);
+      const { GUEST_SCROLLBAR_CSS, GUEST_SCROLLBAR_SCRIPT } = await load('scrollbar-style.js');
+      const { GUEST_UI_LOOK_CSS } = await load('ui/style.js');
+      // Same order as OpenChamber's injectGuestDocumentStyles (server/lib/guests/html-styles.js).
+      guestStyles = `<style data-openchamber-guest-styles>${GUEST_SCROLLBAR_CSS}${GUEST_UI_LOOK_CSS}</style>
+<script data-openchamber-guest-scrollbar>${GUEST_SCROLLBAR_SCRIPT}</script>`;
+
+      await device(1480, 800, false, async () => {
+        const away = () => mouse('mouseMoved', width + 22, 100, 0);
+        const ask = (property, selector, tap) => run(`askPanel(${JSON.stringify({ property, selector, click: tap })})`);
+        const select = async (selector) => assert.ok(await ask(null, selector, true), selector);
+        const when = (check, label) => until(async () => { const layout = await ask('scroll-layout'); return check(layout) && layout; }, label);
+        await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=${width}&hostStyles` });
+        await until(() => run('window.probe?.requests > 1'), 'panel boot');
+        const [frameX, frameY] = await run(`(() => { const f = document.querySelector('iframe'), r = f.getBoundingClientRect(); return [r.left + f.clientLeft, r.top + f.clientTop]; })()`);
+        if (width < 1024) await select('[data-action="views"]');
+        await select('[data-nav="jobs"]');
+        await until(() => ask(null, 'main [data-open="job"]'), 'the job list');
+        await away();
+        await select('main [data-open="job"]');
+        await until(() => ask(null, '#panel [data-jobtab="activity"]'), 'short job details');
+        const short = await when((layout) => !layout.moving && !layout.rootHover, 'settled job with mouse outside');
+        assert.equal(short.mode, mode);
+        assert.equal(short.scroll, short.height, 'Activity should fit');
+        await select('#panel [data-jobtab="artifacts"]');
+        const long = await when((layout) => layout.scroll > layout.height, 'overflowing Artifacts tab');
+        assert.ok(long.gutter > 0, `requires a classic scrollbar: ${JSON.stringify(long)}`);
+        const x = frameX + Math.round(long.x + long.client / 2);
+        const headerY = frameY + 10;
+        const bodyY = frameY + Math.round(long.y + 40);
+        await mouse('mouseMoved', x, headerY, 0);
+        const entered = await when((layout) => layout.rootHover && !layout.hover, 'hover on the header, not the scroll body');
+        await mouse('mouseMoved', x, bodyY, 0);
+        const hover = await when((layout) => layout.hover, 'hover on the scroll body');
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y: bodyY, deltaX: 0, deltaY: 240 });
+        const scrolled = await when((layout) => layout.top > 0 && layout.scrolling, 'wheel scroll and host scroll activity');
+        const bounds = ({ x, right, outer, client, gutter, content }) => ({ x, right, outer, client, gutter, content });
+        assert.deepEqual(bounds(short), bounds(long), 'short and overflowing tabs must keep the same width');
+        for (const [state, layout] of Object.entries({ entered, hover, scrolled })) {
+          assert.deepEqual(bounds(layout), bounds(long), `${state}: the modal must not move or resize`);
+        }
+      });
+    });
+  }
   const BOX = '#panel form textarea';
   // Every line of the text box is on screen, with nothing drawn over it.
   const uncovered = (selector) => run(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const r = el.getBoundingClientRect();
@@ -2774,6 +2902,156 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.deepEqual(await sizes(), [18, 18, 28.29, 15.43, 16.71]);
     assert.equal(await run(`getComputedStyle(document.documentElement).fontSize`), '16px');
     assert.equal(await height(), pressed, 'controls keep their height');
+  }));
+
+  for (const [formFactor, width, fontSize, expected] of [
+    // OpenChamber's phone typography, in px at 100%: markdown, page title, header, section, label, meta, micro.
+    ['phone', 390, 16, [16, 18, 15, 16, 14, 14, 13, 14, 14]],
+    ['phone', 320, 16, [16, 18, 15, 16, 14, 14, 13, 14, 14]],
+    ['phone', 320, 20, [20, 22.5, 18.75, 20, 17.5, 17.5, 16.25, 17.5, 17.5]],
+    ['desktop', 1100, 14, [14, 24, 16, 14, 14, 13, 12, 13, 14]],
+    ['desktop', 390, 14, [14, 22, 16, 14, 14, 13, 12, 13, 14]],
+    ['desktop', 390, 16, [16, 25.14, 18.29, 16, 16, 14.86, 13.71, 14.86, 16]],
+  ]) {
+    const phone = formFactor === 'phone';
+    it(`uses ${formFactor} typography in a ${width}px panel with ${fontSize}px host prose`, () => device(width, 800, phone, async () => {
+      world.preferences = { view: 'list', needsView: 'list' };
+      const ask = (selector, property, click) => run(`askPanel(${JSON.stringify({ selector, property, click })})`);
+      await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=${width}&formFactor=${formFactor}&fontSize=${fontSize}px` });
+      await until(() => run('window.probe?.requests > 1'), 'panel boot');
+      await until(() => ask('main h2.section'), 'recent answers');
+      const names = ['main .lead', 'main h1', 'main h2.section', 'main .card-title', 'main .card-next', 'main .card-meta', 'main .chip', '#panel .field', SEND];
+      const sizes = async (selectors) => {
+        const values = [];
+        for (const selector of selectors) values.push(Math.round((await ask(selector, 'box')).font * 100) / 100);
+        return values;
+      };
+      const actual = await sizes(names.slice(0, 7));
+      const checkFits = async (selectors) => {
+        for (const selector of selectors) assert.ok((await ask(selector, 'box')).overflow <= 0, `${selector} scrolls sideways`);
+      };
+      await checkFits(['html', 'main']);
+      assert.ok(await ask('main button.card[data-decision]', null, true));
+      await until(() => ask(SEND), 'decision form');
+      assert.ok(await ask('#panel [data-action="feedback"]', null, true));
+      await until(() => ask('#panel [data-role="more"]:not([hidden])'), 'visible feedback');
+      actual.push(...await sizes(names.slice(7)));
+      if (phone) {
+        await checkFits(['html', '#panel', '#panel .panel-body', '#panel textarea']);
+        for (const selector of ['#panel textarea', SEND]) {
+          const box = await ask(selector, 'box');
+          assert.ok(box.width >= 44 && box.height >= 44, `${selector} target is ${box.width}×${box.height}px`);
+          if (selector.endsWith('textarea')) assert.ok(box.font >= 16, `${selector} text is below 16px`);
+        }
+      }
+      const bySelector = (values) => Object.fromEntries(names.map((name, i) => [name, values[i]]));
+      assert.deepEqual(bySelector(actual), bySelector(expected));
+    }));
+  }
+
+  it('applies OS text zoom once to a phone panel', {
+    skip: !PANEL_TEXT_ZOOM && 'set FACTORY_PANEL_TEXT_ZOOM=1 to simulate the WebView font multiplier in Chromium',
+  }, () => device(390, 800, true, async () => {
+    // Explicit CSS adjustment models the text multiplier; CDP OS text scale does not set WebView text zoom.
+    await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=390&formFactor=phone&fontSize=16px&textZoom` });
+    await until(() => run('window.probe?.requests > 1'), 'panel boot');
+    const box = (selector) => run(`askPanel(${JSON.stringify({ selector, property: 'box' })})`);
+    await until(() => box('main .lead'), 'the prose');
+    assert.equal(await run('probe.fontSize'), '20.8px', 'the host already sends scaled text');
+    const { font, width } = await box('#zoom-probe');
+    assert.deepEqual([font, width], [130, 100], 'the browser scales guest text but not its box');
+    assert.equal((await box('main .lead')).font, 20.8, 'guest prose matches the host, not 1.3× the host');
+  }));
+
+  const askGuest = (selector, property, click, textZoom) => run(`askPanel(${JSON.stringify({ selector, property, click, textZoom })})`);
+  const zoomOnly = { skip: !PANEL_TEXT_ZOOM && 'set FACTORY_PANEL_TEXT_ZOOM=1 to simulate the WebView font multiplier in Chromium' };
+
+  for (const [fontSize, guestZoom, base, rendered] of [[16, 130, 16, 20.8], [8, 130, 8, 10.4], [20.8, 100, 20.8, 20.8], [41.6, 130, 32, 41.6]]) {
+    it(`renders ${fontSize}px host prose at ${guestZoom}% phone text zoom`, zoomOnly, () => device(390, 800, true, async () => {
+      await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=390&formFactor=phone&fontSize=${fontSize}px&guestZoom=${guestZoom}` });
+      await until(() => run('window.probe?.requests > 1'), 'panel boot');
+      await until(() => askGuest('main .lead'), 'the prose');
+      assert.equal(await run('probe.fontSize'), `${fontSize}px`, 'the host sends the stated px token unchanged');
+      const probe = await askGuest('#zoom-probe', 'box');
+      assert.deepEqual([probe.font, probe.width], [guestZoom, 100], 'the guest zoom scales text but not its box');
+      const actual = await askGuest('main .lead', 'panel-size');
+      assert.deepEqual([actual.base, actual.font], [base, rendered], 'the CSS base and rendered prose size');
+    }));
+  }
+
+  it('keeps the first phone text zoom correction until the host font size changes', zoomOnly, () => device(390, 800, true, async () => {
+    world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [] };
+    const size = () => askGuest('main .lead', 'panel-size');
+    const typography = ({ base, font }) => [Math.round(base * 100) / 100, font];
+    const changeZoom = async (percent) => {
+      const probe = await askGuest('#zoom-probe', 'box', false, percent);
+      assert.deepEqual([probe.font, probe.width], [percent, 100], 'the guest zoom changed without reloading');
+    };
+    const hostUpdate = async (fontSize, family) => {
+      // A family change confirms the ready message was applied, independently of its font size.
+      await run(`setPanelFont(${JSON.stringify(fontSize)}, ${JSON.stringify(family)})`);
+      return until(async () => { const current = await size(); return current.family === family && current; }, `host update to ${family}`);
+    };
+
+    await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=390&formFactor=phone&fontSize=16px&textZoom` });
+    await until(() => run('window.probe?.requests > 1'), 'panel boot');
+    await until(() => askGuest('main .lead'), 'the prose');
+    const initial = typography(await size());
+
+    await changeZoom(150);
+    const repeated = typography(await hostUpdate('20.8px', 'serif'));
+
+    await changeZoom(160);
+    assert.ok(await askGuest('[data-focus="theme"]', null, true));
+    assert.ok(await askGuest('[data-theme-choice="dark"]', null, true));
+    await until(() => askGuest('html[data-theme="dark"]'), 'local theme change');
+    const themeChanged = typography(await size());
+
+    const newSize = typography(await hostUpdate('28.8px', 'monospace'));
+    assert.deepEqual({ initial, repeated, themeChanged, newSize }, {
+      initial: [16, 20.8], repeated: [16, 24], themeChanged: [16, 25.6], newSize: [18, 28.8],
+    }, 'CSS base is stable for the same size and remeasured for a new size; Chromium applies the current zoom');
+  }));
+
+  const projectTitle = '.project > strong';
+  const hyphenatedProject = 'ai-assisted-dev-toolkit-worktrees-release-preview';
+  async function projectBar(name, width, fontSize, formFactor) {
+    world.projectName = name;
+    await send('Page.navigate', { url: 'about:blank' });
+    await send('Page.navigate', { url: `${origin}/panel-wrapper.html?width=${width}&formFactor=${formFactor}&fontSize=${fontSize}px` });
+    await until(() => run('window.probe?.requests > 1'), 'panel boot');
+    await until(() => askGuest('main button.card'), 'the guest job');
+    assert.ok(await askGuest('html[data-bar][data-narrow]'), 'the narrow top bar is active');
+    assert.equal(await askGuest('html[data-host-phone]'), formFactor === 'phone', 'the guest uses the host device flag');
+    return askGuest(projectTitle, 'project-bar');
+  }
+
+  for (const width of [390, 320]) {
+    for (const fontSize of [16, 20]) {
+      it(`ellipsizes long project names on one line in a ${width}px phone guest at ${fontSize}px`, () => device(width, 800, true, async () => {
+        const short = await projectBar('a', width, fontSize, 'phone');
+        assert.deepEqual([short.text, short.lines, short.ellipsis, short.fits], ['a', 1, false, true]);
+
+        const names = [hyphenatedProject, 'FactoryProjectReleasePreview'.repeat(3)];
+        const long = [];
+        for (const name of names) long.push(await projectBar(name, width, fontSize, 'phone'));
+        assert.deepEqual(long.map((title) => title.text), names, 'the DOM keeps the full names');
+        assert.deepEqual(long.map((title) => title.lines), [1, 1], 'hyphenated and unbroken names both stay on one line');
+        for (const [i, title] of long.entries()) {
+          assert.ok(title.ellipsis && title.fits, `the available space ellipsizes ${names[i]} without overflowing the bar`);
+          assert.equal(title.barHeight, short.barHeight, 'the same bar height as a short name');
+          assert.deepEqual(title.controls, short.controls, 'the controls keep their bounds');
+        }
+        assert.ok(await askGuest('[data-action="views"]', null, true));
+        await until(() => askGuest('#views[open] [data-nav]'), 'the views menu');
+      }));
+    }
+  }
+
+  it('preserves the two-line project name in a narrow desktop guest', () => device(390, 800, false, async () => {
+    const title = await projectBar(hyphenatedProject, 390, 16, 'desktop');
+    assert.equal(title.text, hyphenatedProject);
+    assert.equal(title.lines, 2);
   }));
 
   for (const width of [320, 420]) {

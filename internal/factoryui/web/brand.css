@@ -45,3 +45,5 @@
   --bad: #f87171; --bad-bg: #2e1414;
   --quiet: #d1d5db; --quiet-bg: #333333;
 }
+html { scrollbar-color: var(--control) transparent; }
+.dialog-list { scrollbar-width: thin; }
