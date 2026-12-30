@@ -202,9 +202,15 @@ const (
 // gateDecided lets a test change the binding between a decision and its check.
 var gateDecided = func() {}
 
+var gateGitTimeout = gitTimeout
+
 // gate answers one question about a session working in root, for the job the
 // engine has it bound to.
 func gate(root, stateDir string, data []byte) (gateReply, contract.ExitCode) {
+	return gateWithGitTimeout(root, stateDir, data, gateGitTimeout)
+}
+
+func gateWithGitTimeout(root, stateDir string, data []byte, timeout time.Duration) (gateReply, contract.ExitCode) {
 	var in gateRequest
 	if len(data) > maxGateBytes || contract.Decode(bytes.NewReader(data), &in) != nil ||
 		!(receipt{in.Job, in.Incarnation, in.Last}).wellFormed() || in.SessionID == "" || len(in.SessionID) > 256 ||
@@ -223,7 +229,7 @@ func gate(root, stateDir string, data []byte) (gateReply, contract.ExitCode) {
 		}
 		return gateSays(gateAllow, "") // not a checkout of any repository
 	}
-	f.useGit(context.Background(), gitTimeout)
+	f.useGit(context.Background(), timeout)
 	if f.stateDir, err = factoryStateDir(f.repo, stateDir); err != nil {
 		return gateSays(gateError, gateLost)
 	}

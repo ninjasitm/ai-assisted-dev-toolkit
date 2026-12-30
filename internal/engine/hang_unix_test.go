@@ -273,17 +273,50 @@ exec "$NITM_REAL_GIT" "$@"
 	}
 }
 
+func TestGateAllowsDeployWithSlowGit(t *testing.T) {
+	r := newFactory(t)
+	_, merge := r.previewed("| DEFAULT_BRANCH | main |", localSettings,
+		`| PREVIEW_MERGE | {"stack": {"url": "http://localhost:1"}, "deployAgent": "deploy-preview"} |`)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	hits := filepath.Join(bin, "hits")
+	script := `#!/bin/sh
+case " $* " in
+  *" status --porcelain --untracked-files=no "*)
+    printf 'hit\n' >> "$NITM_SLOW_GIT_HITS" && sleep .8 || exit 126 ;;
+esac
+exec "$NITM_REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NITM_REAL_GIT", realGit)
+	t.Setenv("NITM_SLOW_GIT_HITS", hits)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	got := r.gate("deploy", "agent:deploy-preview", merge)
+	if data, err := os.ReadFile(hits); err != nil || string(data) != "hit\n" {
+		t.Errorf("want one slow Git status read, got %q, %v", data, err)
+	}
+	allow(t, got)
+}
+
 func TestGateAndWaitReportSlowGitAsRetryable(t *testing.T) {
 	r := newFactory(t)
 	r.complete()
 	d := r.publish("approval")
+	req := []byte(request(map[string]any{"sessionID": "ses_1", "job": fjob,
+		"incarnation": r.job().Incarnation, "action": "complete", "paths": []string{}}))
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 3\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	if got := r.gate("complete"); got.Decision != gateError || !strings.Contains(got.Next, "deadline exceeded") {
-		t.Errorf("gate should ask for a retry: %+v", got)
+	if got, code := gateWithGitTimeout(r.wt, r.storeDir, req, gitTimeout); code != contract.ExitFailure || got.Decision != gateError || !strings.Contains(got.Next, "deadline exceeded") {
+		t.Errorf("gate should ask for a retry: exit %d %+v", code, got)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
