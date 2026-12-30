@@ -173,7 +173,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
           onDirectory(fn) { move = fn; },
           onSession(fn) { chat.talk = (next) => { chat.open = next; fn(next); }; fn(chat.open); },
           async listProjects() { return { state: 'ready', projects: [{ id: 'pa', directory: '/a' }] }; },
-          async listSessions() { if (chat.lookupWait) await new Promise(resolve => setTimeout(resolve, chat.lookupWait)); const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: chat.folder ?? '/a' }, { id: 's9', directory: chat.folder ?? '/a' }] }; },
+          async listSessions() { if (chat.holdLookup) await chat.holdLookup(); if (chat.lookupWait) await new Promise(resolve => setTimeout(resolve, chat.lookupWait)); const state = chat.list ?? 'ready'; return { state, coverage: [{ directory: '/a', state }], sessions: [{ id: 's1', directory: chat.folder ?? '/a' }, { id: 's9', directory: chat.folder ?? '/a' }] }; },
           async prompt(request) {
             chat.sends.push(request);
             await new Promise((resolve) => setTimeout(resolve, chat.wait));
@@ -1552,6 +1552,15 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   };
   const status = () => run(`document.querySelector('#cleanup .dialog-error')?.textContent || document.querySelector('#cleanup .dialog-destination')?.textContent || ''`);
   const off = () => run(`document.querySelector('#cleanup [data-focus="run"]').getAttribute('aria-disabled')`);
+  const waitingForDocs = /Waiting to send to [“"‘']?Tidy the docs[”"’']?/;
+  const namedButton = (scope, name, press = false) => run(`(() => {
+    const button = [...document.querySelectorAll(${JSON.stringify(scope)})].find((b) => b.getClientRects().length &&
+      ${name}.test((b.getAttribute('aria-label') || b.innerText).trim()) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+    if (${press}) button?.click();
+    return Boolean(button);
+  })()`);
+  const queueButton = (press) => namedButton('#cleanup[open] button', /^Send when free$/, press);
+  const queueCancel = (press) => namedButton('button:not(dialog button)', /^Cancel$/, press);
   // Every text in the dialog against what is painted behind it, and whether the buttons can be pressed.
   const looks = async (width) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
@@ -1631,6 +1640,196 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     });
   });
 
+  it('offers Send when free only for a busy named chat and keeps Cancel across panel pages', async () => {
+    await withGap('Fill the blank.', async () => {
+      world.analytics = true;
+      await openFixes('/panel.html');
+      await run(`window.chat.talk({ id: 's1', title: 's1', busy: true })`);
+      await click('[data-fix="g"]');
+      assert.equal(await queueButton(), false, 'a busy chat without a name is not a destination');
+      await run(`window.chat.talk({ id: 's1', title: 'Tidy the docs', busy: true })`);
+      await until(() => queueButton(), 'an enabled Send when free button');
+      assert.equal(await text('#cleanup .dialog-destination'), 'Open chat: “Tidy the docs” (busy).');
+      await see('#cleanup', /keep [^.!?\n]*panel open/i);
+      await device(320, 440, false, async () => {
+        await frames();
+        assert.ok(await run(`Array.from(document.querySelectorAll('#cleanup .dialog-actions .btn:not([hidden])')).every(button => {
+          const range = document.createRange();
+          range.selectNodeContents(button.querySelector('span'));
+          const rect = button.getBoundingClientRect();
+          return range.getClientRects().length === 1 && rect.left >= 0 && rect.right <= innerWidth && !button.querySelector('svg');
+        })`), 'all button labels stay whole in a short 320px panel');
+      });
+      assert.equal(await run('window.chat.sends.length'), 0);
+      assert.ok(await queueButton(true));
+      await until(async () => !(await has('#cleanup[open]')), 'the queue dialog to close');
+      for (const view of ['evals', 'jobs', 'needs', 'analytics']) {
+        await go(view);
+        await until(() => has(`[data-nav="${view}"][aria-current="page"]`), view);
+        await see('body', waitingForDocs);
+        assert.ok(await queueCancel(), `Cancel is available on ${view}`);
+      }
+      assert.ok(await queueCancel(true));
+      await until(async () => !waitingForDocs.test(await text('body')), 'the cancelled line to go');
+      await run(`window.chat.talk({ ...window.chat.open, busy: false })`);
+      assert.equal(await run('window.chat.sends.length'), 0);
+    });
+  });
+
+  it('asks before replacing the queued message for a different busy chat', async () => {
+    await withGap('Fill the blank.', async () => {
+      await openFixes('/panel.html');
+      await run(`window.chat.talk({ ...window.chat.open, busy: true })`);
+      await click('[data-fix="g"]');
+      await until(() => queueButton(), 'Send when free for the first chat');
+      assert.ok(await queueButton(true));
+      await until(async () => !(await has('#cleanup[open]')), 'the first queue dialog to close');
+      await see('body', waitingForDocs);
+
+      await run(`window.chat.talk({ id: 's9', title: 'Second chat', busy: true })`);
+      await click('[data-fix="g"]');
+      await until(() => queueButton(), 'Send when free for the second chat');
+      assert.ok(await queueButton(true));
+      await until(() => namedButton('dialog[open] button', /replace/i), 'an explicit replace action');
+      assert.match(await text('body'), waitingForDocs, 'no replacement without confirmation');
+      assert.equal(await run('window.chat.sends.length'), 0);
+      assert.ok(await namedButton('dialog[open] button', /replace/i, true));
+      await see('body', /Waiting to send to [“"‘']?Second chat[”"’']?/);
+      assert.doesNotMatch(await text('body'), waitingForDocs);
+      assert.equal(await run('window.chat.sends.length'), 0);
+    });
+  });
+
+  for (const [action, leave] of [
+    ['Cancel', () => click('#cleanup [data-focus="cancel"]')],
+    ['Escape', () => key('Escape', 27)],
+    ['changing page', () => go('jobs')],
+  ]) {
+    it(`abandons a slow Send when free lookup on ${action}`, async () => {
+      await withGap('Fill the blank.', async () => {
+        await openFixes('/panel.html');
+        await run(`window.chat.talk({ ...window.chat.open, busy: true })`);
+        await click('[data-fix="g"]');
+        await until(() => queueButton(), 'an enabled Send when free button');
+        await run(`(() => {
+          const held = new Promise((resolve) => { window.chat.releaseLookup = resolve; });
+          window.chat.holdLookup = () => { window.chat.lookupStarted = true; return held; };
+        })()`);
+        assert.ok(await queueButton(true));
+        await until(() => run('window.chat.lookupStarted'), 'the queue request to reach the host lookup');
+        await leave();
+        if (action === 'changing page') await until(() => has('[data-nav="jobs"][aria-current="page"]'), 'the Jobs page');
+        else await until(async () => !(await has('#cleanup[open]')), 'the confirmation to close');
+        await run('delete window.chat.holdLookup; window.chat.releaseLookup()');
+        await frames();
+        assert.doesNotMatch(await text('body'), waitingForDocs, 'leaving invalidates the outstanding queue request');
+        await run(`window.chat.talk({ ...window.chat.open, busy: false })`);
+        await wait(2200);
+        assert.deepEqual(await run('window.chat.sends'), [], 'the abandoned draft cannot send when the chat frees up');
+      });
+    });
+  }
+
+  for (const busy of [false, true]) {
+    it(`does not ${busy ? 'queue' : 'send'} through an expired Replace confirmation`, async () => {
+      await withGap('The first check.', async () => {
+        const second = { ...checks.setup.gaps[0], id: 'g2', title: 'Another check', prompt: 'The second check.' };
+        checks.setup.gaps.push(second);
+        try {
+          await openFixes('/panel.html');
+          await run(`window.chat.talk({ ...window.chat.open, busy: true })`);
+          await click('[data-fix="g"]');
+          await until(() => queueButton(), 'Send when free for the first fix');
+          assert.ok(await queueButton(true));
+          await until(async () => !(await has('#cleanup[open]')), 'the original fix to queue');
+          await click('[data-fix="g2"]');
+          await until(() => queueButton(), 'Send when free for the second fix');
+          assert.ok(await queueButton(true));
+          await until(() => namedButton('dialog[open] button', /replace/i), 'a Replace confirmation');
+
+          // The original becomes free and sends to the same chat while the dialog is still open.
+          await run(`window.chat.talk({ ...window.chat.open, busy: false })`);
+          await until(async () => (await run('window.chat.sends.length')) === 1 &&
+            !await queueCancel() && !/(?:Waiting to send|Sending to chat)/.test(await text('main')), 'the original send to finish');
+          await run(`window.chat.talk({ ...window.chat.open, busy: ${busy} })`);
+          await namedButton('dialog[open] button', /replace/i, true);
+          await frames();
+          assert.deepEqual(await run('window.chat.sends'), [{ text: 'The first check.', send: true }]);
+          assert.doesNotMatch(await text('main'), waitingForDocs, 'the second fix was not queued by an expired confirmation');
+        } finally {
+          checks.setup.gaps.pop();
+        }
+      });
+    });
+  }
+
+  for (const [mode, label] of [['ordinary Send', /^Send to chat$/], ['Replace after becoming free', /replace/i]]) {
+    for (const [action, close] of [
+      ['Cancel', () => click('#cleanup [data-focus="cancel"]')],
+      ['Escape', () => key('Escape', 27)],
+    ]) {
+      it(`abandons a slow ${mode} lookup on ${action}`, async () => {
+        await withGap('Fill the blank.', async () => {
+          await openFixes('/panel.html');
+          if (mode.startsWith('Replace')) {
+            await run(`window.chat.talk({ ...window.chat.open, busy: true })`);
+            await click('[data-fix="g"]');
+            await until(() => queueButton(), 'Send when free for the original');
+            assert.ok(await queueButton(true));
+            await until(async () => !(await has('#cleanup[open]')), 'the original fix to queue');
+            await see('body', waitingForDocs);
+
+            await run(`window.chat.talk({ id: 's9', title: 'Second chat', busy: true })`);
+            await click('[data-fix="g"]');
+            await until(() => queueButton(), 'Send when free for the replacement');
+            assert.ok(await queueButton(true));
+            await until(() => namedButton('dialog[open] button', label), 'the Replace confirmation');
+            await run(`window.chat.talk({ ...window.chat.open, busy: false })`);
+            await see('#cleanup .dialog-destination', /^Open chat: “Second chat”\.$/);
+          } else {
+            await click('[data-fix="g"]');
+            await see('#cleanup .dialog-destination', /^Open chat: “Tidy the docs”\.$/);
+          }
+          await until(() => namedButton('dialog[open] button', label), mode);
+          await run(`(() => {
+            const held = new Promise((resolve) => { window.chat.releaseLookup = resolve; });
+            window.chat.holdLookup = () => { window.chat.lookupStarted = true; return held; };
+            document.querySelector('#cleanup [data-focus="run"]').click();
+          })()`);
+          await until(() => run('window.chat.lookupStarted'), 'the send request to reach the host lookup');
+          await close();
+          await until(async () => !(await has('#cleanup[open]')), 'the confirmation to close');
+          assert.deepEqual(await run('window.chat.sends'), [], 'the host lookup is still held');
+          await run('delete window.chat.holdLookup; window.chat.releaseLookup()');
+          await frames();
+          assert.deepEqual(await run('window.chat.sends'), [], 'a closed confirmation cannot authorize a send');
+        });
+      });
+    }
+  }
+
+  for (const [event, message] of [['switch', /project changed.*cancelled/i], ['timeout', /may have been sent/i]]) {
+    it(`shows a visible queue notice after ${event}`, async () => {
+      await withGap('Fill the blank.', async () => {
+        await openFixes('/panel.html');
+        await run(`window.chat.talk({ ...window.chat.open, busy: true })`);
+        await click('[data-fix="g"]');
+        await until(() => queueButton(), 'Send when free');
+        assert.ok(await queueButton(true));
+        await until(async () => !(await has('#cleanup[open]')), 'the queue dialog to close');
+        if (event === 'switch') await run(`window.switchTo('/b')`);
+        else await run(`window.chat.error = 'HOST_TIMEOUT'; window.chat.talk({ ...window.chat.open, busy: false })`);
+        await see('main [data-chat-queue]', message);
+        assert.equal(await has('main [data-chat-queue] [data-action="queue-cancel"]'), false);
+        await run(`document.querySelector('#said').textContent = 'A later announcement'; window.chat.talk(window.chat.open)`);
+        assert.equal(await text('#said'), 'A later announcement');
+        await click('main [data-chat-queue] [data-action="queue-dismiss"]');
+        assert.equal(await has('main [data-chat-queue]'), false);
+        assert.equal(await run('window.chat.sends.length'), event === 'timeout' ? 1 : 0);
+      });
+    });
+  }
+
   it('says why a fix can’t be sent, keeps Copy, and never reports it sent', async () => {
     await withGap('Fill the blank. Show me the change before making it.', async () => {
       await openFixes('/panel.html');
@@ -1641,12 +1840,10 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       await says(/Open chat/);
 
       // Known before the click: the button is off and pressing it does nothing.
-      for (const [open, pattern] of [['null', /No chat for this project is open yet\./], ['{ id: "s1", title: "Tidy the docs", busy: true }', /The chat is busy\./]]) {
-        await run(`window.chat.talk(${open})`);
-        await says(pattern);
-        assert.equal(await off(), 'true');
-        await press();
-      }
+      await run('window.chat.talk(null)');
+      await says(/No chat for this project is open yet\./);
+      assert.equal(await off(), 'true');
+      await press();
       assert.equal(await sends(), 0);
       // A chat with no title of its own cannot be chosen by its ID.
       await run(`window.chat.talk({ id: 's9', title: 's9', busy: false })`);

@@ -121,6 +121,8 @@ export function start(client, { inPanel = false } = {}) {
   let paintedPanel = '';
   let paintedPlace = '';
   let canSendText = Boolean(client.canSendText?.());
+  let seenQueueNotice = '';
+  let visibleQueueNotice = '';
   let focusOutcome = false;
   let hadView = false;
   let showStale = false;
@@ -494,25 +496,35 @@ export function start(client, { inPanel = false } = {}) {
   function paintChat() {
     if (!ask?.send) return;
     const now = client.chat(ask.fix);
+    if (ask.replace && (ask.session !== now.session || client.chatQueue?.().waiting?.token !== ask.replace)) {
+      ask.replace = false;
+      ask.replaceInvalid = true;
+      ask.note = 'The waiting message or chat changed. Review before sending again.';
+      dialogEl.querySelector('[data-focus="cancel"]')?.focus();
+    }
     ask.session = now.session;
-    const line = now.title ? `Open chat: “${now.title}”.`
+    const line = now.title ? `Open chat: “${now.title}”${now.why === 'busy' ? ' (busy)' : ''}.`
       : now.why === 'loading' ? 'Checking which chat is open.'
         : now.why === 'unnamed' ? 'The open chat has no name.' : 'No confirmed chat is available.';
     const destination = dialogEl.querySelector('.dialog-destination');
     if (destination.textContent !== line) destination.textContent = line;
     const status = dialogEl.querySelector('.dialog-error');
-    const message = now.why && now.why !== 'loading' ? CHAT_SAYS[now.why] : ask.note;
+    const message = ask.replace ? 'Replace the message already waiting? Cancel keeps it.' : now.why && now.why !== 'loading' && now.why !== 'busy' ? CHAT_SAYS[now.why] : ask.note;
     if (status.textContent !== message) status.textContent = message;
     const run = dialogEl.querySelector('[data-focus="run"]');
+    const mayQueue = Boolean(now.why === 'busy' && now.session && now.title && client.queueFix);
+    const queuedChoice = Boolean(ask.replace || mayQueue);
     dialogEl.querySelector('[data-focus="copy"]').hidden = !ask.failed && !['none', 'unsupported', 'long', 'loading', 'unconfirmed', 'elsewhere', 'busy', 'unnamed', 'empty'].includes(now.why);
     run.toggleAttribute('aria-disabled', false);
-    if (now.why || ask.busy) run.setAttribute('aria-disabled', 'true');
-    run.querySelector('span').textContent = ask.busy ? 'Sending…' : 'Send to chat';
+    if ((now.why && !mayQueue) || ask.busy) run.setAttribute('aria-disabled', 'true');
+    run.toggleAttribute('data-queue-action', queuedChoice);
+    run.querySelector('span').textContent = ask.busy ? 'Sending…' : ask.replace ? 'Replace' : mayQueue ? 'Send when free' : 'Send to chat';
   }
   client.onChat?.(() => {
     const next = Boolean(client.canSendText?.());
     if (next !== canSendText) { canSendText = next; painted = ''; paintedPanel = ''; render(); renderPanel(); }
     if (ask?.send) paintChat();
+    syncQueue();
   });
   // A new check result ends what "Sent to chat" said about the one before.
   const stamp = (report) => `${report?.checkedOn}|${report?.history?.at(-1)?.id}`;
@@ -520,13 +532,46 @@ export function start(client, { inPanel = false } = {}) {
   async function sendFix() {
     const asked = ask;
     if (asked.busy || dialogEl.querySelector('[data-focus="run"]').hasAttribute('aria-disabled')) return;
+    if (asked.replaceInvalid) {
+      asked.replaceInvalid = false;
+      paintChat();
+      dialogEl.querySelector('[data-focus="cancel"]').focus();
+      return;
+    }
     const shown = asked.session;
+    const now = client.chat(asked.fix);
+    const waiting = client.chatQueue?.().waiting;
+    if (waiting && !asked.replace) {
+      asked.replace = waiting.token;
+      paintChat();
+      dialogEl.querySelector('[data-focus="cancel"]').focus();
+      return;
+    }
+    const expected = asked.replace || undefined;
+    if (expected && waiting?.token !== expected) {
+      asked.replace = false;
+      asked.replaceInvalid = true;
+      asked.note = 'The waiting message changed. Review before sending again.';
+      paintChat();
+      return;
+    }
     Object.assign(asked, { busy: true, note: '' });
     const at = stamp(asked.checks.load.report);
     paintChat();
-    const result = await client.sendFix(asked.fix, shown);
+    const admission = new AbortController();
+    const page = address.hash;
+    asked.admission = admission;
+    const options = { signal: admission.signal, expected, replace: Boolean(expected), valid: () => ask === asked && dialogEl.open && address.hash === page };
+    const result = now.why === 'busy' && client.queueFix
+      ? await client.queueFix(asked.fix, shown, Boolean(expected), options)
+      : await client.sendFix(asked.fix, shown, options);
+    if (asked.admission === admission) asked.admission = null;
     asked.busy = false;
-    if (result.sent) {
+    if (result.queued) {
+      if (ask === asked) closeAsk();
+      saidEl.textContent = `Waiting to send to “${now.title}”.`;
+      syncQueue();
+    } else if (result.sent) {
       if (!asked.text) asked.checks.sent.set(asked.gap.id, at);
       render();
       renderPanel();
@@ -631,6 +676,7 @@ export function start(client, { inPanel = false } = {}) {
   function closeAsk() {
     if (!ask) return;
     const { from } = ask;
+    ask.admission?.abort();
     ask = null;
     if (dialogEl.open) dialogEl.close();
     dialogEl.replaceChildren();
@@ -864,6 +910,39 @@ export function start(client, { inPanel = false } = {}) {
       <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error><span>${esc(prefsError)}</span>${button('Dismiss', 'data-action="prefs-dismiss" data-focus="prefs-dismiss"', 'link')}</div>` : ''}</main></div>`;
   }
 
+  function syncQueue() {
+    if (!client.chatQueue) return;
+    const { waiting, notice } = client.chatQueue();
+    if (notice !== seenQueueNotice) {
+      seenQueueNotice = visibleQueueNotice = notice;
+      if (notice) saidEl.textContent = notice;
+    }
+    const target = !panelEl.hidden && appEl.inert ? panelEl : appEl.querySelector('main');
+    const old = document.querySelector('[data-chat-queue]');
+    const hadFocus = old?.contains(document.activeElement);
+    const focusTitle = () => (target === panelEl ? panelEl.querySelector('#panel-title') : document.getElementById('view-title'))?.focus({ preventScroll: true });
+    const text = waiting ? waiting.inFlight ? 'Sending to chat…' : `Waiting to send to “${waiting.title}”.` : visibleQueueNotice;
+    if (!text) {
+      old?.remove();
+      if (hadFocus) focusTitle();
+      return;
+    }
+    if (!target) return;
+    if (old && old.parentElement === target && old.querySelector('span').textContent === text) return;
+    old?.remove();
+    const line = document.createElement('div');
+    line.className = 'banner';
+    line.dataset.chatQueue = '';
+    const action = waiting ? waiting.inFlight ? '' : button('Cancel', 'data-action="queue-cancel" data-focus="queue-cancel"')
+      : button('Dismiss', 'data-action="queue-dismiss" data-focus="queue-dismiss"');
+    line.innerHTML = `<span>${esc(text)}</span>${action}`;
+    target.prepend(line);
+    if (hadFocus) {
+      const next = line.querySelector('button');
+      if (next) next.focus({ preventScroll: true }); else focusTitle();
+    }
+  }
+
   function paintViews(html) {
     if (!html && viewsEl.open) viewsEl.close();
     if (html !== paintedViews) { paintedViews = html; paint(viewsEl, html); }
@@ -964,6 +1043,7 @@ export function start(client, { inPanel = false } = {}) {
     if (state.paired) { readStats(false); readChecks(false); }
     if (!state.paired) return hidePanel();
     renderPanel();
+    syncQueue();
     appEl.querySelectorAll('button.card[aria-current]').forEach((el) => el.removeAttribute('aria-current'));
     if (route.item) {
       const card = `button.card[data-open="${CSS.escape(route.item)}"]`;
@@ -997,6 +1077,7 @@ export function start(client, { inPanel = false } = {}) {
     panelEl.replaceChildren();
     paintedPanel = '';
     lastSheet = null;
+    syncQueue();
   }
 
   const context = () => ({
@@ -1065,6 +1146,7 @@ export function start(client, { inPanel = false } = {}) {
     const shownForm = panelEl.querySelector('form[data-decision]');
     const message = shownForm && { id: shownForm.dataset.decision, text: shownForm.querySelector('[data-role="error"]').textContent };
     paint(panelEl, html, slots);
+    syncQueue();
     const nowForm = panelEl.querySelector('form[data-decision]');
     if (message && nowForm?.dataset.decision === message.id) nowForm.querySelector('[data-role="error"]').textContent = message.text;
     lockForm(job, d);
@@ -1131,6 +1213,7 @@ export function start(client, { inPanel = false } = {}) {
       : id.startsWith('job:') ? archivedSheet(statsContext(), id.slice(4), jobTitles()) : listSheet(statsContext(), jobTitles());
     const html = frame(head(null, { ...ui, canBack: Boolean(back) }), body);
     if (html !== paintedPanel) { paintedPanel = html; paint(panelEl, html); }
+    syncQueue();
     if (!changed) return undefined;
     const scroller = panelEl.querySelector('[data-scroll]');
     if (listPlace?.id === id) {
@@ -1299,6 +1382,7 @@ export function start(client, { inPanel = false } = {}) {
     if (address.hash && !address.hash.startsWith('#/')) return;
     const previous = route;
     route = parse();
+    if (ask?.gap && hashFor(previous) !== hashFor(route)) closeAsk();
     if (previous.view !== route.view || previous.item !== route.item ||
         (route.view === 'evals' && previous.query.get('t') !== route.query.get('t'))) {
       prefsScreenGeneration++;
@@ -1393,6 +1477,8 @@ export function start(client, { inPanel = false } = {}) {
     else if (data.cleanup) openCleanup(data.cleanup);
     else if (data.action === 'ask-close') { if (ask?.gap || !ask?.busy) closeAsk(); }
     else if (data.action === 'ask-confirm') confirmAsk();
+    else if (data.action === 'queue-cancel') { client.cancelChatQueue?.(); syncQueue(); }
+    else if (data.action === 'queue-dismiss') { visibleQueueNotice = ''; syncQueue(); }
     else if (data.action === 'fix-copy') copyFix();
     else if (data.action === 'cleanup-close') { if (!cleanup.busy) closeCleanup(); }
     else if (data.action === 'cleanup-run') runCleanup();
