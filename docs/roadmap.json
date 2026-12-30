@@ -382,7 +382,7 @@
     },
     {
       "id": "I-11",
-      "title": "Run several jobs side by side (planned for 7.1)",
+      "title": "Work in parallel by default (planned for 7.1)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -390,27 +390,46 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "A guide to working on several jobs at once: one chat per job, what each job has of its own, and when jobs should wait for each other",
+          "title": "The agent works out what can run side by side: tasks in a job, and separate jobs. It checks which files each one changes, what depends on what, and what they share, such as ports, databases and heavy test runs",
           "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-2",
-          "title": "A warning when open jobs plan to change the same files, before the second one starts building",
-          "dependsOn": [],
+          "title": "What can safely run in parallel does so automatically, without a question. When the user has to decide, the agent recommends what to run together, what has to wait and why, and the user accepts it in one step",
+          "dependsOn": [
+            "P-1"
+          ],
           "stories": []
         },
         {
           "id": "P-3",
-          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. For a large plan it offers to split it into several jobs and shows which can run together",
+          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. A large plan comes with a recommended split into several jobs",
           "dependsOn": [
-            "P-2"
+            "P-1"
           ],
           "stories": []
         },
         {
           "id": "P-4",
+          "title": "A warning when open jobs plan to change the same files, before the second one starts building",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-5",
           "title": "Autonomous runs work on several independent jobs at once and still merge them one at a time",
+          "dependsOn": [
+            "P-2",
+            "P-4"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "A short guide to working on several jobs at once",
           "dependsOn": [
             "P-2"
           ],
