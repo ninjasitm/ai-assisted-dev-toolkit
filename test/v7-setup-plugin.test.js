@@ -14,6 +14,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const setupPlugin = require('../bin/setup-plugin.js');
 const toolStub = require('./helpers/tool-stub.js');
+const { npmStub } = require('./helpers/guided-fixture.js');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = require('../package.json').version;
@@ -84,10 +85,11 @@ function fixture(t, hosts = ['opencode', 'claude', 'codex']) {
   // Keep real hosts out of PATH even when one shares Node's install directory.
   if (process.platform !== 'win32') fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   for (const host of hosts) toolStub(bin, host, STUB);
+  toolStub(bin, 'npm', npmStub);
   const env = {
     ...process.env,
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), CODEX_HOME: path.join(home, '.codex'),
-    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub,
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub, STUB_NPM_QUIET: '1',
   };
   const cli = (args, extra = {}) => {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), ...args], { cwd: project, encoding: 'utf8', env: { ...env, ...extra } });
@@ -744,11 +746,14 @@ test("review: moving a user's own pin does not make it this project's", (t) => {
   const f = fixture(t, ['opencode']);
   const file = path.join(f.project, 'opencode.json');
   fs.writeFileSync(file, `{ "plugins": ["${OLD}"] }`);
-  assert.equal(f.reviewed(patch('project')).status, 0);
+  const r = f.reviewed(patch('project'));
+  assert.equal(r.status, 0, r.out);
   assert.ok(f.read('opencode.json').includes(SPEC));
   assert.equal(f.config().setupPluginHosts, undefined);
   assert.equal(f.cli(patch('none')).status, 0);
   assert.ok(f.read('opencode.json').includes(SPEC));
+  assert.ok(r.preview.includes(OLD), r.preview);
+  assert.ok(r.preview.includes(SPEC), r.preview);
 });
 
 test('review: plain patch moves the recorded pin only when it was confirmed', (t) => {

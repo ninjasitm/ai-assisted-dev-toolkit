@@ -160,7 +160,8 @@ test('dry-run install: existing files are conflicts (exit 1); --force lists over
   assert.deepEqual(snapshot(d), before);
   assert.equal(plain.exitCode, 1);
   assert.ok(plain.result.conflicts > 0);
-  assert.match(plain.out, /- AGENTS\.md \(exists\)/);
+  assert.ok(plain.out.includes(`This project already has toolkit ${PKG_VERSION}. Nothing was changed.`), plain.out);
+  assert.doesNotMatch(plain.out, /AGENTS\.md|--force/);
   const forced = run(() => cli.cmdInstall(d, { repo: true, force: true, dryRun: true }));
   assert.deepEqual(snapshot(d), before);
   assert.equal(forced.exitCode, 0);
@@ -631,7 +632,7 @@ test('regression: install without --force leaves existing file content unchanged
   const d = tmp(t);
   run(() => cli.cmdInstall(d, { repo: true }));
   fs.writeFileSync(path.join(d, 'AGENTS.md'), 'my own agents file\n');
-  assert.throws(() => run(() => cli.cmdInstall(d, { repo: true })), /conflicting files/);
+  assert.equal(run(() => cli.cmdInstall(d, { repo: true })).exitCode, 1);
   assert.equal(fs.readFileSync(path.join(d, 'AGENTS.md'), 'utf8'), 'my own agents file\n');
 });
 

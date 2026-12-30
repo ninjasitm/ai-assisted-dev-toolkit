@@ -409,7 +409,8 @@ const HOSTS = {
     add: (scope, spec) => (scope === 'global' ? [['plugin', 'add', spec]] : null),
     remove: (scope, state) => (scope === 'global' ? [['plugin', 'remove', state.global.entry]] : null),
     affects: (scope, state) => (scope === 'global' ? state.globalFile : state.projectFile),
-    note: () => 'OpenCode downloads the package (about 22 MB) with install scripts disabled and runs only its plugin entry.',
+    note: (spec) => isFolder(spec) ? "Loads this package's own folder on this computer; don't commit the OpenCode entry."
+      : 'OpenCode downloads the package (about 22 MB) with install scripts disabled and runs only its plugin entry.',
   },
   claude: {
     name: 'Claude Code', scopes: ['project', 'global'],
@@ -509,6 +510,10 @@ function chooseSteps(id, ctx, choice, recorded) {
     const line = id === 'opencode' && choice === 'project' ? ` Nothing was changed; add this yourself: "plugins": [${JSON.stringify(ctx.spec)}]` : '';
     return blocked(state[choice].blocked + '.' + line);
   }
+  if (id === 'opencode' && choice === 'project' && isFolder(ctx.spec) && state.project.present
+      && !state.project.current && state.project.entry !== readLocal(ctx.cwd, 'opencode')) {
+    return blocked('A different user OpenCode entry is already present; leave it in place or remove it yourself');
+  }
   if (choice === 'project' && state.global.present) {
     if (supported) return blocked(`already registered for all your projects (${state.global.label}). Keep that, or remove it yourself first: ${removeOwn(id, state)}`);
     item.notes.push(leftGlobal());
@@ -575,7 +580,10 @@ function describe(planned, log) {
       const real = step.target.real;
       const target = real && real !== step.affects ? `${step.affects} -> ${real}` : step.affects;
       if (step.commands) for (const args of step.commands) log(`  ${host.name}: run ${[host.bin, ...args].join(' ')}  (changes ${target}${wide})`);
-      else log(`  ${host.name}: ${step.action} ${planned.spec} in ${step.affects}; teammates load it too if the file is committed.`);
+      else {
+        const old = step.action === 'add' && host.id === 'opencode' && host.state[step.scope].present && host.state[step.scope].entry;
+        log(`  ${host.name}: ${old ? `replace ${old} with` : step.action} ${planned.spec} in ${step.affects}${isFolder(planned.spec) ? '.' : '; teammates load it too if the file is committed.'}`);
+      }
       if (step.action === 'add') log(`  ${host.name}: ${HOSTS[host.id].note(planned.spec)}`);
     }
     host.notes.forEach((note) => log(`  ${host.name}: ${note}`));
