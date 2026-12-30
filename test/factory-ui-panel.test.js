@@ -622,7 +622,7 @@ describe('sending a fix to the chat', () => {
   describe('queued sends', () => {
     const busy = { ...A, busy: true };
     const other = { ...A, id: 's2' }; // Same title, not the same chat.
-    const queue = async (t) => {
+    const queue = async (t, holdOne = true) => {
       let now = 10_000;
       try {
         t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
@@ -637,9 +637,11 @@ describe('sending a fix to the chat', () => {
       };
       const opened = await open({ session: busy });
       t.after(() => opened.transport.dispose());
-      assert.deepEqual(await opened.transport.queueFix(opened.fix, A.id), { queued: true });
-      assert.equal(opened.transport.chatQueue().waiting.title, A.title);
-      assert.deepEqual(opened.double.sends, [], 'queueing while busy must not call prompt');
+      if (holdOne) {
+        assert.deepEqual(await opened.transport.queueFix(opened.fix, A.id), { queued: true });
+        assert.equal(opened.transport.chatQueue().waiting.title, A.title);
+        assert.deepEqual(opened.double.sends, [], 'queueing while busy must not call prompt');
+      }
       return { ...opened, advance };
     };
 
@@ -659,6 +661,47 @@ describe('sending a fix to the chat', () => {
         assert.equal(transport.chatQueue().waiting, null, label);
         assert.deepEqual(double.sends, [], label);
       }
+    });
+
+    it('reports that a direct send won while a queue lookup was held', async (t) => {
+      const { double, transport, fix, advance } = await queue(t, false);
+      const directFix = transport.textFix('Send this immediately.');
+      await settle(); // Let the text dialog’s initial chat check finish.
+      const list = double.listProjects;
+      const lookup = gate();
+      const prompt = gate();
+      t.after(() => { lookup.open(); prompt.open(); });
+      let entered = false;
+      double.listProjects = async () => {
+        double.listProjects = list;
+        entered = true;
+        await lookup.promise;
+        return list();
+      };
+      const queued = transport.queueFix(fix, A.id);
+      await settle();
+      assert.ok(entered, 'the queue is still checking the chat');
+      double.talk(A);
+      double.wait = prompt.promise;
+      const direct = transport.sendFix(directFix, A.id);
+      await settle();
+      assert.deepEqual(double.sends.map(({ text }) => text), [directFix.prompt]);
+
+      double.talk(busy);
+      lookup.open();
+      assert.deepEqual(await queued, { why: 'sending' }, 'the queue must report the conflict, not silently accept or replace');
+      assert.equal(transport.chatQueue().waiting, null);
+      prompt.open();
+      assert.deepEqual(await direct, { sent: true });
+
+      assert.deepEqual(await transport.queueFix(fix, A.id), { queued: true }, 'a fresh user action can hold the original message');
+      double.talk(A);
+      await advance(2000);
+      await advance(3000);
+      assert.deepEqual(double.sends.map(({ text }) => text), [directFix.prompt, fix.prompt]);
+      assert.deepEqual(double.destinations, [A.id, A.id]);
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.match(transport.chatQueue().notice, /Sent to chat/);
     });
 
     it('requires 2 uninterrupted seconds on the exact chat without restarting for duplicate notices', async (t) => {
