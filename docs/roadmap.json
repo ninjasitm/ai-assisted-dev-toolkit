@@ -117,6 +117,15 @@
           "title": "Toolkit settings, as further sections of the Settings page from I-8: every toolkit setting for the project, with what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-14",
+          "title": "A grid of switches on the dashboard for settings that are on or off, such as hooks, automatic pull requests, Analytics, job notifications, list columns and running jobs autonomously. Each has a tooltip that says what it does, reachable by mouse, keyboard and touch. It shows the same settings as the Settings page, so a change in one place shows in the other, and a setting that needs a confirmation asks for it here too",
+          "dependsOn": [
+            "P-1",
+            "P-13"
+          ],
+          "stories": []
         }
       ]
     },
