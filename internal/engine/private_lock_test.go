@@ -318,11 +318,13 @@ func TestMirrorRoundsShareDeadline(t *testing.T) {
 // A process that dies with the lock gives it back.
 func TestPrivateLockSurvivesACrash(t *testing.T) {
 	if dir := os.Getenv("NITM_TEST_HOLD"); dir != "" {
-		if _, err := holdPrivate(dir, time.Second); err != nil {
+		release, err := holdPrivate(dir, time.Second)
+		if err != nil {
 			t.Fatal(err)
 		}
 		os.Stdout.WriteString("held\n")
 		time.Sleep(time.Minute)
+		release() // kept until here: an unused lock file is closed when Go collects it
 	}
 	r, d := changesAsked(t)
 	j := r.job()

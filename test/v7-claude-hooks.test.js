@@ -183,8 +183,9 @@ test('the private folder is used only while it is private', posix, async (t) => 
 test('running out of time refuses with a job and allows without one', posix, (t) => {
   for (const bound of [true, false]) {
     const f = setup(t);
-    if (bound) f.bind();
-    const r = f.before('Write', write(f), {}, { deadlineMs: bound ? 1 : 0 });
+    // Slow after the job was found: a deadline that ends while the hook still loads would say nothing about it.
+    if (bound) { f.bind(); fs.rmSync(path.join(f.home, '.nitm'), { recursive: true }); f.install(f.script('sleep 20')); }
+    const r = f.before('Write', write(f), {}, { deadlineMs: bound ? 2500 : 0 });
     assert.equal(Boolean(r.denied), bound);
     assert.equal(r.status, 0);
   }
@@ -587,6 +588,7 @@ test('the engine is chosen by version, system and digest, from the global instal
   fs.writeFileSync(now, 'tampered');
   assert.equal(find(), old, 'one whose bytes do not match its name is never used');
 
+  fs.mkdirSync(path.join(f.home, '.config'), { recursive: true });
   fs.chmodSync(path.join(f.home, '.config'), 0o700);
   const shared = add('.config/opencode/nitm/engines', '7.1.0', 'linux-amd64', 'nitm', 'shared');
   f.put(path.join(f.home, '.local/state/nitm-ai-assisted-dev-toolkit/state.json'), '{"version":"7.1.0"}');

@@ -19,7 +19,9 @@ const target = `${{ linux: 'linux', darwin: 'darwin', win32: 'windows' }[process
 function setup(t, { hooks = true, engine = true } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-claude-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
-  const home = path.join(base, 'home'), repo = path.join(base, 'repo'), config = path.join(home, '.config');
+  const home = path.join(base, 'home'), repo = path.join(base, 'repo');
+  // Where the engine keeps its records on this system (Windows gets it from APPDATA below).
+  const config = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, '.config');
   const put = (file, text, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode }); };
   put(path.join(repo, '.git/HEAD'), 'ref: refs/heads/main\n');
   put(path.join(repo, '.git/refs/heads/main'), `${'a'.repeat(40)}\n`);
