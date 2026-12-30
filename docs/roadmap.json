@@ -508,6 +508,38 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-14",
+      "title": "Read a job's code changes in the app, so the user stays in the engineering seat (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A Changes tab next to Artifacts in job details: the changed files with lines added and removed, and each file's diff inline. It covers what the job changed since it started from the default branch, also while it is still building and after it merged. Large, generated and binary files stay closed or show only their name",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "An approval shows exactly the commit that would be merged, links to its changes and says so when the code changed after the user looked. Reading the code stays optional",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The user can comment on a line or file and send the comments to the agent working on the job, which fixes them or answers",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
