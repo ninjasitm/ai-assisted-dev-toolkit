@@ -835,6 +835,8 @@ See the [specification](https://agentskills.io/specification) and [authoring pra
 
 For v7 checks, use Node ≥18 and Go 1.27.5 on `PATH`. Install test prerequisites with `npm install --no-save --no-package-lock --no-audit --no-fund`. Run `npm test`, `npm run skills:check`, `bash scripts/check-parity.sh`, `go test ./...`, `go test -race ./...` on supported runners and `go vet ./...`.
 
+GitHub-hosted runners are the default. Only on repository pushes to `dev`, a Blacksmith watcher checks the matching **Test** run; if no job starts within ten minutes, it tries to cancel that run and run the checks on Blacksmith. The long x64 Linux and Windows suites use 4-vCPU runners; the watcher and short jobs use 2-vCPU runners, including one native Linux ARM check. The watcher does not use flex; fallback jobs use [flex scheduling](https://docs.blacksmith.sh/blacksmith-runners/flex-scheduling) and may wait up to 24 hours for spare capacity. A newer push cancels the older fallback run. The fallback omits macOS and Windows ARM. Only a successful GitHub-hosted **Test** run counts for release promotion.
+
 Finalize the package version and changelog before testing the release commit. Two isolated CI jobs build the same revision and compare manifests. `npm pack` checks `bin/nitm-engine.sha256`, the manifest and all six artifacts. Retain the verified tarball for qualification and promotion. A new revision requires a fresh build. Publication remains disabled pending authenticated runtime qualification. Keep generated artifacts out of source control.
 
 1. Fork this repository

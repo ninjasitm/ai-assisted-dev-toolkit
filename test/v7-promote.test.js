@@ -595,6 +595,7 @@ const faults = {
   'checkout moved': [{ after: ({ dir }) => commitAfter(dir, 'later.txt') }, /current origin\/main/],
   'Test not passed': [{ after: ({ facts }) => { facts.tests.workflow_runs = []; } }, /Test has not passed/],
   'Test failed': [{ after: ({ facts }) => { facts.tests.workflow_runs[0].conclusion = 'failure'; } }, /Test has not passed/],
+  'only fallback passed': [{ after: ({ facts }) => { facts.tests.workflow_runs[0].path = '.github/workflows/test-fallback.yml'; } }, /Test has not passed/],
   // Registry and tags
   'already published': [{ after: ({ facts }) => { facts.published.versions['7.0.0'] = {}; } }, /already published/],
   'unpublished before': [{ after: ({ facts }) => { facts.published.time['7.0.0'] = 'then'; } }, /already published/],
