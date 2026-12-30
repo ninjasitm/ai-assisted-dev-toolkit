@@ -120,6 +120,12 @@
           "title": "Confirm, approve and other main buttons use the brand colour in light mode as they do in dark, never gray. This also holds when the panel is set to light while OpenChamber is dark, or the other way round, and when OpenChamber's own theme has a gray main colour. Selected cards and choices follow the same colour, and the text stays easy to read",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-13",
+          "title": "The card for a job says what its agent is doing now, such as checking the spec. It only suggests a reminder when the agent has stopped without sending anything to answer",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
