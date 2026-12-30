@@ -8,7 +8,9 @@ Trace both ways: every goal is covered; every requirement, step or changed file 
 
 **A** also compares the PRD with `intake.md`: anything in the PRD that intake did not confirm (outcome, scope, what's out, users or success measures; supporting detail is fine) is a finding that requires a user decision, and its question goes to the user. Name the PRD path under Reviewed inputs.
 
-Reply, writing no files:
+**B** also compares the plan with `intake.md` and any confirmed spec: a choice users would notice, or a `Derived:` criterion, that the user was not shown is a finding that requires a user decision.
+
+Reply without the code fence, writing no files:
 
 ```
 VERDICT: PASS | CHANGES

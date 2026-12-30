@@ -4,6 +4,8 @@ Audit what `git -C <build location> diff <DEFAULT_BRANCH>...factory/<id>` change
 
 Reply only:
 
+Reply without the code fence.
+
 ```
 VERDICT: PASS | CHANGES
 ## Scope              files and categories checked

@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.0] - Unreleased
 
+- Factory intake shows consequential choices for confirmation; reviewers check that plans reflect them and return readable verdicts.
+
 ### Added
 
 - The Factory panel is available in OpenChamber on phones.
