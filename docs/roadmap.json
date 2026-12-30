@@ -724,8 +724,38 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Improve how install, patch and upgrade look and read in the terminal. What to change is worked out with the user first, from mockups of the real screens",
+          "title": "The installer detects the project first, asks everything next, shows one short summary, then writes once. It says what was found instead of listing hundreds of files, and finished questions collapse to one line. Built with Clack, bundled into the package; Node versions older than Clack supports keep today's plain questions. Mockups of install, upgrade, failure and cancel come first",
           "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Ask which AI tools the project uses, with the detected ones ticked, and install files only for those. --env accepts a list",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "One question for all extras, showing only those that apply and aren't on yet. A matching --extras flag, and --yes works like --apply for install, patch and upgrade. Without a terminal or in CI nothing is asked, and extras stay off unless named",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "--force backs up every file it overwrites, and says where",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "A first install that finds existing files such as AGENTS.md continues and keeps them, instead of stopping",
+          "dependsOn": [
+            "P-1"
+          ],
           "stories": []
         }
       ]
