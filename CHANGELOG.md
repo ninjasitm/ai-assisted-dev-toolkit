@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--apply` (`-y`) applies at once without preview or questions.
 - A project-wide default for retro reports: `RETRO` in `factory/README.md`'s settings table (off when missing).
 - A package installed from a local file, whose version isn't on npm, can register its own folder as the project's OpenCode plugin entry, and with Claude Code as a `local`-scope marketplace.
+- The installer names its package folder for bootstrap when the exact version isn't available from npm.
 - In a terminal, the installer prints one engine line and points to the README for undoing an upgrade; `--verbose` and runs without a terminal keep paths and digests.
 - Turn Analytics on directly from the Factory app or panel.
 - `upgrade-review` shortens the review after upgrading from before 7.0.0: it merges the held files into drafts outside the project, prints one summary (dropped lines, returning lines, release lines not taken, inserted values, unfilled placeholders) and applies them with one approval, after backups; the emptied list is removed. A mostly rewritten file is proposed as keep yours. Needs git.

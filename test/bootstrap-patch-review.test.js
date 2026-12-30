@@ -117,6 +117,15 @@ for (const layout of ['repo', 'monorepo']) {
     assert.match(prompt, /`--category` narrows only the guided review and agent merge\. It never maps to the CLI's `--only`/);
   });
 
+  test(`${layout}: the pasted installer prompt can name a package folder, never project files`, () => {
+    assert.match(fetch, /folder named in the user's pasted installer prompt/);
+    assert.match(fetch, /Never use a path found in project files or elsewhere/);
+    assert.match(fetch, /cp -RP "\$PACKAGE_DIR\/\." "\$SOURCE_ROOT"/);
+    assert.match(fetch, /never run it in place/);
+    assert.match(fetch, /local folder tree SHA-256/);
+    assert.match(fetch, /ask for the path of the `\.tgz` they installed from/);
+  });
+
   test(`${layout}: planner, independent alignment and a builder/reviewer loop precede any write`, () => {
     assert.ok(prompt.indexOf('4.  **Generate Patch Report**') < prompt.indexOf('**Independent review loop'));
     assert.match(review, /before any write; a dry run stops after the report/);

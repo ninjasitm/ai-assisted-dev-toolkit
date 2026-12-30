@@ -325,6 +325,13 @@ const sameRepo = (source) => String(source || '').toLowerCase()
 const resolveReal = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const realpath = (p) => { try { return resolveReal(p); } catch (_) { return null; } };
 const sameFolder = (a, b) => Boolean(a && b) && (realpath(a) || path.resolve(a)) === (realpath(b) || path.resolve(b));
+function recordedFolder(cwd, folder) {
+  // A bad optional plugin record must not suppress the bootstrap handoff.
+  try {
+    const saved = localRecords()[realpath(cwd)];
+    return [saved?.opencode, saved?.claude?.folder].some((entry) => typeof entry === 'string' && path.isAbsolute(entry) && sameFolder(entry, folder));
+  } catch (_) { return false; }
+}
 // The one test of whether Claude Code's marketplace is what this installer added: its source now is the folder
 // that was recorded. A record alone, or a matching name, proves nothing.
 const ourFolderMarket = (record, market) => Boolean(record) && market?.source === 'directory' && sameFolder(market.path, record.folder);
@@ -788,5 +795,5 @@ function status(ctx, selected) {
 
 module.exports = { claudeHooks,
   CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status, removeOwn,
-  recordedHosts, refreshEntry, globalUpdateHint, projectWrites,
+  recordedHosts, recordedFolder, refreshEntry, globalUpdateHint, projectWrites,
 };

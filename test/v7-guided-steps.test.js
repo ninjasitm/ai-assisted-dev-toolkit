@@ -249,16 +249,29 @@ test('--setup-plugin is part of the one confirmation and is not asked again', (t
 const LOCAL = 'Use the local folder for OpenCode and Claude Code? [y/N]';
 const EITHER = '[local/published/N]';
 const ROOT = path.join(__dirname, '..');
+const namedSource = `use the package that did this upgrade, ${JSON.stringify(ROOT)}.`;
+const sourceLine = (out) => promptOf(out).split('\n').find((line) => line.startsWith('Toolkit source:'));
+const fallbackSource = `Toolkit source: if npm can't supply version ${VERSION}, ${namedSource}`;
 const npmCalls = (f) => f.calls().filter((line) => line.startsWith('npm '));
 const entries = (f) => JSON.parse(f.read('.opencode/opencode.jsonc').replace(/^\s*\/\/.*$/gm, '')).plugins || [];
 
 test('npm is asked only after a yes to the plugin', (t) => {
   const f = fixture(t);
-  run(f, 'y\nn\nn\n');
+  const declined = run(f, 'y\nn\nn\n');
+  assert.equal(sourceLine(declined.out), fallbackSource);
   assert.deepEqual(npmCalls(f), []);
-  run(f, 'y\n');
+  const published = run(f, 'y\n');
+  assert.equal(sourceLine(published.out), undefined);
   assert.deepEqual(npmCalls(f), [`npm view ${SPEC} version`]);
   assert.ok(registered(f));
+});
+
+test('-y names the running package as a fallback without asking npm', (t) => {
+  const f = fixture(t);
+  const result = f.cli(['patch', '-y'], ENV);
+  assert.equal(result.status, 0, result.out);
+  assert.equal(sourceLine(result.out), fallbackSource);
+  assert.deepEqual(npmCalls(f), []);
 });
 
 test('a version that is not on npm offers this folder, for this project only; none removes exactly that entry', (t) => {
@@ -266,6 +279,7 @@ test('a version that is not on npm offers this folder, for this project only; no
   claude(f);
   const missing = { STUB_NPM: 'missing' };
   const no = run(f, 'y\n\nn\n', ['patch'], missing);
+  assert.equal(sourceLine(no.out), `Toolkit source: version ${VERSION} is not on npm; ${namedSource}`);
   assert.ok(no.out.includes(LOCAL), no.out);
   assert.match(no.out, /OpenCode and Claude Code can load this package's own folder/);
   assert.ok(!entries(f).includes(ROOT), no.out);
@@ -277,6 +291,8 @@ test('a version that is not on npm offers this folder, for this project only; no
   assert.ok(!f.read('.nitm/toolkit.json').includes(ROOT), 'no local path in a file that may be committed');
   const again = run(f, 'n\n', ['patch'], missing);
   assert.match(again.out, /Setup plugin: already set up \(OpenCode, this project/);
+  assert.equal(sourceLine(again.out), `Toolkit source: this project registered the package that did this upgrade; use ${JSON.stringify(ROOT)}.`);
+  assert.deepEqual(npmCalls(f), [`npm view ${SPEC} version`, `npm view ${SPEC} version`]);
   // An entry someone else wrote by hand is never removed.
   const file = path.join(f.project, '.opencode', 'opencode.jsonc');
   const mine = f.read('.opencode/opencode.jsonc').replace(JSON.stringify(ROOT), `${JSON.stringify(ROOT)}, "/elsewhere/nitm-ai-assisted-dev-toolkit"`);
@@ -295,6 +311,7 @@ test('a failed npm lookup is not proof: both choices are offered', (t) => {
     const r = run(f, `y\n\n${answer}\n`, ['patch'], { STUB_NPM: 'offline' });
     assert.equal(r.status, 0, r.out);
     assert.match(r.out, /Could not check npm/);
+    assert.equal(sourceLine(r.out), fallbackSource);
     assert.ok(r.out.includes(EITHER), r.out);
     const found = fs.existsSync(path.join(f.project, '.opencode', 'opencode.jsonc')) ? entries(f) : [];
     assert.equal(found.find((e) => e === ROOT || e === SPEC) || null, expected, r.out);
