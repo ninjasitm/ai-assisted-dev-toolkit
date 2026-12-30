@@ -9,7 +9,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 // These suites repeatedly install or scan full template trees. Windows runners take several times as long
 // as Linux, and a busy Linux runner has needed 267 of the usual 300 seconds.
-const slowFiles = /^(?:cli|cli-workflow|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
+const slowFiles = /^(?:cli|cli-workflow-(?:global|project|switch)|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
 // Evals start real OpenCode several times per file; their own tests carry tighter limits.
 const fileTimeout = file =>
   /^evals-/.test(path.basename(file)) || slowFiles.test(path.basename(file)) ? 1_200_000 : 300_000;

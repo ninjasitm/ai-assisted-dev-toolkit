@@ -10,7 +10,8 @@ const { spawnSync } = require('node:child_process');
 const { runFiles, summary, fileTimeout } = require('../scripts/run-tests.js');
 
 test('slow full-template suites and evals get the larger file budget, others the usual one', () => {
-  for (const slow of ['cli-workflow', 'earlier-upgrade', 'patch-skip-review', 'setup-statistics', 'v7-guided-steps', 'v7-setup-plugin', 'evals-adversarial']) {
+  for (const slow of ['cli-workflow-global', 'cli-workflow-project', 'cli-workflow-switch',
+    'earlier-upgrade', 'patch-skip-review', 'setup-statistics', 'v7-guided-steps', 'v7-setup-plugin', 'evals-adversarial']) {
     assert.equal(fileTimeout(`test/${slow}.test.js`), 1200000, slow);
   }
   assert.equal(fileTimeout('test/relevance.test.js'), 300000);
