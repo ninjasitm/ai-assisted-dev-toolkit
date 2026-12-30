@@ -870,9 +870,9 @@ func (f *factoryRun) untracked() string {
 	}
 	list := strings.Join(shown, ", ")
 	if more := len(names) - len(shown); more > 0 && len(shown) == 0 {
-		list = fmt.Sprintf("%d (see `git status`)", more)
+		list = fmt.Sprintf("%d (see `git status -uall`)", more)
 	} else if more > 0 {
-		list += fmt.Sprintf(" and %d more", more)
+		list += fmt.Sprintf(" and %d more (see `git status -uall`)", more)
 	}
 	return "The preview deploy would build untracked files: " + list + ". Move them out of the main checkout, or ask the user what they are."
 }

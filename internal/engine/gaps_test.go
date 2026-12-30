@@ -102,7 +102,8 @@ func TestReview4UntrackedFilesStopADeploy(t *testing.T) {
 	write(t, filepath.Join(r.main, "factory/new dir/x.sh"), "id\n")
 	got := r.gate("deploy", "make up", merge)
 	refused(t, got, "Makefile")
-	if !strings.Contains(got.Next, "factory/new dir/x.sh") {
+	// A name with a space is not repeated to the agent, but it says where to find it.
+	if strings.Contains(got.Next, "new dir") || !strings.Contains(got.Next, "and 1 more (see `git status -uall`)") {
 		t.Fatal(got.Next)
 	}
 	// Restoring builds the same directory.
