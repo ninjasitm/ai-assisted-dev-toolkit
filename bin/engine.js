@@ -136,7 +136,7 @@ function runEngine(engine, args, { input = '', cwd = process.cwd(), inherit = fa
     const r = spawnSync(copy.file, args, inherit
       ? { cwd, stdio: 'inherit', timeout }
       : { cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout, maxBuffer: 1 << 20 });
-    if (r.error) throw new Error(`Engine did not run (${r.error.code || r.error.message}).`);
+    if (r.error) throw new Error(`Engine did not run (${r.error.code || r.error.message}).`, { cause: r.error });
     return { status: r.status, stdout: r.stdout || '' };
   } finally {
     copy.cleanup();

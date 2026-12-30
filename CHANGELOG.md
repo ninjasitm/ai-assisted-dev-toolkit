@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
 - On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
 - Docs: the README has a Factory panel section with a screenshot, and the panel's install, consent and use are in `docs/guides/panel.md`.
 - Doctor ignores per-job inputs in shipped skills and prompts; projects can list documentation-only files in `placeholderDocs`.
@@ -94,6 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `nitm factory transition` names a misplaced `revision` field without echoing arbitrary field names that could contain secrets.
+- Factory asks you to confirm the intake once. Choosing the spec route, or naming a spec route in your own words, confirms the outcome, scope, users and success measures shown; a reply that also asks for changes gets a revised proposal to confirm. The engine reference now shows exactly what the approach, completion and approver steps expect.
 - Earlier-version upgrades group and count command renames, skill merges, versioned updates, additions, genuine removals and files kept for bootstrap review in both preview and apply. `--verbose` still shows each file.
 - A roadmap conflict no longer fails a patch or upgrade; bootstrap handles it after apply. Doctor names every setup gap and skips runtime and documentation examples. Bootstrap fills new assign-tasks tracker values, Claude points to installed skills, project backups are ignored by Git, and upgrade review notes use `~` instead of absolute home paths.
 - Project-only OpenCode upgrades ignore unrelated global files and links; changes to managed files and relevant configuration still invalidate the review token.
