@@ -562,6 +562,38 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-16",
+      "title": "See from outside the panel that a job needs you (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A number on the Factory icon in OpenChamber: how many jobs of the open project need the user, the same number as on Needs you. It goes down only when they are answered, not just because the panel was opened, and it shows on phones too",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "The number also shows after OpenChamber starts, before the panel was opened for the first time, if OpenChamber allows it. Otherwise the guide says so",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Optional: a notification when a job starts to need the user, off until the user turns it on in the panel's settings, at most one per question",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
