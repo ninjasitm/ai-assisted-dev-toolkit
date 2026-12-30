@@ -143,6 +143,12 @@ test('a large file is written without a job; above the limit it is refused only 
   assert.equal(f.before('Write', big(8)).denied, undefined);
   assert.equal(f.calls().at(-1).action, 'write');
   assert.match(f.before('Write', big(33)).denied, /too large.*smaller/);
+  // However the pipe cuts it, also into a first piece without the chat's name.
+  const { status, stdout } = spawnSync('sh', ['-c', `{ printf '{'; sleep 0.2; printf '"session_id":"ma'; sleep 0.2; cat; } | "$0" "$1" event`, process.execPath, path.join(PLUGIN, 'hooks/claude.cjs')], {
+    env: f.env, encoding: 'utf8', maxBuffer: 1 << 20,
+    input: JSON.stringify({ session_id: 'main', cwd: f.repo, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: big(33) }).slice('{"session_id":"ma'.length) });
+  assert.equal(status, 0);
+  assert.match(stdout, /too large/);
   // Text in the file cannot pose as the event.
   assert.match(f.before('Write', { ...big(33), content: `"session_id":"other"${'x'.repeat(33 << 20)}` }).denied, /too large/);
 });
@@ -450,6 +456,42 @@ test('a question whose owner could not be told is told while waiting, and its an
   f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
   f.reply('own', { outcome: 'ok', status: 'owner' });
   assert.equal((await waiting.done).status, 2);
+});
+
+test('a waiter settles a switch and its question that both could not be told', posix, async (t) => {
+  const f = setup(t);
+  const id = { tool_use_id: 'q' };
+  f.bind();
+  for (const op of ['bind', 'own']) f.reply(op, { outcome: 'failure', code: 'unavailable' }, 1);
+  f.before('Bash', TRANSITION, id);
+  f.after('Bash', TRANSITION, ok({ decision: { decisionID: 'd1', status: 'pending' } }), id);
+  // Until the switch is told, the engine knows of no question of this chat's.
+  f.reply('look', { outcome: 'ok', status: 'none' });
+  const from = f.calls().length;
+  for (const [op, value] of [['bind', { outcome: 'ok', status: 'bound' }], ['own', { outcome: 'ok', status: 'owner' }], ['look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' }]]) f.reply(op, value);
+  assert.equal((await f.watch().done).status, 2);
+  assert.deepEqual(f.calls().slice(from).map((c) => c.op), ['bind', 'own', 'look']);
+  assert.deepEqual(f.pending(), []);
+});
+
+test('a waiter stops using an engine that was changed', posix, async (t) => {
+  const f = setup(t);
+  f.bind();
+  f.reply('look', { outcome: 'ok', status: 'pending' });
+  const waiting = f.watch();
+  while (f.calls().length < 2) await sleep(20);
+  fs.appendFileSync(f.file, '\n# changed');
+  assert.equal((await waiting.done).status, 0);
+});
+
+test('markers that cannot be read stop a chat with a job, whatever the engine allows, and no other', posix, (t) => {
+  const f = setup(t);
+  f.bind();
+  f.before('Bash', TRANSITION);
+  fs.chmodSync(path.join(f.config, 'nitm/pending'), 0o755);
+  assert.match(f.before('Write', write(f)).denied, /nitm\/pending.*private and writable/);
+  assert.equal(f.before('Bash', { command: 'npm test' }).denied, undefined);
+  assert.equal(f.raw({ ...f.event('PreToolUse', 'Write', write(f)), session_id: 'other' }).stdout.includes('deny'), false);
 });
 
 test('nothing waits without a job, an open question or hooks, nor on a broken engine for long', posix, async (t) => {

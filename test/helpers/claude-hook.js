@@ -25,7 +25,7 @@ function setup(t, { hooks = true, engine = true } = {}) {
   put(path.join(repo, '.git/refs/heads/main'), `${'a'.repeat(40)}\n`);
   put(path.join(repo, '.toolkit-version'), `${VERSION}\n`);
   if (hooks !== null) put(path.join(repo, '.nitm/toolkit.json'), JSON.stringify({ hooks }));
-  fs.mkdirSync(config, { recursive: true });
+  fs.mkdirSync(path.join(config, 'nitm'), { recursive: true, mode: 0o700 }); // as the engine makes it
 
   const common = sha(path.join(repo, '.git'));
   const short = (id) => sha(id).slice(0, 32);

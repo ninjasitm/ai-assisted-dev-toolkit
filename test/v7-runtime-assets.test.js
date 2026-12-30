@@ -58,7 +58,7 @@ async function start(t, options = {}) {
   // The engine's own record of which job a session works on.
   const sum = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
   const record = (id) => path.join(config, 'nitm/factory', `${sum(path.join(repo, '.git'))}.delivery`, 'bound', sum(id).slice(0, 32));
-  const bind = (id) => fs.mkdirSync(record(id), { recursive: true });
+  const bind = (id) => fs.mkdirSync(record(id), { recursive: true, mode: 0o700 }); // as the engine makes them
   if (options.bound && !options.broken) bind('ses_1');
   // Transitions of this session whose outcome is not known yet.
   const pending = (id = 'ses_1') => { try { return fs.readdirSync(path.join(config, 'nitm/pending', sum(path.join(repo, '.git')), sum(id).slice(0, 32))); } catch { return []; } };
@@ -357,7 +357,7 @@ test('direct edits of consent and approval records are refused, other config is 
   await assert.rejects(f.before(...write(record)), /only by `nitm factory`/);
   await assert.rejects(f.before('edit', { path: path.join(f.config, 'nitm', 'consent.json') }), /only by/);
   await assert.rejects(f.before('patch', { patchText: `*** Begin Patch\n*** Update File: a.txt\n*** Move to: ${record}\n*** End Patch` }), /only by/);
-  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true });
+  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true, mode: 0o700 });
   fs.symlinkSync(path.join(f.config, 'nitm'), path.join(f.repo, 'link'));
   await assert.rejects(f.before(...write('link/new.json')), /only by/);
   await f.before(...write(path.join(f.config, 'other', 'settings.json')));
@@ -816,6 +816,19 @@ test('a transition clears only what was over before it began; a running one keep
   assert.deepEqual(f.pending(), []);
 });
 
+test('markers that cannot be read stop a session with a job, whatever the engine allows, and no other', posix, async (t) => {
+  const f = await start(t, { bound: true });
+  await f.before(...shell('nitm factory transition')); // to another job; its result is lost
+  const pending = path.join(f.config, 'nitm/pending');
+  fs.chmodSync(pending, 0o755);
+  f.session('ses_free');
+  await assert.rejects(f.before(...write('a.go')), /nitm\/pending.*private and writable/);
+  await assert.rejects(f.before(...shell('git push')), /nitm\/pending/);
+  assert.equal(f.requests().length, 0, 'the engine still allows what the earlier job allows');
+  await f.before(...shell('npm test'));
+  await f.before(...write('a.go'), 'ses_free');
+});
+
 test('a switch saved by an earlier version counts before the restart has read it back', posix, async (t) => {
   const f = await start(t);
   const scan = f.ctx.storage.scan;
@@ -830,7 +843,7 @@ test('a switch saved by an earlier version counts before the restart has read it
 
 test('a marker that cannot be written refuses the transition alone', posix, async (t) => {
   const f = await start(t);
-  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true });
+  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(f.config, 'nitm/pending'), 'not a directory');
   await assert.rejects(f.before(...shell('nitm factory transition')), /transition was not run/);
   await f.before(...write('a.go'));
@@ -1270,7 +1283,7 @@ test('the engine\'s own record is enough to ask, and one that vanishes is still 
   withJobs(f);
   await f.before(...write('a.go'));
   assert.equal(f.requests().length, 0, 'never bound: the engine is not run');
-  fs.mkdirSync(record, { recursive: true });
+  fs.mkdirSync(record, { recursive: true, mode: 0o700 });
   await f.before(...write('a.go'));
   assert.deepEqual(f.requests(), [{ schemaVersion: 1, sessionID: 'ses_1', action: 'write', paths: ['a.go'] }]);
   fs.rmSync(record, { recursive: true });

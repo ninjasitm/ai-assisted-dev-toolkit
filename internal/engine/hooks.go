@@ -128,13 +128,17 @@ func (f *factoryRun) bindingAbsent(session string) bool {
 	return false
 }
 
+var nameParts = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,64}(?:/[A-Za-z0-9._@+-]{1,64})*$`)
+
+func refusalName(name string) bool { return len(name) <= 120 && nameParts.MatchString(name) }
+
 // named is a file, branch or environment name for a refusal. The project wrote it
-// and an agent reads it, so one that could be more than a name is not repeated.
+// and an agent reads it, so one that is not a short path of plain names is left out.
 func named(name, what string) string {
-	if plainName.MatchString(name) {
+	if refusalName(name) {
 		return name
 	}
-	return what + " (its name is not shown here)"
+	return what
 }
 
 func verdictOf(next string) (gateReply, contract.ExitCode) {
@@ -855,7 +859,7 @@ func (f *factoryRun) untracked() string {
 	}
 	shown, size := []string{}, 0
 	for _, name := range names {
-		if !plainName.MatchString(name) {
+		if !refusalName(name) {
 			continue
 		}
 		name = strconv.Quote(name)
@@ -866,7 +870,7 @@ func (f *factoryRun) untracked() string {
 	}
 	list := strings.Join(shown, ", ")
 	if more := len(names) - len(shown); more > 0 && len(shown) == 0 {
-		list = fmt.Sprintf("%d whose names are not shown here (see `git status`)", more)
+		list = fmt.Sprintf("%d (see `git status`)", more)
 	} else if more > 0 {
 		list += fmt.Sprintf(" and %d more", more)
 	}

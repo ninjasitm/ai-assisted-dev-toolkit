@@ -318,7 +318,7 @@ func TestGateRefusalsRepeatOnlyNames(t *testing.T) {
 		}
 	}
 	f := &factoryRun{dir: r.main, repo: mustRepo(t, r.main)}
-	if got := f.untracked(); strings.Contains(got, "curl") || !strings.Contains(got, "not shown here") {
+	if got := f.untracked(); strings.Contains(got, "curl") || !strings.Contains(got, "untracked files: 1 (see") {
 		t.Error(got)
 	}
 	write(t, filepath.Join(r.main, "plain.txt"), "")

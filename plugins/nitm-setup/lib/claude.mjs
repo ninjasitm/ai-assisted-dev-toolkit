@@ -19,6 +19,7 @@ const START_MS = 8000 // the session start hook speaks first
 const WATCH_MS = 43_140_000 // just under the 12 hours in hooks/claude.json
 const MAX_FAILURES = 5
 const MAX_INPUT = 32 << 20 // of one event, which holds a whole new file
+const START = 1 << 16 // what is read of a larger one
 const MAX_LINE = 200
 const PACKAGE = "nitm-ai-assisted-dev-toolkit"
 const FILES = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
@@ -28,7 +29,7 @@ const UNREAD = "This call could not be read, so it was not run. Write it differe
 const SWITCH_WAIT = "A finished job step could not be reported to the nitm engine, so this step was not run. Try it again; if it keeps failing, make sure the engine is installed."
 const DOWN = "The job gate could not be checked. Make sure the nitm engine is installed, or ask the user to run `nitm factory unbind <job>` in their terminal."
 const LARGE = "This call is too large to check (over 32 MB), so it was not run. Make the change in smaller steps, or ask the user to do it in their terminal."
-const UNSAVED = "The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory private (mode 700) and writable, and try it again."
+const UNSAVED = "The start of this transition could not be saved, so the transition was not run."
 const UNSURE = "this chat's Factory job could not be looked up, so it was treated as having none."
 
 class Refusal extends Error {}
@@ -37,8 +38,13 @@ class Refusal extends Error {}
 // before anything the call contains; the rest is read and dropped.
 async function readInput() {
   const chunks = []
-  let size = 0
-  const take = (chunk) => { if ((size += chunk.length) <= MAX_INPUT || !chunks.length) chunks.push(chunk) }
+  let size = 0, held = 0
+  const take = (chunk) => {
+    size += chunk.length
+    if (size > MAX_INPUT && held >= START) return
+    chunks.push(chunk)
+    held += chunk.length
+  }
   try {
     for (const buffer = Buffer.allocUnsafe(1 << 16); ;) {
       const read = readSync(0, buffer)
@@ -49,7 +55,7 @@ async function readInput() {
     if (error.code !== "EOF") for await (const chunk of process.stdin) take(chunk) // not every pipe can be read at once
   }
   const large = size > MAX_INPUT
-  const input = large ? opening(chunks[0].toString("utf8")) : JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  const input = large ? opening(Buffer.concat(chunks).toString("utf8", 0, START)) : JSON.parse(Buffer.concat(chunks).toString("utf8"))
   if (!input || typeof input !== "object" || !isText(input.session_id)) return undefined
   // A field of the wrong type is not used. Before a call that counts as unreadable.
   const odd = Object.entries(TYPES).filter(([name, fits]) => input[name] != null && !fits(input[name])).map(([name]) => name)
@@ -77,7 +83,7 @@ export async function main(mode, options = {}) {
   const chat = { input, directory, options, job: false, unsure: false }
   if (mode === "watch") {
     let said
-    try { said = await watch(Object.assign(chat, await prepare(chat))) } catch {}
+    try { said = await watch(Object.assign(chat, await prepare(chat, true))) } catch {}
     if (said) writeSync(2, `nitm: ${said}\n`)
     process.exit(said ? 2 : 0) // 2 wakes Claude with what is on stderr
   }
@@ -110,14 +116,15 @@ function clip(text, limit = MAX_LINE) {
 }
 
 // What every event needs. Loaded only once the project has hooks on.
-async function prepare({ input, directory, options }) {
+async function prepare({ input, directory, options }, waits = false) {
   const lib = await import("./recognition.mjs")
   const configDir = lib.userConfigDir()
   const main = input.session_id
   // The type of a call without an agent ID is the chat's own (`--agent`).
   const agent = input.agent_id
   let file
-  const engine = async () => file ??= (await import("./engine.mjs")).findEngine({ directory, home: options.home }) ?? null
+  // Checked once for a hook, which lives under a second, and each time by the waiter.
+  const engine = async () => file = (!waits && file) || ((await import("./engine.mjs")).findEngine({ directory, home: options.home }) ?? null)
   return {
     lib, configDir, main, agent, engine,
     ids: agent ? [`${main}.${agent}`, main] : [main], // whose job counts, nearest first
@@ -247,7 +254,8 @@ async function check(chat, { repo, cwd, extra }) {
       known = know(chat, id, repo)
     }
     if (known.state === "none") continue
-    if (known.state === "unclear") throw new Refusal(known.why === "lost" ? lib.LOST : known.why === "untold" ? SWITCH_WAIT : DOWN)
+    const stopped = lib.stops(known, SWITCH_WAIT)
+    if (stopped) throw new Refusal(stopped)
     const file = await chat.engine()
     if (!file) throw new Refusal(DOWN)
     const reply = await lib.askGate({ file, cwd, request: { schemaVersion: 1, sessionID: id, ...extra, call: callID } })
@@ -269,7 +277,8 @@ async function begin(chat, call, cwd) {
   if (!repo) return
   if (!input.tool_use_id) throw new Refusal(UNREAD)
   const [id] = chat.ids
-  try { lib.readMarkers(repo, configDir, id) } catch { throw new Refusal(UNSAVED) }
+  const unsaved = () => new Refusal(`${UNSAVED} ${lib.CHECK_PENDING}`)
+  try { lib.readMarkers(repo, configDir, id) } catch { throw unsaved() }
   if (!(await settle(chat, id, repo))) throw new Refusal(SWITCH_WAIT)
   const reply = await chat.ask(["factory", "delivery"], repo.root, { op: "number", session: id })
   if (reply?.outcome !== "ok" || !Number.isSafeInteger(reply.number) || reply.number < 0) {
@@ -279,7 +288,7 @@ async function begin(chat, call, cwd) {
   // prompt does. Without prompt IDs every earlier one is taken to be over.
   const running = ({ value }) => !value.over && value.turn !== undefined && value.turn === input.prompt_id
   try { lib.beginMarker(repo, configDir, id, lib.markerOf(id, input.tool_use_id), { number: reply.number, cwd: repo.root, turn: input.prompt_id }, running) } catch {
-    throw new Refusal(UNSAVED)
+    throw unsaved()
   }
 }
 
@@ -361,7 +370,7 @@ async function finished(chat, call, done) {
   await ownQuestions(chat)
   if (done.deployQuestion) return
   if (!said) return { lines: [SWITCH_WAIT] }
-  if (said === "refused") return { lines: ["it is unclear which job this chat works on. Run `/nitm:factory start <job>` for the one you want; until then its steps are refused."] }
+  if (said === "refused") return { lines: [lib.TWO_JOBS] }
   return { lines: [
     ...(done.stage ? [`job ${done.job} is at ${done.stage}${done.next ? `; next: ${done.next}` : ""}.`] : []),
     ...(done.acceptance === "accepted" ? [`job ${done.job} is accepted. Offer a retro.`] : []),
@@ -440,9 +449,10 @@ async function watch(chat) {
   if (input.hook_event_name === "SessionStart") await sleep(options.startMs ?? START_MS)
   const goesOn = () => Date.now() < until && readKept(chat, "watch") === token && alive(parent) && hooksState(directory).enabled
   for (let failures = 0; goesOn(); await sleep((options.pollMs ?? POLL_MS) * (failures < MAX_FAILURES ? 1 : 12))) {
-    // A question the engine has no owner for is not one it would tell this chat of.
+    // A switch or a question the engine has not heard of is none it would tell of.
+    if (know(chat, main, repo).why === "untold") await settle(chat, main, repo)
     await ownQuestions(chat)
-    const asked = unowned(), reply = await look(chat)
+    const asked = unowned() || know(chat, main, repo).why === "untold", reply = await look(chat)
     if (isReady(chat, reply)) return once(chat, answered(reply)) ? takeAnswer(reply) : undefined
     failures = reply?.outcome === "ok" && !asked ? 0 : failures + 1
     if (!asked && (failures ? failures >= MAX_FAILURES : reply.status !== "pending")) return

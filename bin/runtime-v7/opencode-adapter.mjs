@@ -5,8 +5,8 @@
 import { createHash } from "node:crypto"
 import path from "node:path"
 import {
-  askEngine, askGate, beginMarker, createPlanner, factoryArgs, GATE_MS, isId, isMarker, jobState, LOST, markerOf, recordOf, removeMarker, repoOf,
-  settleMarker, shellCommands, short, transitionRepo, Unreadable, userConfigDir,
+  askEngine, askGate, beginMarker, CHECK_PENDING, createPlanner, factoryArgs, GATE_MS, isId, isMarker, jobState, markerOf, recordOf, removeMarker, repoOf,
+  settleMarker, shellCommands, short, stops, transitionRepo, Unreadable, userConfigDir,
 } from "../../plugins/nitm-setup/lib/recognition.mjs"
 
 export * from "../../plugins/nitm-setup/lib/recognition.mjs"
@@ -495,7 +495,8 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
       if (receipt === false) throw refusal(SWITCH_WAIT)
       if (receipt?.damaged) throw refusal(damageMessage(id))
       const known = call.repo ? await sessions.know(id, call.repo) : { state: "none" }
-      if (known.why === "lost") throw refusal(LOST)
+      const stopped = stops(known, SWITCH_WAIT)
+      if (stopped) throw refusal(stopped)
       if (receipt && await gate(id, receipt, call, callID)) return
       if (!receipt && known.failed) unsure(sessionID)
       id = await sessions.parentOf(id)
@@ -526,7 +527,7 @@ export function createInterceptor({ sessions, directory, engine, spawn, timeoutM
     }
     const marker = markerOf(event.sessionID, event.id)
     try { beginMarker(repo, configDir, event.sessionID, marker, { number: reply.number, cwd: repo.root }, sessions.running) } catch {
-      throw refusal("The start of this transition could not be saved, so the transition was not run. Make the nitm folder in the user's configuration directory private (mode 700) and writable, and try it again.")
+      throw refusal(`The start of this transition could not be saved, so the transition was not run. ${CHECK_PENDING}`)
     }
     sessions.began(event, reply.number, repo, prepared.blocked, marker)
   }

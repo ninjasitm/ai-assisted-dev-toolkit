@@ -4,7 +4,7 @@
 
 import { existsSync } from "node:fs"
 import path from "node:path"
-import { damageMessage, failedTransition, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, within, worktreeRoot } from "./opencode-adapter.mjs"
+import { damageMessage, failedTransition, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, TWO_JOBS, within, worktreeRoot } from "./opencode-adapter.mjs"
 
 const MAX_POINTER = 200
 const MAX_KEYS = 2048
@@ -129,7 +129,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
     if (said === "refused") {
       pending.delete(session)
       again(session, "unclear")
-      point(session, "unclear", "it is unclear which job this session works on. Run `/nitm:factory start <job>` for the one you want; until then steps that need its approval are refused.")
+      point(session, "unclear", TWO_JOBS)
     }
     if (said !== "ok") return
     if (began?.repair) {

@@ -551,7 +551,7 @@ async function server(t, { info = {}, bound = true } = {}) {
   const storage = new Map(bound ? [['binding/ses_1', { job: '001-demo', incarnation: 'i1', last: 0 }]] : []);
   // The engine's own record of the job a session works on.
   const sum = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
-  const bind = (id, root = repo) => fs.mkdirSync(path.join(repo, 'cfg/nitm/factory', `${sum(path.join(root, '.git'))}.delivery/bound`, sum(id).slice(0, 32)), { recursive: true });
+  const bind = (id, root = repo) => fs.mkdirSync(path.join(repo, 'cfg/nitm/factory', `${sum(path.join(root, '.git'))}.delivery/bound`, sum(id).slice(0, 32)), { recursive: true, mode: 0o700 });
   if (bound) bind('ses_1');
   const seen = { gets: [], rejects: 0, hangs: 0, throws: 0 };
   const sends = [];
@@ -1397,7 +1397,7 @@ test('a switch the engine refuses is not announced; the agent is told how to set
   const refused = { outcome: 'refused', code: 'unclear' };
   for (let n = 0; n < 2; n++) {
     const said = await transition(refused);
-    assert.match(said, /unclear which job this session works on.*Run `\/nitm:factory start <job>`/);
+    assert.match(said, /Two jobs started at once\..*Run `\/nitm:factory start <job>`/);
     assert.doesNotMatch(said, /at build|accepted|is bound/);
   }
   await plugin.dispose();

@@ -24,7 +24,7 @@ async function fixture(t) {
   const name = (id) => markerOf('s', id);
   return {
     base, repo, other, configDir, name,
-    record: (id = 's', at = repo) => fs.mkdirSync(recordOf(at, configDir, id), { recursive: true }),
+    record: (id = 's', at = repo) => fs.mkdirSync(recordOf(at, configDir, id), { recursive: true, mode: 0o700 }),
     write: (id, value, session = 's') => writeMarker(repo, configDir, session, name(id), value),
     begin: (id, running = () => false) => beginMarker(repo, configDir, 's', name(id), { number: 3 }, running),
     settle: (id, bound = true) => settleMarker(repo, configDir, 's', name(id), bound),
@@ -53,7 +53,7 @@ const TABLE = [
   ['a journal and its own marker', (f) => { f.write('a', { number: 3 }); return { journal: [{ cwd: f.repo.root, marker: f.name('a') }] }; }, 'unclear: untold'],
   ['a journal of another repository', (f) => ({ journal: [{ cwd: f.other.root }] }), 'none'],
   ['a damaged journal', () => ({ journal: [{}] }), 'unclear: untold'],
-  ['markers that cannot be read', (f) => { fs.mkdirSync(path.dirname(f.pending), { recursive: true }); fs.writeFileSync(f.pending, ''); }, 'none'],
+  ['markers that cannot be read', (f) => { fs.mkdirSync(path.dirname(f.pending), { recursive: true, mode: 0o700 }); fs.writeFileSync(f.pending, ''); }, 'none'],
   ['a record and markers that cannot be read', (f) => { f.record(); fs.writeFileSync(f.pending, ''); }, 'unclear: unread'],
   ['no repository known, a record in any', (f) => { f.record('s', f.other); return { repo: null }; }, 'job'],
   ['no repository known, a marker in any', (f) => { f.write('a', { number: 3 }); return { repo: null }; }, 'unclear: lost'],
@@ -103,6 +103,12 @@ test('the marker folder must be this user\'s own and no link', posix, async (t) 
   const f = await fixture(t);
   f.record();
   f.begin('a');
+  const top = path.dirname(f.pending);
+  fs.chmodSync(top, 0o755);
+  assert.equal(f.know(), 'unclear: unread');
+  assert.throws(() => f.begin('b'), /private/);
+  fs.chmodSync(top, 0o700);
+  assert.throws(() => f.write('b', { cwd: 'x'.repeat(70_000) }), /too large/);
   fs.chmodSync(f.pending, 0o755);
   assert.equal(f.know(), 'unclear: unread');
   assert.throws(() => f.begin('b'), /private/);

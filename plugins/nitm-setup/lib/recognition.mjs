@@ -109,13 +109,13 @@ export const recordOf = (repo, configDir, sessionID) => path.join(`${storeOf(rep
 
 // ---- private files -------------------------------------------------------------
 
-// A folder below <config>/nitm that only this user can use, or null when it isn't
+// <config>/nitm or a folder below it that only this user can use, or null when it isn't
 // there. Throws for a link, another owner or a looser mode. Windows has no such
 // modes here: the user profile's own permissions are the protection.
 export function privateFolder(configDir, parts, create = false) {
-  let dir = path.join(configDir, "nitm")
+  let dir = configDir
   if (create) mkdirSync(dir, { recursive: true, mode: 0o700 })
-  for (const part of parts) {
+  for (const part of ["nitm", ...parts]) {
     dir = path.join(dir, part)
     if (create) try { mkdirSync(dir, { mode: 0o700 }) } catch (error) { if (error.code !== "EEXIST") throw error }
     let stat
@@ -127,7 +127,8 @@ export function privateFolder(configDir, parts, create = false) {
 }
 
 // A small ordinary file, never through a link.
-export function readSmall(file, limit = 64 * 1024) {
+const SMALL = 64 * 1024
+export function readSmall(file, limit = SMALL) {
   const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))
   try {
     const stat = fstatSync(fd)
@@ -137,10 +138,12 @@ export function readSmall(file, limit = 64 * 1024) {
 }
 
 export function writePrivate(configDir, parts, name, value) {
+  const text = JSON.stringify(value)
+  if (Buffer.byteLength(text) > SMALL) throw new Error("too large to read back")
   const dir = privateFolder(configDir, parts, true)
   const temporary = path.join(dir, `.${randomBytes(8).toString("hex")}`)
   try {
-    writeFileSync(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 })
+    writeFileSync(temporary, text, { flag: "wx", mode: 0o600 })
     renameSync(temporary, path.join(dir, name))
   } finally { rmSync(temporary, { force: true }) }
 }
@@ -226,7 +229,11 @@ export function jobState({ repo, configDir, sessionID, journal = [], seen = fals
   return { state: why ? "unclear" : record || seen ? "job" : "none", why, record, failed }
 }
 
-// What the agent is told about a lost switch, in both tools.
+// Why gated steps wait while the job is unclear, whatever the engine answers, in both
+// tools; undefined when it is not. `untold` is the tool's own words for that case.
+export const stops = ({ state, why }, untold) => state !== "unclear" ? undefined : { lost: LOST, untold }[why] ?? `The state of this chat's Factory job could not be read, so this step was not run. ${CHECK_PENDING}`
+export const CHECK_PENDING = "Check that `nitm/pending`, the `nitm` folder it is in and its subfolders are yours, private and writable (700 on Unix), then retry."
+export const TWO_JOBS = "Two jobs started at once. File changes, pushes, publishing and deployments are paused; other commands still work. Run `/nitm:factory start <job>` for the job you want, then retry."
 export const LOST = "A Factory step in this chat is still running, or ended before its result was seen, so it is unclear which job this chat works on. File changes, pushes, publishing and deploys wait until that is settled; other commands still work. Run `/nitm:factory start <job>` to continue a job. If this chat should have none, use a new chat."
 
 // Every file a patch names, including both ends of a move. Headers are trimmed

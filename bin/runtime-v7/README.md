@@ -33,7 +33,8 @@ that. When two transitions ran at the same time and put the session on different
 jobs, the engine records that the job is unclear: gated steps are refused, in every
 window and after a restart, until the intended job is resumed. A command
 that starts right after the engine's answer cannot be recalled, even if another
-window switches jobs in that moment.
+window switches jobs in that moment. Accepted limit: with the same chat open in two
+windows that both switch jobs at the same moment, a lost first result goes unnoticed.
 
 Who asked and who sends an answer is the engine's record (`nitm factory delivery`);
 the plugin only stores a published question until the engine has it. A session receives only for the job it works on,
