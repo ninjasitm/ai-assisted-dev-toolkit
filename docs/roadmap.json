@@ -349,6 +349,30 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-10",
+      "title": "Prove with paid models that version 7 does at least as well as version 6 (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Limits that fit a whole job: a larger request size, reservations based on a token count, and higher spending caps per run, with a new price for the comparison to approve",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Full comparison of versions 6 and 7 on Haiku, Sonnet and Opus, with every result reported. After it, the release check requires the complete paid evals again",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
