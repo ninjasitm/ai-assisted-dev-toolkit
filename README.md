@@ -339,6 +339,8 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 
 **Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
 
+**Placeholder examples:** Set `placeholderDocs` in `.nitm/toolkit.json` to an array of up to 100 exact project-relative file paths whose placeholders are only examples (no globs or directories); doctor lists the excluded paths.
+
 **Hooks** (OpenCode and Claude Code) act only in a project whose `.nitm/toolkit.json` says `"hooks": true`; an explicit `false` stays off. The guided installer offers them with the plugin (default yes), and `--setup-plugin` turns them on too. `npx nitm-ai-assisted-dev-toolkit hooks on` and `hooks off` set it. `hooks status` shows it and, when hooks are on, whether the plugin is registered in Claude Code and its installed copy has the hooks; when they are off it doesn't look. To see that Claude Code really loaded them, restart it and open `/hooks`. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change.
 
 | With hooks on | OpenCode | Claude Code |
@@ -349,6 +351,7 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 | Local usage counts (only if Analytics is on) and context advice | yes | not included |
 
 - A chat without a job is never stopped because the engine is missing, slow or broken. A chat with a job is, for those steps only. If a job step ended before its result was seen (Esc, a time-out, or No to its permission prompt), it is unclear which job the chat works on: file changes, pushes, publishing and deploys wait until `/nitm:factory start <job>`, other commands still work, and a new chat starts without a job.
+- If Factory loses track of your job because two switches overlap or a second OpenCode window repeats an earlier switch for the same chat, run `/nitm:factory start <job>` again.
 - The gate prevents mistakes; it is not a security boundary. It sees file tools and plainly written commands, not files a shell command writes, what a script does, or every PowerShell spelling. On Windows, the installed engine is checked by its digest only: its owner and permissions are not, so the user profile's own protection is what keeps others out.
 - The hooks need the engine of the project's toolkit version, which `install` and `patch` set up for your user. In Claude Code, `nitm factory transition` must run in the foreground.
 - Claude Code needs `node` on its PATH; without it each hook shows an error and nothing is checked. It starts a short `node` process for each file change, command and subagent in every project where the plugin is registered (about 25 ms with hooks off, 40 ms with hooks on), so register it per project rather than for all projects. Commands a skill runs while it loads are not checked.

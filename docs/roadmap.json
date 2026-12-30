@@ -212,6 +212,38 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-7",
+      "title": "Import jobs made by older toolkit versions, so they show up in Jobs with their history (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Import an older job, one at a time or all at once, from the Jobs page or with a command, after a preview of what will come over: title, stage, dates, review results, branch and documents, and anything that is missing or unclear",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Finished older jobs come in as closed. Unfinished ones wait until the user chooses to continue, close or leave them; old approvals are shown as history but never allow a push, merge or deployment",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Once a job is imported and checked, its old files are deleted. The preview lists them, a backup on this computer lets the import be undone, and if anything fails or can't be read the old files stay. A job is never imported twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []

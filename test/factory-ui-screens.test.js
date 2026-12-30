@@ -20,6 +20,7 @@ let drafts;
 let needs;
 let jobs;
 let analytics;
+let panelTheme;
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'factory-ui-screens-'));
@@ -32,6 +33,8 @@ before(async () => {
   needs = await load('views/needs.js');
   jobs = await load('views/jobs.js');
   ({ analytics } = await load('views/analytics.js'));
+  fs.copyFileSync(path.join(ROOT, 'extensions/factory/src/theme.js'), path.join(dir, 'theme.js'));
+  panelTheme = await load('theme.js');
 });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -136,6 +139,14 @@ describe('lists', () => {
       assert.ok(!html.includes(hostile));
       assert.ok(html.includes('&lt;img'));
     }
+  });
+
+  it('distinguishes older job files from jobs that can be brought in', () => {
+    const html = jobs.jobs({ ...viewOf(), unadopted: [{ id: 'old', toolkit7: false }, { id: 'new', toolkit7: true }] },
+      new URLSearchParams(), PREFS, new Map());
+    assert.match(html, /From an older version[\s\S]*?<code>old<\/code>/);
+    assert.equal((html.match(/Not listed yet/g) ?? []).length, 1);
+    assert.match(html, /Not listed yet[\s\S]*?\/nitm:factory start new/);
   });
 
   it('lays Needs you out as a board of the page’s own groups, leaving empty ones out', () => {
@@ -387,11 +398,8 @@ describe('archive and delete', () => {
 });
 
 describe('the panel in OpenChamber', () => {
-  it('takes the host\'s colours under the app\'s own names, with a visible control outline', async () => {
-    // A copy named .mjs: Node 18 reads a .js file without a package type as CommonJS.
-    const theme = path.join(dir, 'theme.mjs');
-    fs.copyFileSync(path.join(__dirname, '../extensions/factory/src/theme.js'), theme);
-    const { hostColors } = await import(pathToFileURL(theme).href);
+  it('takes the host\'s colours under the app\'s own names, with a visible control outline', () => {
+    const { hostColors } = panelTheme;
     const host = Object.fromEntries(['background', 'elevated', 'mutedSurface', 'hover', 'foreground', 'muted', 'border', 'focus', 'primary', 'primaryForeground', 'primaryText', 'selection', 'warning', 'warningText', 'info', 'infoText', 'success', 'successText', 'error', 'errorText'].map((k) => [k, `var(${k})`]));
     const vars = hostColors(host);
     assert.equal(vars['--bg'], 'var(background)');
@@ -872,8 +880,8 @@ describe('text sizes', () => {
     assert.match(css, /--type: 1rem;/);
   });
 
-  it('gives body text the panel host’s size, on the browser’s own root', async () => {
-    const { followHost } = await import(pathToFileURL(path.join(ROOT, 'extensions/factory/src/theme.js')).href);
+  it('gives body text the panel host’s size, on the browser’s own root', () => {
+    const { followHost } = panelTheme;
     const set = new Map();
     const root = { getAttribute: () => null, style: { setProperty: (k, v) => set.set(k, v), removeProperty: (k) => set.delete(k) } };
     const before = globalThis.MutationObserver;

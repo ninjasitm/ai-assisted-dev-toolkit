@@ -381,7 +381,7 @@ func recordedSetupHarnesses(root string) ([]string, bool) {
 		}
 	}
 	config, ok := read(".nitm/toolkit.json")
-	if !ok {
+	if !ok || !validPlaceholderDocs(root, config["placeholderDocs"]) {
 		return nil, false
 	}
 	lists := make(map[string][]string)

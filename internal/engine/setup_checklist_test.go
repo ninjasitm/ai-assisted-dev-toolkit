@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -152,6 +155,48 @@ func TestSetupNotNeeded(t *testing.T) {
 	s.put(".nitm/toolkit.json", `{}`)
 	s.set("installed", "7.0.0")
 	s.wantGap("deploy.guide", "suggestion")
+}
+
+func TestSetupRejectsInvalidPlaceholderDocs(t *testing.T) {
+	s := newSetup(t, "codex")
+	s.put("docs/guide.md", "# Guide\n")
+	for _, setting := range []string{
+		`null`, `["docs"]`, `["docs/"]`, `["docs/*.md"]`, `["../guide.md"]`, `["C:/guide.md"]`,
+		`["docs\\guide.md"]`, `["..\\guide.md"]`,
+	} {
+		s.put(".nitm/toolkit.json", `{"notNeeded":["design.guide"],"placeholderDocs":`+setting+`}`)
+		if _, known := ReadSetupMark(context.Background(), s.root, "design.guide"); known {
+			t.Errorf("accepted placeholderDocs %s", setting)
+		}
+		if _, ok := recordedSetupHarnesses(s.root); ok {
+			t.Errorf("reused selection with placeholderDocs %s", setting)
+		}
+	}
+	s.put(".nitm/toolkit.json", `{"notNeeded":["design.guide"],"placeholderDocs":["docs/guide.md"]}`)
+	if marked, known := ReadSetupMark(context.Background(), s.root, "design.guide"); !marked || !known {
+		t.Fatal("rejected a valid file path")
+	}
+}
+
+func TestSetupPlaceholderDocsLimit(t *testing.T) {
+	s := newSetup(t, "codex")
+	files := make([]string, 101)
+	for i := range files {
+		files[i] = "docs/guide-" + strconv.Itoa(i) + ".md"
+	}
+	for _, n := range []int{100, 101} {
+		encoded, err := json.Marshal(files[:n])
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.put(".nitm/toolkit.json", `{"notNeeded":["design.guide"],"placeholderDocs":`+string(encoded)+`}`)
+		if _, known := ReadSetupMark(context.Background(), s.root, "design.guide"); known != (n == 100) {
+			t.Errorf("known = %t for %d entries", known, n)
+		}
+		if _, ok := recordedSetupHarnesses(s.root); ok != (n == 100) {
+			t.Errorf("reusable selection = %t for %d entries", ok, n)
+		}
+	}
 }
 
 func TestSetupDesignLinkedFromAgents(t *testing.T) {

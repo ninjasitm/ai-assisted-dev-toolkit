@@ -44,7 +44,7 @@ export const CHAT_SAYS = {
 export function fixDialog({ gap, send }) {
   const asks = gap.prompt.includes('Show me the change before making it') ? ' Your agent is asked to show you any change before making it.' : '';
   return `<h2 id="cleanup-title" tabindex="-1">${esc(gap.title)}</h2>
-    <div class="dialog-body"><p>${esc(gap.effect)}${asks}</p><pre class="terminal" tabindex="0" aria-label="Prompt">${esc(gap.prompt)}</pre></div>
+    <div class="dialog-body"><p>${esc(gap.effect)}${asks}</p>${send ? '<p>Keep this panel open until the message is sent.</p>' : ''}<pre class="terminal" tabindex="0" aria-label="Prompt">${esc(gap.prompt)}</pre></div>
     <p class="dialog-status dialog-destination" role="status"></p>
     <p class="dialog-status dialog-error" role="status"></p>
     <div class="dialog-actions">${button(send ? 'Cancel' : 'Close', 'data-action="ask-close" data-focus="cancel"')}${button('Copy', `data-action="fix-copy" data-focus="copy"${send ? ' hidden' : ''}`, send ? '' : 'primary')}${send ? button('Send to chat', 'data-action="ask-confirm" data-focus="run"', 'primary') : ''}</div>`;

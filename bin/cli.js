@@ -307,12 +307,12 @@ function splitGroups(value) {
 
 // A missing saved config means no selection. One that exists but does not parse is an error:
 // treating it as empty would let patch add files the user excluded.
-function configFrom(st) {
+function configFrom(st, cwd) {
   if (st.kind === 'missing') return null;
   if (st.kind === 'unsafe') throw new Error(`${CONFIG_FILE} is not a regular file (${st.reason}). Fix or remove it; nothing was written.`);
   let config;
   try {
-    config = toolkitRecord(st.buf.toString('utf8'));
+    config = toolkitRecord(st.buf.toString('utf8'), cwd);
   } catch (ex) {
     const what = ex instanceof SyntaxError ? 'exists but is not valid JSON' : 'has invalid or ambiguous settings';
     throw new Error(`${CONFIG_FILE} ${what} (${safe(ex.message)}). Fix or remove it; nothing was written.`);
@@ -320,7 +320,7 @@ function configFrom(st) {
   return config;
 }
 
-function readConfigOrThrow(cwd) { return configFrom(pathState(cwd, CONFIG_KEY)); }
+function readConfigOrThrow(cwd) { return configFrom(pathState(cwd, CONFIG_KEY), cwd); }
 
 // Explicit --exclude/--only replace the saved selection; without them the saved one applies.
 // `configState` is a snapshot state of the saved config when the caller has one; otherwise it is read here.
@@ -331,7 +331,7 @@ function resolveSelection(cwd, flags, configState) {
   if (hasExclude || hasOnly) {
     return { selection: normalizeSelection({ exclude: flags.exclude, only: flags.only }), explicit: true };
   }
-  const saved = configState ? configFrom(configState) : readConfigOrThrow(cwd);
+  const saved = configState ? configFrom(configState, cwd) : readConfigOrThrow(cwd);
   return { selection: normalizeSelection(saved), explicit: false };
 }
 
@@ -891,7 +891,7 @@ function recordInstallState(cwd, { type, env, plan, selection, explicit, dryRun,
   const manifest = manifestText(files, chosenHarnesses(manifestBefore, env, selection), previous);
   const manifestState = writeState(path.join(cwd, MANIFEST_FILE), manifest);
   const configBefore = pathState(cwd, CONFIG_KEY);
-  const saved = configFrom(configBefore);
+  const saved = configFrom(configBefore, cwd);
   if (explicit && (configBefore.kind === 'unsafe' || (configBefore.kind === 'file' && configBefore.nlink > 1)))
     throw new Error('Unsafe project config; nothing was written to it.');
   const configContent = explicit ? configText(selection, saved) : null;
@@ -1363,7 +1363,7 @@ const setupPluginSpec = () => `${PKG_NAME}@${packageVersion()}`;
 // linked or changes under the write is left as it is. Two commands within the same milliseconds can still lose one choice. `change` gets a copy and may refuse by throwing.
 function writeToolkitSetting(cwd, change) {
   const before = pathState(cwd, CONFIG_KEY);
-  const saved = configFrom(before);
+  const saved = configFrom(before, cwd);
   if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
   const next = { ...(saved || { exclude: [], only: [] }) };
   change(next, saved);
@@ -1412,7 +1412,7 @@ function cmdHooks(cwd, flags) {
   if (flags._.length !== 2 || !['on', 'off', 'status'].includes(action) ||
       Object.keys(flags).some((key) => key !== '_')) throw new Error('Use hooks on, hooks off, or hooks status.');
   const before = pathState(cwd, CONFIG_KEY);
-  const saved = configFrom(before);
+  const saved = configFrom(before, cwd);
   if (before.kind === 'file' && before.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked.`);
   const marker = pathState(cwd, VERSION_KEY);
   if (marker.kind !== 'file') throw new Error('Hooks need an installed project toolkit.');
@@ -1508,7 +1508,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     results = setupPlugin.apply({ cwd, spec: planned.spec, pathState, write, wrote, globalWrote }, planned);
     for (const r of results) (r.ok ? info : err)(`Setup plugin, ${r.name}: ${r.message}`);
     const st = pathState(cwd, CONFIG_KEY);
-    const saved = configFrom(st);
+    const saved = configFrom(st, cwd);
     const addHooks = saved?.hooks === undefined && addsHooks(planned, results);
     const fields = addHooks ? { ...setupPlugin.savedFields(saved, planned, results), hooks: true }
       : setupPlugin.savedFields(saved, planned, results);
@@ -2101,7 +2101,7 @@ function buildPatchReview(cwd, flags, type, engineState = null, plugin = null) {
   const snap = makeSnapshot(cwd);
   // Protected metadata and the handoff are read first, so every later decision uses these same states.
   const { selection, explicit } = resolveSelection(cwd, flags, snap.get(CONFIG_KEY));
-  const savedConfig = configFrom(snap.get(CONFIG_KEY));
+  const savedConfig = configFrom(snap.get(CONFIG_KEY), cwd);
   const skipPaths = validateSkipPaths(flags.skipPath || [], type, env, selection,
     flags.migrating ? Object.keys(earlier.files).filter((key) => !key.startsWith('global:')) : []);
   const manifest = manifestOf(snap.get(MANIFEST_KEY));
@@ -2606,6 +2606,7 @@ function cmdDoctor(cwd, flags) {
   else if (version.status === 'unchecked') warn(`${VERSION_FILE} could not be checked (toolkit ${version.package}).`);
   else if (version.status === 'missing') warn(`${VERSION_FILE} is missing (toolkit ${version.package}). Doctor does not write it; the guided patch flow records it after preview and approval.`);
   else warn(`${VERSION_FILE} is ${version.installed}, toolkit is ${version.package}. Doctor does not write it; the guided patch flow records it after preview and approval.`);
+  if (saved.placeholderDocs?.length) info(`Placeholder scan excludes configured paths: ${saved.placeholderDocs.join(', ')}.`);
   if (placeholders.length === 0) ok(`No unresolved {{PLACEHOLDER}} values found${unchecked.length ? ' in the files that could be read' : ''}.`);
   else {
     warn(`${placeholders.length} file(s) still contain {{PLACEHOLDER}} values (AI handoff replaces these):`);

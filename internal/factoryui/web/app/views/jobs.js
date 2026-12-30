@@ -93,7 +93,7 @@ const note = (label, body) => `<div class="notice">${icon('info')}<div><p>${chip
 
 export function jobs(view, query, prefs, hidden, menu, narrow) {
   const problems = (view.problems ?? []).map((problem) => note('Can’t be read', `<p>${esc(problem)}</p><p>Ask your agent to repair it. The other jobs are unaffected.</p>`)).join('');
-  const filesOnly = (view.unadopted ?? []).map((job) => note('Not listed yet', job.toolkit7
+  const filesOnly = (view.unadopted ?? []).map((job) => note(job.toolkit7 ? 'Not listed yet' : 'From an older version', job.toolkit7
     ? copyBlock(`adopt-${job.id}`, `/nitm:factory start ${job.id}`, `${job.id} exists only as a file in this project. Check the file, then run this in your agent to bring it in. Nothing is brought in by itself.`)
     : `<p><code>${esc(job.id)}</code> was made by an older version. It is left as it is.</p>`)).join('');
   const closed = prefs.showClosed;
