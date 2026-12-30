@@ -61,6 +61,7 @@ test('completion contract: one short canonical section per template, identical a
     '`npx nitm-ai-assisted-dev-toolkit doctor` is advisory',
   ]) assert.ok(body.includes(needle), `checklist item: ${needle}`);
   assert.match(body, /Guided patch and upgrade load it once, before any change/);
+  assert.match(body, /report any unchecked or unknown setup checks as unverified, with the reason and next step/);
 });
 
 test('completion contract: the handoff written to .nitm/BOOTSTRAP.md inlines the checklist', () => {

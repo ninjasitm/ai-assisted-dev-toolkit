@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
 - On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
 - Docs: the README has a Factory panel section with a screenshot, and the panel's install, consent and use are in `docs/guides/panel.md`.
 - Doctor ignores per-job inputs in shipped skills and prompts; projects can list documentation-only files in `placeholderDocs`.

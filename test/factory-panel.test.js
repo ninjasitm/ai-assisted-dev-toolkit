@@ -455,13 +455,13 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
       assert.deepEqual(getFacts(privateRoot), npmFacts, `packed facts agree: ${stage}`);
 
       const doctorCwd = type === 'monorepo' ? path.join(project, 'orders') : project;
-      const callDoctor = `let lines=[];console.log=(...a)=>lines.push(a.join(' '));const r=require(${JSON.stringify(path.join(pkg, 'bin/cli.js'))}).cmdDoctor(${JSON.stringify(doctorCwd)},{});process.stdout.write(JSON.stringify({report:r.engine.setup,output:lines.join('\\n')}))`;
+      const callDoctor = `let lines=[];console.log=(...a)=>lines.push(a.join(' '));const r=require(${JSON.stringify(path.join(pkg, 'bin/cli.js'))}).cmdDoctor(${JSON.stringify(doctorCwd)},{});process.stdout.write(JSON.stringify({report:r.engine.setup,reason:r.engine.setupError,output:lines.join('\\n')}))`;
       const doctor = spawnSync(process.execPath, ['-e', callDoctor], { cwd: project, env: ENV, encoding: 'utf8', timeout: 60000 });
       assert.equal(doctor.status, 0, `${type}/${stage} doctor: ${doctor.error || doctor.signal || ''}\n${doctor.stderr}`);
       const doctorOutput = JSON.parse(doctor.stdout);
       const doctorResult = doctorOutput.report;
       if (type === 'monorepo') assert.ok(doctorOutput.output.includes(project), 'doctor names the checkout root');
-      assert.equal(doctorResult?.version, '7.0.0', `doctor ran a real check: ${JSON.stringify(doctorResult)}`);
+      assert.equal(doctorResult?.version, '7.0.0', `${type}/${stage}: doctor ran a real check: ${doctorOutput.reason || JSON.stringify(doctorResult)}`);
       const harness = stage === 'codex' ? 'Codex' : stage === 'codex-cursor' ? 'Codex, Cursor' : stage === 'antigravity' ? 'Antigravity' : '';
       assert.equal(doctorResult.harness, harness, `doctor harness: ${stage}`);
 
@@ -549,10 +549,11 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
           await new Promise((resolve) => terminal.once('close', resolve));
       }
       if (stage === 'codex-cursor') {
-        const scoped = `console.log=()=>{};const r=require(${JSON.stringify(path.join(pkg, 'bin/cli.js'))}).cmdDoctor(${JSON.stringify(project)},{env:'codex'});process.stdout.write(JSON.stringify(r.engine.setup))`;
+        const scoped = `console.log=()=>{};const r=require(${JSON.stringify(path.join(pkg, 'bin/cli.js'))}).cmdDoctor(${JSON.stringify(project)},{env:'codex'});process.stdout.write(JSON.stringify({report:r.engine.setup,reason:r.engine.setupError}))`;
         const one = spawnSync(process.execPath, ['-e', scoped], { cwd: project, env: ENV, encoding: 'utf8', timeout: 60000 });
         assert.equal(one.status, 0, one.stderr);
-        assert.equal(JSON.parse(one.stdout).harness, 'Codex');
+        const scopedResult = JSON.parse(one.stdout);
+        assert.equal(scopedResult.report?.harness, 'Codex', scopedResult.reason);
         const after = await fetchStage('transient check history', `${origin}/api/evals?directory=${encodeURIComponent(project)}`, {
           headers: { Authorization: 'Bearer test-token', Connection: 'close' },
         });
