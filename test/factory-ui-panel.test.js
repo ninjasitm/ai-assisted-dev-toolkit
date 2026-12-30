@@ -623,16 +623,26 @@ describe('sending a fix to the chat', () => {
     const busy = { ...A, busy: true };
     const other = { ...A, id: 's2' }; // Same title, not the same chat.
     const queue = async (t, holdOne = true) => {
+      // Node 18's own mock timers lose timers when another one is cleared.
       let now = 10_000;
-      try {
-        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
-      } catch { // Node 18
-        t.mock.timers.enable(['setTimeout']);
-        t.mock.method(Date, 'now', () => now);
-      }
+      const timers = new Set();
+      t.mock.method(Date, 'now', () => now);
+      t.mock.method(globalThis, 'setTimeout', (run, ms = 0) => {
+        const timer = { run, at: now + ms };
+        timers.add(timer);
+        return timer;
+      });
+      t.mock.method(globalThis, 'clearTimeout', (timer) => { timers.delete(timer); });
       const advance = async (ms) => {
-        now += ms;
-        t.mock.timers.tick(ms);
+        const end = now + ms;
+        for (;;) {
+          const next = [...timers].filter(({ at }) => at <= end).sort((x, y) => x.at - y.at)[0];
+          if (!next) break;
+          timers.delete(next);
+          now = next.at;
+          next.run();
+        }
+        now = end;
         await settle();
       };
       const opened = await open({ session: busy });
