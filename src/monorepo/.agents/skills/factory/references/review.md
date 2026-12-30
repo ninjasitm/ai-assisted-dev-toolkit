@@ -11,7 +11,7 @@ Then, first match:
 
 - A `Not verified:` item: no repair; stuck.
 - Any `CHANGES`, fewer than three rounds in this cycle: repair, D, next round. Repair is `implementer` in `repair` mode with all findings; purely visual fixes may go to `designer`, combined UI and UX to `frontend-developer`, anything with a security finding stays on `implementer`. A UI builder never reviews its own round.
-- `CHANGES` on the third round: write `decision.md` starting `ESCALATE` with the open items; stuck.
+- `CHANGES` on the third round: write `decision.md` starting `VERDICT: ESCALATE` with the open items; stuck.
 - All `PASS`: approve.
 
 A cycle starts with the job or the latest rework.

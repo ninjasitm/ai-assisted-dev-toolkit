@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.0] - Unreleased
 
+- Factory and `/nitm:plan` ask clearly about real record outcomes; Factory uses one approval verdict format.
+
 - Factory intake shows consequential choices for confirmation; reviewers check that plans reflect them and return readable verdicts.
 - The full paid eval suite and the paid comparison with version 6 are deferred to 7.1; the 7.0.0 paid sample does not establish that version 7 performs at least as well as version 6.
 
