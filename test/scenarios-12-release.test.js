@@ -785,6 +785,10 @@ test('12.2-12.7 CI has no way to call a model: no provider key, secret or paid e
 test('no workflow runs evals or their tests, and npm test leaves them out', t => {
   for (const file of fs.readdirSync(workflows)) {
     for (const [id, job] of Object.entries(load(file).jobs)) {
+      if (job.uses) {
+        assert.equal(job.uses, './.github/workflows/test.yml', `${file} ${id}: called workflow is checked here too`);
+        continue;
+      }
       for (const step of job.steps) {
         const run = step.run || '';
         assert.doesNotMatch(run, /test:evals|evals[-\/*]|--evals/, `${file} ${id}`);

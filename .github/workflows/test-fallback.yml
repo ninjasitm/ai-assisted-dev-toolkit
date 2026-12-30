@@ -1,0 +1,46 @@
+name: Test fallback
+run-name: Blacksmith fallback for ${{ github.ref_name }}
+
+on:
+  push:
+    branches: ['dev']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fallback-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    if: ${{ !github.event.deleted && !github.event.repository.fork }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      fallback: ${{ steps.watch.outputs.fallback }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+      - id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          API_URL: ${{ github.api_url }}
+        run: node scripts/ci-fallback.js
+  fallback:
+    needs: watch
+    if: ${{ needs.watch.outputs.fallback == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      blacksmith: true

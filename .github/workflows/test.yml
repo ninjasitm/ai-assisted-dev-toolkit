@@ -4,12 +4,18 @@ on:
   push:
     branches: ['main', 'dev', 'v4.x', 'feature/v7-*']
   pull_request:
+  workflow_call:
+    inputs:
+      blacksmith:
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: "tests-${{ github.ref }}"
+  group: "tests-${{ github.ref }}-${{ inputs.blacksmith && 'blacksmith' || 'github' }}"
   cancel-in-progress: true
 
 jobs:
@@ -32,13 +38,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: ubuntu-latest, target: linux-amd64}
-          - {runner: ubuntu-24.04-arm, target: linux-arm64}
-          - {runner: macos-15-intel, target: darwin-amd64}
-          - {runner: macos-15, target: darwin-arm64}
-          - {runner: windows-latest, target: windows-amd64}
-          - {runner: windows-11-arm, target: windows-arm64}
+        include: >-
+          ${{ fromJSON(inputs.blacksmith &&
+          '[{"runner":"blacksmith-2vcpu-ubuntu-2404;scheduling=flex",
+          "target":"linux-amd64"},
+          {"runner":"blacksmith-2vcpu-ubuntu-2404-arm;scheduling=flex",
+          "target":"linux-arm64"},
+          {"runner":"blacksmith-2vcpu-windows-2025;scheduling=flex",
+          "target":"windows-amd64"}]' ||
+          '[{"runner":"ubuntu-latest",
+          "target":"linux-amd64"},
+          {"runner":"ubuntu-24.04-arm",
+          "target":"linux-arm64"},
+          {"runner":"macos-15-intel",
+          "target":"darwin-amd64"},
+          {"runner":"macos-15",
+          "target":"darwin-arm64"},
+          {"runner":"windows-latest",
+          "target":"windows-amd64"},
+          {"runner":"windows-11-arm",
+          "target":"windows-arm64"}]')
+          }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -86,11 +106,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {runner: ubuntu-latest, node-version: 18}
-          - {runner: ubuntu-latest, node-version: 20}
-          - {runner: macos-15, node-version: 20}
-          - {runner: windows-latest, node-version: 20}
+        include: >-
+          ${{ fromJSON(inputs.blacksmith &&
+          '[{"runner":"blacksmith-4vcpu-ubuntu-2404;scheduling=flex",
+          "node-version":18},
+          {"runner":"blacksmith-4vcpu-ubuntu-2404;scheduling=flex",
+          "node-version":20},
+          {"runner":"blacksmith-4vcpu-windows-2025;scheduling=flex",
+          "node-version":20}]' ||
+          '[{"runner":"ubuntu-latest",
+          "node-version":18},
+          {"runner":"ubuntu-latest",
+          "node-version":20},
+          {"runner":"macos-15",
+          "node-version":20},
+          {"runner":"windows-latest",
+          "node-version":20}]')
+          }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -131,7 +163,7 @@ jobs:
           node scripts/build-factory-panel.js --tools "$RUNNER_TEMP/panel-tools" --check
   # The in-app exercises run in containers, with a stand-in for OpenCode. No model call.
   exercise-containers:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.blacksmith && 'blacksmith-2vcpu-ubuntu-2404;scheduling=flex' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -151,7 +183,7 @@ jobs:
       - run: npm install --no-package-lock --no-audit --no-fund
       - run: node test/integration/practice.test.js
   package-engines:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.blacksmith && 'blacksmith-2vcpu-ubuntu-2404;scheduling=flex' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -170,13 +202,20 @@ jobs:
             bin/nitm-engine/
             bin/nitm-engine.sha256
           if-no-files-found: error
-          retention-days: 1
+          retention-days: ${{ inputs.blacksmith && 2 || 1 }} # A flex job can queue for a day after this upload.
   packed-install:
     needs: package-engines
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, macos-15, windows-latest]
+        runner: >-
+          ${{ fromJSON(inputs.blacksmith &&
+          '["blacksmith-2vcpu-ubuntu-2404;scheduling=flex",
+          "blacksmith-2vcpu-windows-2025;scheduling=flex"]' ||
+          '["ubuntu-latest",
+          "macos-15",
+          "windows-latest"]')
+          }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
