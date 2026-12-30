@@ -991,6 +991,7 @@ func TestAnalyticsWriterChild(t *testing.T) {
 	s := newStoreAt(t, root)
 	log, err := os.Create(filepath.Join(root, fmt.Sprint("wrote-", os.Getpid())))
 	must(t, err)
+	defer log.Close()
 	for i := 0; ; i++ {
 		if _, err := os.Lstat(filepath.Join(root, "stop")); err == nil {
 			return
@@ -1027,6 +1028,18 @@ func TestAnalyticsWritersAtOnce(t *testing.T) {
 	must(t, s.SetAnalytics(true))
 	var writers []*exec.Cmd
 	var outs []*bytes.Buffer
+	t.Cleanup(func() {
+		for _, cmd := range writers {
+			if cmd.ProcessState == nil {
+				_ = cmd.Process.Kill()
+			}
+		}
+		for _, cmd := range writers {
+			if cmd.ProcessState == nil {
+				_ = cmd.Wait()
+			}
+		}
+	})
 	for range 4 {
 		cmd, out := exec.Command(os.Args[0], "-test.run=^TestAnalyticsWriterChild$"), new(bytes.Buffer)
 		cmd.Env, cmd.Stdout, cmd.Stderr = append(os.Environ(), "NITM_TEST_WRITER="+s.root), out, out

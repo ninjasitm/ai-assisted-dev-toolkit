@@ -19,19 +19,24 @@ func Replace(ctx context.Context, source, target string, budget time.Duration) e
 
 // Rename also accepts rooted renames, without resolving paths outside the root.
 func Rename(ctx context.Context, budget time.Duration, rename func() error) error {
+	return RenameWithMaxDelay(ctx, budget, 250*time.Millisecond, rename)
+}
+
+// RenameWithMaxDelay limits the backoff between attempts on Windows.
+func RenameWithMaxDelay(ctx context.Context, budget, maxDelay time.Duration, rename func() error) error {
 	if runtime.GOOS != "windows" {
 		return rename()
 	}
-	return retry(ctx, budget, rename, time.Now, pause)
+	return retry(ctx, budget, maxDelay, rename, time.Now, pause)
 }
 
-func retry(ctx context.Context, budget time.Duration, rename func() error, now func() time.Time, wait func(context.Context, time.Duration) bool) error {
+func retry(ctx context.Context, budget, maxDelay time.Duration, rename func() error, now func() time.Time, wait func(context.Context, time.Duration) bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	until := now().Add(budget)
 	first := rename()
-	for err, delay := first, 10*time.Millisecond; sharingError(err); delay = min(delay*2, 250*time.Millisecond) {
+	for err, delay := first, min(10*time.Millisecond, maxDelay); sharingError(err); delay = min(delay*2, maxDelay) {
 		if ctx.Err() != nil || now().Add(delay).After(until) || !wait(ctx, delay) ||
 			ctx.Err() != nil || now().After(until) {
 			return first
