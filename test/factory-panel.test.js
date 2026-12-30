@@ -737,6 +737,8 @@ test('the setup skill offers the panel last, only in OpenChamber, and waits befo
   const text = fs.readFileSync(path.join(ROOT, 'plugins/nitm-setup/skills/nitm-project-setup/SKILL.md'), 'utf8');
   const step = text.slice(text.indexOf('\n## 6. '));
   assert.match(step, /only if (?:the )?doctor still reports the panel (?:is )?missing or out of date/i);
+  assert.match(step, /Suggestion: the Factory panel is/);
+  assert.match(step, /doctor (?:can't|cannot) run/);
   const order = ['OpenChamber', 'full account access', 'node "<source>/bin/cli.js" factory panel --link',
     'show the link', 'says it is installed', 'delete the temporary folder'].map((part) => step.indexOf(part));
   assert.ok(order.every((at) => at >= 0), String(order));

@@ -102,7 +102,7 @@ If the project's copy of a guide differs (in `.nitm/BOOTSTRAP.md`, ignore the he
 
 Run `cd "<root>" && node "<source>/bin/cli.js" doctor <layout> <env>`. It only reports, and a clean exit does not prove bootstrap is finished. Report what was done, what is pending and which skill folders were kept.
 
-**Factory panel, only in an OpenChamber session** (not for status only). Only if doctor still reports the panel missing or out of date, ask whether to add the Factory panel, and say that OpenChamber will ask them to approve full account access. On no, or anything but a clear yes, go on. On yes, run:
+**Factory panel, only in an OpenChamber session** (not for status only). Only if doctor still reports the panel missing or out of date (`Suggestion: the Factory panel is …`), ask whether to add it and say OpenChamber will ask them to approve full account access. If doctor can't run or the user doesn't clearly say yes, go on without offering installation. On yes, run:
 
 `node "<source>/bin/cli.js" factory panel --link`
 
