@@ -352,6 +352,24 @@
           "title": "Columns for the Jobs and Needs you lists: three on large screens, two on medium and one on small. The user turns them on or off with a control next to List and Board, which only works in the list view. The choice is remembered on this computer, and the number of columns follows the room the panel really has",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "A recorded decision, such as \"You confirmed the Spec\", shows as a green success message at the top of the job details, with an icon and what happens next, so it is clear at a glance that it was accepted. Asking for changes and answers that were not delivered look different",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-8",
+          "title": "\"Next decision\" closes the current job and opens the next one in its place, so after ten answers there is one job to close. Back still returns to the previous job",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-9",
+          "title": "Specs and plans show related items, such as estimates, files and requirements, as bullet points instead of a line separated by commas",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
@@ -489,6 +507,14 @@
             "P-1"
           ],
           "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "An autonomous run merges by itself when automatic merging is turned on in the project settings. The user is asked to merge only when the job does not run autonomously or the setting is off. The start of the run, the Spec and the Plan say which of the two applies and where to change it",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
         }
       ]
     },
@@ -601,6 +627,44 @@
           "title": "Optional: a notification when a job starts to need the user, at most one per question. A switch on the panel's Settings page turns it on or off at any time; it starts off",
           "dependsOn": [
             "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-17",
+      "title": "Answer once, in the panel or in the chat, and the agent carries on (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "An answer given in the panel also closes the matching question card in OpenChamber, and an answer given there shows in the panel. The same decision never has to be answered twice, and only the card for that exact decision is closed",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "A chat that is paused on its own question card picks up an answer given in the panel by itself, instead of leaving it at \"Saved. Not picked up yet\"",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Send to chat button on every job in the lists whose answer was not picked up yet, so it can be sent again without opening the job. Sending twice never applies an answer twice",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Send when free holds several messages: they are listed, can be removed one by one, and go out together in one message once the chat is free. If the chat changes or a message is out of date, the panel says so and does not send that one",
+          "dependsOn": [
+            "P-3"
           ],
           "stories": []
         }
