@@ -1,0 +1,71 @@
+# Documentation Guidelines
+
+## Where documentation goes
+
+| What | Path |
+| --- | --- |
+| Feature (spec + plan) | `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/` |
+| Fixes and releases | `CHANGELOG.md` |
+| Guides | `docs/guides/` |
+| Principles | `docs/constitution.md` |
+| Changelog | `CHANGELOG.md` |
+
+## Features
+
+Follow the maintainer change loop in `AGENTS.md` for feature documentation and GitHub Issues.
+
+The [requirement-only planning exception](#requirement-only-planning-exception) takes precedence over the spec-first sequence below for `/nitm:plan`, `/nitm:tasks` and `/nitm:assign-tasks` without a specification.
+
+**Required Files** (subject to the [requirement-only planning exception](#requirement-only-planning-exception) and the separate [supplied-task exception](#supplied-task-exception)): `spec.md` and `plan.md` in `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/`. Otherwise create them before implementation (`/nitm:specify`, then `/nitm:plan`; templates `templates/feature-spec.template.md` and `templates/feature-plan.template.md`) and keep them current.
+
+## Fixes
+
+Follow the maintainer change loop in `AGENTS.md`; update `CHANGELOG.md` for releases, breaking changes, new features and critical fixes.
+
+Before adding a changelog entry, writing an ADR or deprecating something, read [documentation-reference](documentation-reference.md).
+
+## Quality and upkeep
+
+- [ ] Clear, concise Markdown following project conventions, with diagrams where they help
+- [ ] Code examples tested and working; links valid
+- [ ] Metadata present (dates, status, links)
+- [ ] Documentation reviewed by at least one other person
+- [ ] Related docs linked (from code comments too), no duplicates, one documentation type per folder
+- [ ] Quarterly: audit feature docs for accuracy. Each release: update the changelog and version documentation
+
+## Pre-Commit Documentation Gate
+
+**⚠️ MANDATORY: Documentation MUST be written or updated BEFORE committing code. This is a hard requirement — no commit should land without the corresponding docs entry.**
+
+### Requirement-Only Planning Exception
+
+For `/nitm:plan` without an existing specification, preserve the original supplied requirements and acceptance criteria in `plan.md` under **Requirements Source** and **Acceptance Criteria**; do not require or create `spec.md`. `/nitm:tasks` and `/nitm:assign-tasks` consume that plan source when no specification exists; keep acceptance criteria out of the slim task checklist. This exception overrides the spec prerequisite and mandatory spec-first sequence above and in the documentation checklist only for these planning artifacts. It does not authorize implementation, replace artifact review, waive required human approvals, or change any other documentation duties. The separate implementation-command supplied-task exception remains unchanged.
+
+### Factory Plan-Only Exception
+
+For a Factory job on the plan-only route, when supported by the configured factory skill and selected at Intake, the job's `plan.md` carries the supplied requirements under **Requirements Source** and **Acceptance Criteria**, and no `spec.md` is written. This overrides the spec prerequisite and the spec-first sequence, here and in the checklist, only for that job's feature folder. It changes no other documentation duty, no approval gate, and not the spec route.
+
+### Supplied-Task Exception
+
+For changes made by the `implement`, `implement-feature` and `implement-fixes` commands only, the task supplied to the command replaces the spec and plan prerequisites. Do not create or require `spec.md` or `plan.md` (feature folders or complex fix folders) unless the user asks for them. This exception covers only the spec and plan items below. Every other applicable item still applies.
+
+### Pre-Commit Checklist
+
+Before running `git commit`, verify ALL items that apply to your change:
+
+**All changes:**
+
+- [ ] **Features**: `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/spec.md` exists and reflects the current implementation
+- [ ] **Features**: `docs/features/{{ISSUE_ID}}-{{FEATURE_NAME}}/plan.md` is updated if scope changed
+- [ ] **Breaking changes**: `CHANGELOG.md` updated
+- [ ] **README is accurate** — If setup steps, commands, or env vars changed, `README.md` is updated
+
+If any applicable item is missing, **write the documentation first, then commit**.
+
+## Agent duties
+
+- Read the existing spec before writing code. Unless an exception applies, if no spec exists, create one from `templates/feature-spec.template.md` and confirm scope before proceeding.
+- Keep docs in step with decisions, check them against the final code, and commit them with the code.
+- Follow the small-fix rule and maintainer change loop in `AGENTS.md`.
+- Commits reference relevant feature documents and the issue. PR descriptions link the docs, note breaking changes and list the docs updated.
+- Code review checks that the docs are present and accurate. Before merging, confirm the changelog covers user-facing and breaking changes.

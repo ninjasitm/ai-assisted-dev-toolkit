@@ -1,0 +1,209 @@
+{
+  "retired": [
+    {
+      "path": ".agents/skills/factory/references",
+      "reason": "Maintainer wrapper uses shipped Factory files under src/repo",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".agents/skills/factory/roles",
+      "reason": "Maintainer wrapper uses shipped Factory files under src/repo",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".agents/skills/factory/templates",
+      "reason": "Maintainer wrapper uses shipped Factory files under src/repo",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".agents/skills/logging",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "docs/api",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "docs/architecture",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "docs/fixes",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/agents-snippets/admin-portal.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/agents-snippets/api-specialist.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/agents/admin-portal.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/agents/api-specialist.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules-snippets/api-server.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules-snippets/core-libraries.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules-snippets/logging.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules-snippets/server-client-separation.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules/api-server.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules/core-libraries.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules/logging.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".claude/rules/server-client-separation.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/agents/admin-portal.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/agents/api-specialist.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/rules/api-server.mdc",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/rules/core-libraries.mdc",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/rules/logging.mdc",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".cursor/rules/server-client-separation.mdc",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/agents/admin-portal.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/agents/api-specialist.agent.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/instructions/api-server.instructions.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/instructions/core-libraries.instructions.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/instructions/logging.instructions.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".github/instructions/server-client-separation.instructions.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/agents/admin-portal.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/agents/api-specialist.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/rules/api-server.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/rules/core-libraries.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/rules/logging.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": ".opencode/rules/server-client-separation.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "templates/complex-fix-plan.template.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "templates/complex-fix-spec.template.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "templates/monthly-fix-log.template.md",
+      "reason": "Not needed for this toolkit repository",
+      "date": "2026-12-29"
+    },
+    {
+      "path": "DEPLOY.md",
+      "reason": "This repository deploys nothing; publishing and releases require explicit approval",
+      "date": "2026-12-29"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+# Bootstrap: OpenCode
+
+Every confirmed OpenCode use, after the version preflight in `bootstrap.md` or `bootstrap-patch.md` passes. Run the native checks and the Ponytail check; the other sections apply when their subject does.
+
+## Native V2
+
+Follow the official V2 [migration](https://opencode.ai/v2/docs/migrate-v1), [config](https://opencode.ai/v2/docs/config), [agents](https://opencode.ai/v2/docs/agents) and [plugins](https://opencode.ai/v2/docs/build/plugins) docs. The published schema may describe V1: neither it nor a V1 API fetch validates V2. Plural keys are intentional.
+
+- Use `agents` (JSON `system` or Markdown bodies), ordered `permissions` (`action`/`resource`/`effect`, `shell`/`subagent`, last match wins), `commands` with `subagent`, `plugins` as `{ "package": "…", "options": {} }`, `skills` as directory-path arrays, and `mcp.servers` with inverse `disabled` and `timeout.catalog`/`timeout.execution`.
+- Back up V1 before conversion; converted files are incompatible with V1. Merge, don't clobber models, providers or user-global plugins. Only with approval, merge `"plugins": ["oh-my-opencode-slim@3.0.0"]` locally. Slim's separate strict schema keeps `prompt`, `permission` and `variant`: do not host-migrate it or silently upgrade the separate external starter.
+- **Ponytail check:** `@dietrichgebert/ponytail` is installed globally by the operator. Check that it is; if not, tell the operator to install it globally. Never add, register or pin it in project config, and bundle or port no local source.
+- Keep `opentmux` commented as V1-only. No API ports or bridges; runtime integration is untested.
+- Ambient `AGENTS.md` works. `instructions` entries load only when the runtime injects them (OpenChamber does; other hosts may not), so write explicit "Read and follow" wrappers. `@refs` are ordinary text: read referenced files explicitly. Set no temperature; the runner sends none. Preserve `lsp: true`; use project lint, typecheck and compiler commands (no V2 LSP diagnostics).
+- `--env opencode` supplies minimal shared references without activating other harnesses. Activate on the next run or restart, and report only checks actually run on installed V2.
+
+**Ponytail pre-activation cleanup (when any such file exists):**
+
+1. Do it in this bootstrap flow: inspect `.opencode/plugins/ponytail.js`, `.opencode/plugins/ponytail.mjs`, and `.opencode/plugins/ponytail.ts`. Verify obsolete toolkit ownership from contents/provenance, not filename alone. Preserve unrelated and custom plugins and global config.
+2. Back up the local config and the verified obsolete copies, obtain explicit removal approval, then remove ONLY those copies.
+3. If any copy's ownership or safe removal is unverified, or removal approval is denied, **STOP OpenCode activation and migration completion**; leave `.toolkit-version` unchanged and report blocked. Proceed/restart only after this gate passes.
+
+In a guided patch, plan this cleanup in the write set and apply it only after backup and approval.
+
+## Global-mode exception
+
+Only in confirmed OpenCode global mode, the CLI may perform the previewed global actions below; the Completion Contract's prohibition remains in force for project mode and all other actions. Portable items live in `~/.config/opencode` only; a differing `XDG_CONFIG_HOME` is refused. Bootstrap `issue-tracker`, `logging`, `project-documentation`, and project inputs locally; recommended extra skills remain local. OpenCode's native resolution decides which copy loads; do not change placement or configuration to override it. Leave the `.agents/skills` config entry and folder untouched for resolution.
+
+Read and follow the Global-mode review and migration section below before applying global changes. Apart from the setup-plugin step, the CLI never edits OpenCode config; the agent proposes only the individually approved changes described there. Project agent permission calibration and the pinned Slim and plugin steps remain project-only, never global.
+
+## Global-mode review and migration
+
+- Select `--mode <project|global>` explicitly or use the saved mode; use `--global-update` to include global content in a global-mode patch or upgrade. Preview global writes and mode switches with `--dry-run`; obtain approval for the exact plan and apply the same invocation with `--expect <token>`. This also applies to `install --expect`, including `--force`. Global changes affect every OpenCode project of this user. A stale token requires a new preview, review, and approval. The CLI rechecks before writes and keeps backups; editors and other tools do not honor its lock, so this is not an atomic update guarantee. On interruption use a new preview and token; if recovery stops, preserve content and follow the reported backups and manual lock guidance.
+- Before apply, compare each held customized global unit with the incoming version, read the full incoming plan including related skills, and propose a merge. Ask the user about every unresolved contradiction; review reduces missed contradictions but cannot guarantee finding them all. Apply nothing for that unit before its explicit approval. After approval, preview `global resolve <item> --merge <dir|file> --dry-run` or `global resolve <item> --keep-mine --dry-run`, review its token and apply the same choice with `--expect <token>`. A skill merge is a directory containing the complete approved toolkit-owned portion; a settings merge is a file. The incoming version becomes the baseline, never the merge. Never copy customized global content into a project, tracked file, or hosted service.
+- Apart from an approved setup-plugin entry, the CLI never edits global or project OpenCode config. Propose global `lsp: true` and the optional `instructions` entry for the four global rules one key at a time. For each key, obtain separate approval, back up the config, and recheck its hash immediately before writing; stop and re-propose if it changed. Preserve models, providers, credentials, MCP servers, plugins, policies, and existing permission rules. Preserve `lsp: true` without claiming LSP works; it appeared inactive on OpenCode v2.4.3. OpenCode accepts the rules entry as config, but delivery to the model is unverified and retained project rules may duplicate the guidance. Never change the `.agents/skills` config entry or folder to influence resolution.
+- For an excluded or retired skill still available globally, optionally offer one project OpenCode `skill` deny rule per skill ID, only with separate opt-in approval, backup, and hash recheck before writing; preserve existing rules and policies. A later rule can override it; the permission decision was observed on OpenCode v2.4.3, but hiding the skill from the model was not verified. A Factory skill deny does not hide its global command or settings. Record only toolkit-added project deny rules in `.nitm/toolkit.json` under `denyRules`, preserving other fields. `doctor` lists recorded rules. Offer removal only for a recorded unchanged rule when the skill is no longer excluded or its global copy no longer exists; otherwise keep it. Removal also requires approval, backup, and recheck.
+- Before any folder removal, check references and propose fixes; preserve the folder if removal or fixes are not approved.
