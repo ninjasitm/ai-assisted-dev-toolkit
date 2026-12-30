@@ -1083,7 +1083,8 @@ function chooseSource(cwd, tools) {
     : `Could not check npm for ${spec} (offline?), so it may or may not be published.`);
   const names = tools.map((t) => t.name).join(' and ');
   info(`${names} can load this package's own folder instead: ${PKG_ROOT}`);
-  info('It runs from there, on this computer only: changes your OpenCode config (don\'t commit that entry) and .claude/settings.local.json.');
+  const files = { opencode: 'your OpenCode config', claude: '.claude/settings.local.json' };
+  info(`This works only on this computer, for this project. Changes ${tools.map((t) => files[t.id]).join(' and ')}.${tools.some((t) => t.id === 'opencode') ? ' Don\'t commit the OpenCode entry.' : ''}`);
   info(`Undo: npx ${PKG_NAME} patch --setup-plugin none.`);
   if (state === 'missing') {
     return { published: [], folder: guided.yes(`Use the local folder for ${names}?`) ? tools : [] };
@@ -1118,10 +1119,10 @@ function pluginStep(cwd, flags, selection, out) {
     if (missing.length) {
       const files = { opencode: 'your OpenCode config', claude: '.claude/settings.json' };
       info(`Setup plugin: adds one setup skill and runs its code in ${missing.map((t) => t.name).join(' and ')}.`);
-      info(`Changes ${missing.map((t) => files[t.id]).join(' and ')} (answer "all": your user settings). Undo: ${run} patch --setup-plugin none.`);
+      info(`Changes ${missing.map((t) => files[t.id]).join(' and ')} (answer "all": your user settings). Undo: ${run} patch --setup-plugin none (after "all": ${undoForAll(missing.map((t) => t.id))}).`);
     }
     if (missing.some((t) => t.id === 'claude')) info(`A published ${packageVersion()} reaches Claude Code from the toolkit's GitHub default branch, whose version may differ.`);
-    if (offerHooks) info(`Hooks check workflow steps, deliver app answers at once and show notices. They work in ${hookTools.map((t) => t.name).join(' and ')} only. Changes .nitm/toolkit.json. Undo: hooks off.`);
+    if (offerHooks) info(`Hooks check workflow steps, deliver app answers at once and show notices. They work in ${hookTools.map((t) => t.name).join(' and ')} only. Changes .nitm/toolkit.json. Undo: ${run} hooks off.`);
     const question = missing.length
       ? `Add the NITM setup plugin to this project for ${missing.map((t) => t.name).join(' and ')}${offerHooks ? ' and turn on hooks' : ''}?`
       : 'For this project, turn on hooks?';
@@ -1135,7 +1136,6 @@ function pluginStep(cwd, flags, selection, out) {
       const register = (tools, scope, spec) => attempt(out, 'setup plugin', `${run} patch --setup-plugin ${scope}`, () => {
         if (!tools.length) return;
         const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: scope }, { exclude: selection.exclude, only: tools.map((t) => t.id) }, spec);
-        describePlugin(cwd, planned);
         const registered = applySetupPlugin(cwd, planned, new Map());
         added.push(...registered.results.filter((r) => r.ok && !r.skipped).map((r) => r.id));
         if (registered.results.some((r) => !r.ok)) throw new Error('see above');
@@ -1170,7 +1170,6 @@ function pluginStep(cwd, flags, selection, out) {
     else {
       attempt(out, 'Codex setup plugin', `${run} patch --setup-plugin global --env codex`, () => {
         const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: 'global' }, { exclude: selection.exclude, only: ['codex'] });
-        describePlugin(cwd, planned);
         if (applySetupPlugin(cwd, planned, new Map()).results.some((r) => !r.ok)) throw new Error('see above');
         out.settled.add('plugin');
       });
@@ -1458,14 +1457,19 @@ function assertSetupPluginReviewed(planned, flags, token = planned && planned.to
 const addsHooks = (planned, results) => planned.hosts.some((host) => guided.PLUGIN_TOOLS[host.id]?.hooks
   && host.steps.some((step) => step.action === 'add') && (!results || results.some((r) => r.id === host.id && r.ok)));
 
+// `none` only removes this project's registration; one for all projects is undone with each tool's own command.
+const undoForAll = (ids) => ids.map((id) => setupPlugin.removeOwn(id, { global: { entry: setupPluginSpec() } })).join('; ');
+
 function describePlugin(cwd, planned) {
   setupPlugin.describe(planned, info);
   if (planned.hosts.some((h) => h.steps.some((s) => s.action === 'add'))) {
-    info(`  The plugin runs its code in each tool named above. Undo: npx ${PKG_NAME} patch --setup-plugin none.`);
+    const adding = planned.hosts.filter((h) => h.steps.some((s) => s.action === 'add'));
+    info(`  The plugin runs its code in each tool named above. Undo: ${planned.choice === 'global'
+      ? undoForAll(adding.map((h) => h.id)) : `npx ${PKG_NAME} patch --setup-plugin none`}.`);
   }
   if (!addsHooks(planned)) return;
   info(readConfigOrThrow(cwd)?.hooks === false ? '  Hooks: off, as saved; they stay off.'
-    : '  Hooks will be turned on for this project ("hooks off" turns them off).');
+    : `  Hooks will be turned on for this project ("npx ${PKG_NAME} hooks off" turns them off).`);
 }
 
 // Runs after setup has written its files. A failure here is reported per tool and never undoes setup.
@@ -1488,7 +1492,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
       if (st.kind !== 'file' || !st.buf.equals(content)) {
         write(CONFIG_KEY, content, st);
         changed = true;
-        if (hooksOn) info('Hooks: on for this project. Turn them off with: npx ' + PKG_NAME + ' hooks off');
+        if (hooksOn) info('Hooks: on for this project.');
       }
     }
     if (results.some((r) => !r.ok)) {

@@ -465,7 +465,7 @@ test('each question says first what runs, what changes and how to undo it', (t) 
   fs.mkdirSync(path.join(f.home, '.config', 'openchamber'), { recursive: true });
   const { out } = run(f, 'y\nn\nn\nn\nn\n');
   const before = (question) => out.slice(out.indexOf(APPLY), out.indexOf(question));
-  assert.match(before(PLUGIN), /runs its code in OpenCode and Claude Code[\s\S]*\.claude\/settings\.json[\s\S]*Undo:[\s\S]*Undo: hooks off/);
+  assert.match(before(PLUGIN), /runs its code in OpenCode and Claude Code[\s\S]*\.claude\/settings\.json[\s\S]*Undo:[\s\S]*Undo: npx nitm-ai-assisted-dev-toolkit hooks off/);
   assert.match(before(PR), /factory\/README\.md[\s\S]*Undo: [^\n]*auto-pr off/);
   assert.match(before(RETRO), /Retro reports:[^\n]*factory\/README\.md\. Undo:/);
   assert.match(before(PANEL), /full account access\. Undo:/);
@@ -482,4 +482,38 @@ test('without a terminal only what applies and is not set is suggested', (t) => 
   const file = path.join(f.project, 'factory', 'README.md');
   fs.writeFileSync(file, f.read('factory/README.md').replace('| RETRO | off |', '| RETRO | on |'));
   assert.ok(!f.cli(['patch'], ENV).out.includes('retro reports'));
+});
+
+test('a local record never claims a registration the user put at project scope', (t) => {
+  const f = fixture(t);
+  claude(f);
+  run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  const theirs = { markets: [{ name: 'nitm-tools', source: 'github', repo: 'ninjasitm/ai-assisted-dev-toolkit' }],
+    plugins: [{ id: 'nitm-setup@nitm-tools', version: '7.0.0', scope: 'project', projectPath: f.project }] };
+  fs.writeFileSync(path.join(f.stub, 'claude.json'), JSON.stringify(theirs));
+  const r = f.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  assert.deepEqual(claudeState(f), theirs, r.out);
+  assert.match(r.out, /Claude Code[^\n]*Left in place/);
+});
+
+test('registering for all projects names the undo that removes it, and nothing is repeated after the answer', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const r = run(f, 'y\nall\nn\n');
+  const before = r.out.slice(0, r.out.indexOf(PLUGIN));
+  assert.match(before, new RegExp(`opencode plugin remove ${SPEC.replace(/\./g, '\\.')}[^\\n]*claude plugin uninstall nitm-setup@nitm-tools --scope user`));
+  const after = r.out.slice(r.out.indexOf(PLUGIN));
+  assert.ok(!/runs its code|Undo: [^\n]*setup-plugin|hooks off/.test(after.slice(0, after.indexOf('Left for you'))), r.out);
+  assert.match(after, /Setup plugin, OpenCode: registered \(global\)/);
+  const flag = fixture(t).cli(['patch', '--setup-plugin', 'global', '-y'], ENV);
+  assert.match(flag.out, /Undo: opencode plugin remove /);
+  assert.ok(!/Undo: [^\n]*setup-plugin none/.test(flag.out), flag.out);
+});
+
+test('the local-folder question names only the selected tool and says it is for this project', (t) => {
+  const f = fixture(t);
+  const r = run(f, 'y\nall\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  const line = r.out.split('\n').find((l) => l.includes('only on this computer, for this project'));
+  assert.match(line, /Changes your OpenCode config\. Don't commit/, r.out);
+  assert.ok(!line.includes('settings.local.json'), line);
 });

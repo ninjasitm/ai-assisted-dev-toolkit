@@ -349,7 +349,8 @@ function inspectClaude(ctx) {
   const added = ourFolderMarket(record, market);
   const ourInstall = (p) => p.id === PLUGIN && p.scope === 'local' && here(p);
   const local = added && plugins.some(ourInstall);
-  state.project.removable = local || mine.some((p) => p.scope === 'project' && here(p));
+  // With a record, only what matches its source and scope is ours; a project-scope install made since is the user's.
+  state.project.removable = record ? local : mine.some((p) => p.scope === 'project' && here(p));
   if (state.project.present) state.project.current = local === isFolder(ctx.spec);
   if (local) {
     state.project.local = true;
@@ -679,7 +680,8 @@ function apply(ctx, planned) {
         if (step.action === 'add' ? !(after.present && after.current) : after.present) {
           throw new Error(`the ${step.scope} ${step.action} is not visible on read-back`);
         }
-        if (host.id === 'claude' && step.action === 'remove' && step.scope === 'project') recordLocal(ctx.cwd, 'claude', null);
+        // Removed, or replaced by a project-scope install of this installer: the folder record is done.
+        if (host.id === 'claude' && step.scope === 'project' && (step.action === 'remove' || !isFolder(ctx.spec))) recordLocal(ctx.cwd, 'claude', null);
         // Ownership follows who registered it: moving the version of an entry that was there changes nothing.
         if (step.scope === 'project') result.record = step.action === 'remove' ? false : host.state.project.present ? undefined : true;
         done.push(`${step.action === 'add' ? 'registered' : 'removed'} (${step.scope})`);
@@ -766,6 +768,6 @@ function status(ctx, selected) {
 }
 
 module.exports = {
-  CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status,
+  CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status, removeOwn,
   recordedHosts, refreshEntry, globalUpdateHint, projectWrites,
 };
