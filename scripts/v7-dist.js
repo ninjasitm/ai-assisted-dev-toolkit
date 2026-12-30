@@ -55,6 +55,19 @@ function build({ source, output, goVersion, revision }) {
   return digest(bytes);
 }
 
+function parseManifest(bytes) {
+  const manifest = JSON.parse(bytes);
+  if (manifest?.schema !== 1 || !/^go\d+\.\d+(?:\.\d+)?$/.test(manifest.goVersion) ||
+      !/^[0-9a-f]{40}$/.test(manifest.sourceRevision) || !Array.isArray(manifest.artifacts) ||
+      manifest.artifacts.length !== targets.length) throw new Error('Invalid manifest');
+  for (let i = 0; i < targets.length; i++) {
+    const entry = manifest.artifacts[i];
+    if (!entry || entry.target !== targets[i] || entry.file !== filename(targets[i]) ||
+        !/^[0-9a-f]{64}$/.test(entry.sha256)) throw new Error('Invalid artifact entry');
+  }
+  return manifest;
+}
+
 // `only` names the one target a trimmed bundle holds (the OpenChamber panel zip): the manifest and
 // its pin are unchanged, the folder has exactly that artifact and it is checked like the others.
 function verify({ directory, manifestSha256, only }) {
@@ -66,14 +79,8 @@ function verify({ directory, manifestSha256, only }) {
   if (JSON.stringify(fs.readdirSync(directory).sort()) !== JSON.stringify(expected)) throw new Error('Unexpected release inventory');
   const bytes = fs.readFileSync(path.join(directory, manifestName));
   if (digest(bytes) !== manifestSha256) throw new Error('Manifest digest mismatch');
-  const manifest = JSON.parse(bytes);
-  if (manifest.schema !== 1 || !/^go\d+\.\d+(?:\.\d+)?$/.test(manifest.goVersion) ||
-      !/^[0-9a-f]{40}$/.test(manifest.sourceRevision) || !Array.isArray(manifest.artifacts) ||
-      manifest.artifacts.length !== targets.length) throw new Error('Invalid manifest');
-  for (let i = 0; i < targets.length; i++) {
-    const entry = manifest.artifacts[i];
-    if (!entry || entry.target !== targets[i] || entry.file !== filename(targets[i]) ||
-        !/^[0-9a-f]{64}$/.test(entry.sha256)) throw new Error('Invalid artifact entry');
+  const manifest = parseManifest(bytes);
+  for (const entry of manifest.artifacts) {
     if (only && entry.target !== only) continue;
     const file = path.join(directory, entry.file);
     if (!fs.lstatSync(file).isFile() || digest(fs.readFileSync(file)) !== entry.sha256) {
@@ -111,4 +118,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { build, verify, checkPackage, checkRuntimeAssets, runtimeFiles, targets, filename, manifestName };
+module.exports = { build, verify, parseManifest, checkPackage, checkRuntimeAssets, runtimeFiles, targets, filename, manifestName };

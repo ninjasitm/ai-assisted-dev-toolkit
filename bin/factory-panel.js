@@ -24,14 +24,15 @@ const STATIC = [
   ...['mermaid.tiny.js.gz', 'LICENSE-mermaid.txt'].map((file) => [`service/${file}`, `internal/factoryui/web/vendor/${file}`]),
 ];
 
-const dataDir = () => process.env.OPENCHAMBER_DATA_DIR ||
-  path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'openchamber');
+const dataDir = () => path.isAbsolute(process.env.OPENCHAMBER_DATA_DIR || '') ? process.env.OPENCHAMBER_DATA_DIR
+  : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'openchamber');
+const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // Only read named files below the selected data directory, never OpenChamber's registry.
 function panelState(data = dataDir()) {
   try {
     const { createReader } = require('./doctor-reader.js');
-    const reader = createReader(data, { maxBytes: MAX_ZIPPED });
+    const reader = createReader(data, { maxBytes: MAX_UNPACKED });
     const read = (file) => {
       const found = reader.read(`extensions/nitm-factory/${file}`);
       if (found.kind !== 'file' || found.nlink !== 1 || !found.buf.length) throw new Error('Panel file unavailable');
@@ -43,13 +44,17 @@ function panelState(data = dataDir()) {
         openchamber?.id !== 'nitm-factory') return 'missing';
     const shipped = fs.readFileSync(path.join(ROOT, STATIC[0][1]));
     const order = require('./cli.js').compareVersions(version, JSON.parse(shipped).version);
+    // A newer panel may legitimately use a different layout; don't offer a downgrade.
+    if (order > 0) return 'current';
     const pin = read(PIN);
-    if (!/^[a-f0-9]{64}\n$/.test(pin.toString())) return 'missing';
-    const target = engineMod.hostTarget();
-    if (!target || reader.stat(`extensions/nitm-factory/bin/nitm-engine/${require('../scripts/v7-dist.js').filename(target)}`).kind !== 'file') return 'missing';
-    JSON.parse(read('bin/nitm-engine/manifest.json'));
+    const manifest = read('bin/nitm-engine/manifest.json');
+    if (pin.toString() !== `${sha256(manifest)}\n`) return 'missing';
+    const { parseManifest } = require('../scripts/v7-dist.js');
+    const artifact = parseManifest(manifest).artifacts.find(({ target }) => target === engineMod.hostTarget());
+    if (!artifact || sha256(read(`bin/nitm-engine/${artifact.file}`)) !== artifact.sha256) return 'missing';
     const gzip = read('service/toolkit.json.gz');
-    if (gzip[0] !== 0x1f || gzip[1] !== 0x8b || !/^[a-f0-9]{64}\n$/.test(read('service/toolkit.sha256').toString())) return 'missing';
+    if (gzip.length > MAX_ZIPPED || gzip[0] !== 0x1f || gzip[1] !== 0x8b ||
+        read('service/toolkit.sha256').toString() !== `${sha256(gzip)}\n`) return 'missing';
     let differs = !installed.equals(shipped);
     for (const [file, source] of STATIC.slice(1)) {
       const bytes = read(file);
@@ -142,7 +147,7 @@ function layout() {
   return [
     ...STATIC.map(([file, source]) => [file, read(source)]),
     ['service/toolkit.json.gz', compressed],
-    ['service/toolkit.sha256', Buffer.from(`${crypto.createHash('sha256').update(compressed).digest('hex')}\n`)],
+    ['service/toolkit.sha256', Buffer.from(`${sha256(compressed)}\n`)],
     ...[PIN, 'bin/nitm-engine/manifest.json']
       .filter((file) => fs.existsSync(path.join(ROOT, file)))
       .map((file) => [file, read(file)]),
@@ -167,7 +172,7 @@ function checkPanel(files) {
 
 function archive(engine) {
   const program = fs.readFileSync(engine.file);
-  if (crypto.createHash('sha256').update(program).digest('hex') !== engine.sha256) {
+  if (sha256(program) !== engine.sha256) {
     throw new engineMod.EngineIntegrityError('Engine integrity check failed: it changed after verification. Nothing was written.');
   }
   const files = [...layout(), [`bin/nitm-engine/${path.basename(engine.file)}`, program]];

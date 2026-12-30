@@ -114,10 +114,30 @@ test('panel state is read-only, version-aware, and compares same-version bytes b
   const originalPin = fs.readFileSync(pin);
   const original = fs.readFileSync(manifest);
   assert.equal(panelState(data), 'current');
-  fs.writeFileSync(path.join(installed, 'service/toolkit.json.gz'), zlib.gzipSync('other gzip'));
+  const gzip = path.join(installed, 'service/toolkit.json.gz');
+  const compressed = zlib.gzipSync(zlib.gunzipSync(fs.readFileSync(gzip)), { level: 1 });
+  fs.writeFileSync(gzip, compressed);
+  assert.equal(panelState(data), 'missing');
+  fs.writeFileSync(path.join(installed, 'service/toolkit.sha256'), `${sha(compressed)}\n`);
   assert.equal(panelState(data), 'current');
-  fs.writeFileSync(pin, `${'f'.repeat(64)}\n`);
+  const engineManifest = path.join(installed, 'bin/nitm-engine/manifest.json');
+  const originalManifest = fs.readFileSync(engineManifest);
+  const engine = path.join(path.dirname(engineManifest), dist.filename(hostTarget()));
+  const originalEngine = fs.readFileSync(engine);
+  for (const bytes of ['', 'wrong engine']) {
+    fs.writeFileSync(engine, bytes);
+    assert.equal(panelState(data), 'missing');
+  }
+  fs.writeFileSync(engine, originalEngine);
+  fs.writeFileSync(engineManifest, '{}');
+  assert.equal(panelState(data), 'missing');
+  fs.writeFileSync(pin, `${sha('{}')}\n`);
+  assert.equal(panelState(data), 'missing');
+  const otherManifest = JSON.stringify({ ...JSON.parse(originalManifest), sourceRevision: 'f'.repeat(40) });
+  fs.writeFileSync(engineManifest, otherManifest);
+  fs.writeFileSync(pin, `${sha(otherManifest)}\n`);
   assert.equal(panelState(data), 'older');
+  fs.writeFileSync(engineManifest, originalManifest);
   fs.writeFileSync(pin, originalPin);
   fs.appendFileSync(path.join(installed, 'panel/main.js'), '\n// another build\n');
   assert.equal(panelState(data), 'older');
@@ -132,10 +152,24 @@ test('panel state is read-only, version-aware, and compares same-version bytes b
   fs.rmSync(panel, { recursive: true });
   fs.symlinkSync(path.join(packed(), 'extensions/factory/panel'), panel, 'junction');
   assert.equal(panelState(data), 'missing');
+  fs.rmSync(panel, { recursive: true });
+  fs.rmSync(path.join(installed, 'bin'), { recursive: true });
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), version: '8.0.0' }));
+  assert.equal(panelState(data), 'current', 'a newer release may reorganize its files');
   fs.rmSync(installed, { recursive: true });
   fs.symlinkSync(path.join(packed(), 'extensions/factory'), installed, 'junction');
   assert.equal(panelState(data), 'missing');
   assert.equal(fs.existsSync(path.join(data, 'extensions.json')), false);
+});
+
+test('only an absolute OpenChamber data directory overrides the private fallback', () => {
+  for (const [input, expected] of [['relative/path', path.join(ENV.XDG_CONFIG_HOME, 'openchamber')], [HOME, HOME]]) {
+    const r = spawnSync(process.execPath, ['-p', 'require("./bin/factory-panel.js").dataDir()'], {
+      cwd: ROOT, env: { ...ENV, OPENCHAMBER_DATA_DIR: input }, encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), expected);
+  }
 });
 
 test('the zip is the extension with its engine for this computer, within OpenChamber limits', { skip }, (t) => {
