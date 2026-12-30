@@ -226,6 +226,12 @@
           "title": "No job for questions, research, reviews, docs, typos and version bumps, or when the person says to do it directly. A job never widens permissions: merging, pull requests and deployments follow the project's settings as before",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "The roadmap follows the jobs, at fixed moments written into the job's steps. Confirming the spec, or the plan when there is no spec, links the feature to its roadmap item and marks the item active. A merged job with verified checks marks it delivered once all its phases are done. Abandoning a job sets it back to planned, unless other work on it is open or merged. The order, titles and target versions only change when the user asks",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
