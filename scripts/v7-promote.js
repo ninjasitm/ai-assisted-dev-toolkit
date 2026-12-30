@@ -518,6 +518,13 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
     pending.delete(cell);
     const files = recordRun(run, digest);
     checkIdentity(run, cell, mode, version, commit, packageDigest, files);
+    if (mode === 'scripted') {
+      const score = files.get('private/score.json');
+      let verdict;
+      try { verdict = score && strictJson(score.toString('utf8'))?.verdict; } catch {}
+      need(verdict === 'PASS',
+        `Sealed score verdict is not PASS for ${cell} (${run}).`);
+    }
     need(mode !== 'paid' || files.has('private/attempt.json'),
       `Missing sealed attempt.json for ${cell} (${run}).`);
     if (files.has('private/attempt.json')) {
@@ -694,9 +701,17 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
           const attemptBytes = files.get('private/attempt.json'), scoreBytes = files.get('private/score.json');
           need(attemptBytes && scoreBytes, `Missing sealed earlier paid attempt ${run}.`);
           const saved = strictJson(attemptBytes.toString('utf8')), score = strictJson(scoreBytes.toString('utf8'));
+          const opens = ledger.get(run) || [];
+          need(opens.length && opens.every(entry =>
+            entry.toolkit?.version === identity.toolkit.version &&
+            entry.toolkit.commit === identity.toolkit.commit && entry.toolkit.digest === identity.toolkit.digest &&
+            entry.case === identity.case && entry.tier === identity.tier && entry.repeat === identity.repeat &&
+            identityFields.every(k => hex(saved.identity?.[k], 64) && entry.identity?.[k] === saved.identity[k]) &&
+            hex(saved.digest, 64) && entry.digest === saved.digest),
+          `Missing or inconsistent ledger for earlier paid attempt ${run}.`);
           need(listed.commit === identity.toolkit.commit && listed.case === identity.case &&
             listed.outcome === score.verdict &&
-            saved.identity?.toolkit === identity.toolkit.digest && saved.cost &&
+            saved.cost &&
             amounts.every(k => amount(saved.cost[k]) && saved.cost[k] === listed.cost[k]) &&
             Number.isSafeInteger(saved.cost.tokens) && Number.isSafeInteger(saved.cost.calls),
           `Mismatched earlier paid attempt ${run}.`);

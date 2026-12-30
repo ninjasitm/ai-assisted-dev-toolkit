@@ -18,6 +18,8 @@ const cell = r => `${r.file} ${r.tier} #${r.repeat}`;
 const cells = ['case-one opus #1', 'case-three haiku #1', ...paidRuns.map(cell)];
 const scriptedCells = ['case-one scripted-model #1', 'case-three scripted-model #1', ...scriptedRuns.map(cell)];
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
+const packageDigest = 'b'.repeat(64);
+const sourceDigest = '9'.repeat(64);
 const runName = (kind, index) => `${kind}-20260101000000000-${String(index + 2).padStart(6, '0')}`;
 const goFromEnv = process.env.NITM_GO;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -37,18 +39,19 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
     : [{ file: 'case-one', tier: 'scripted-model', repeat: 1 }, { file: 'case-three', tier: 'scripted-model', repeat: 1 }];
   const selected = kind === 'paid' ? samplePaid : scriptedRuns;
   const baselineCells = sample ? selected.slice(0, 2) : goldCells;
+  const toolkit = { version, commit, digest: packageDigest };
   baselineCells.forEach((item, index) => {
     const run = `${kind}-20260101000000000-00000${index}`, root = path.join(evidence, 'runs', run);
     const original = fs.readFileSync(path.join(reportFixtures, 'state/runs', run, 'evidence.json'));
     const manifest = JSON.parse(original);
     const audit = index === 0 ? digest(fs.readFileSync(path.join(evidence, 'audit', `${run}.json`))) : null;
-    const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) }, audit);
+    const identity = identityBytes(run, kind, item, toolkit, audit);
     write(path.join(root, 'private/identity.json'), identity);
     manifest.files.push(entry('private/identity.json', identity));
     if (kind === 'paid') {
       const paid = paidFiles(run, item, root, { usd: 0.1, tokens: 5, calls: 1 }, sample ? model : undefined);
       manifest.files = [...manifest.files.filter(f => !paid.some(p => p.path === f.path)), ...paid];
-    }
+    } else manifest.files.push(scriptedScore(root));
     manifest.files.sort((a, b) => a.path.localeCompare(b.path));
     const bytes = JSON.stringify(manifest);
     write(path.join(root, 'evidence.json'), bytes);
@@ -63,7 +66,7 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
   additional.forEach((item, index) => {
     const run = runName(kind, index);
     const prefix = path.join(evidence, 'runs', run);
-    const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) });
+    const identity = identityBytes(run, kind, item, toolkit);
     write(path.join(prefix, 'private/identity.json'), identity);
     const files = [entry('private/identity.json', identity)];
     if (sample && kind === 'paid') files.push(...paidFiles(run, item, prefix, { usd: 0.1, tokens: 5, calls: 1 }, model));
@@ -72,12 +75,13 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
       write(path.join(prefix, 'private/trace.jsonl'), payload);
       files.push(entry('private/trace.jsonl', payload));
       if (kind === 'paid') files.push(...paidFiles(run, item, prefix));
+      else files.push(scriptedScore(prefix));
     }
     files.sort((a, b) => a.path.localeCompare(b.path));
     const manifest = JSON.stringify({ schemaVersion: 1, run, files });
     write(path.join(prefix, 'evidence.json'), manifest);
     rows.push(`| PASS | ${item.file} | ${item.tier} | ${item.repeat} | ${kind} | - | [page](${run}.md) |`);
-    details.push(`| ${item.file} | ${item.tier} | ${item.repeat} | ${kind} | ${'b'.repeat(64)} | ${'d'.repeat(64)} | ${'e'.repeat(64)} | ${'f'.repeat(64)} | ${commit} | ${run} | - | - | - | ${digest(manifest)} |`);
+    details.push(`| ${item.file} | ${item.tier} | ${item.repeat} | ${kind} | ${sourceDigest} | ${'d'.repeat(64)} | ${'e'.repeat(64)} | ${'f'.repeat(64)} | ${commit} | ${run} | - | - | - | ${digest(manifest)} |`);
     audits.push(`| ${run} | 0 | 0 | - |`);
   });
   text = text.replace('2 PASS, 0 suite problems', `${additional.length + 2} PASS, 0 suite problems`)
@@ -112,14 +116,21 @@ function sealRun(state, run, files) {
   write(path.join(prefix, 'evidence.json'), manifest);
   return digest(manifest);
 }
+function scriptedScore(root) {
+  const file = 'private/score.json';
+  const bytes = JSON.stringify({ verdict: 'PASS', stop: null,
+    scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [] }, observed: { fail: [], missing: [] } });
+  write(path.join(root, file), bytes);
+  return entry(file, bytes);
+}
 function paidFiles(run, item, root, cost = { usd: 0, tokens: 0, calls: 0 }, model) {
-  const identity = { toolkit: 'b'.repeat(64), harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
+  const identity = { toolkit: sourceDigest, harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
   const suiteDigest = digest(JSON.stringify([...Object.values(identity), 'anthropic', item.tier]));
   const files = Object.entries({
     'private/attempt.json': { identity, digest: suiteDigest,
       replaces: null, retry: null, cost, uncertain: 0, latched: null,
-      caps: { usd: 5, tokens: 100, calls: 5, ms: 60000 }, suiteCaps: { usd: 5, tokens: 100, calls: 5 }, ms: 0 },
-    'private/score.json': { verdict: 'PASS', scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [],
+      caps: { usd: 5, tokens: 100, calls: 5, ms: 60000 }, suiteCaps: { usd: 5, tokens: 100, calls: 5, ms: 60000 }, ms: 0 },
+    'private/score.json': { verdict: 'PASS', stop: null, scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [],
       cost: { calls: cost.calls, inputTokens: cost.tokens, outputTokens: 0, costUsd: cost.usd, complete: true } },
     observed: { fail: [], missing: [] } },
     'private/observer-gaps.json': [],
@@ -193,7 +204,7 @@ function comparisonReport(commit, version, evidence) {
     write(path.join(prefix, 'evidence.json'), manifest);
     const paidRun = runName('paid', index);
     const paidPayload = Buffer.from('synthetic evidence\n');
-    const paidIdentity = identityBytes(paidRun, 'paid', item, { version, commit, digest: 'b'.repeat(64) });
+    const paidIdentity = identityBytes(paidRun, 'paid', item, { version, commit, digest: packageDigest });
     const paidManifest = JSON.stringify({ schemaVersion: 1, run: paidRun, files: [
       ...paidFiles(paidRun, item), entry('private/identity.json', paidIdentity), entry('private/trace.jsonl', paidPayload),
     ].sort((a, b) => a.path.localeCompare(b.path)) });

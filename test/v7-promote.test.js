@@ -269,8 +269,7 @@ const editJson = (files, name, change) => {
   files[key] = JSON.stringify(value);
 };
 
-// Copy the billed, sealed Sonnet fixture for the same cell, not a stand-in with missing traffic.
-function copySampleAttempt(scratch, from, to, edit) {
+function copySealedRun(scratch, from, to, edit) {
   const dir = path.join(scratch, 'runs', from);
   const manifest = fs.readFileSync(path.join(dir, 'evidence.json'));
   const files = Object.fromEntries(JSON.parse(manifest).files.map(({ path: name }) =>
@@ -282,7 +281,7 @@ function copySampleAttempt(scratch, from, to, edit) {
 function sampleReplacement({ scratch, report }, timeout) {
   const { run, cell } = currentSample;
   const replacementInputs = '1'.repeat(64);
-  const { digest: priorDigest } = copySampleAttempt(scratch, run, previousSample, files => {
+  const { digest: priorDigest } = copySealedRun(scratch, run, previousSample, files => {
     if (!timeout) return;
     editJson(files, 'score', score => {
       score.verdict = score.scored.verdict = 'NOT_RUN';
@@ -295,7 +294,7 @@ function sampleReplacement({ scratch, report }, timeout) {
     editJson(files, 'trace.sidecar', sidecar => sidecar.findings.push('driver_error'));
     files['private/trace.jsonl'] = files['private/trace.jsonl'].replace('"exit":0', '"exit":1');
   });
-  const { oldDigest, digest } = copySampleAttempt(scratch, run, run, files => {
+  const { oldDigest, digest } = copySealedRun(scratch, run, run, files => {
     editJson(files, 'attempt', attempt => {
       attempt.replaces = previousSample;
       if (timeout) attempt.retry = 'review_timeout';
@@ -330,29 +329,54 @@ function sampleReplacement({ scratch, report }, timeout) {
     .replace('| calls | 5 | 2 |', '| calls | 5 | 3 |'));
 }
 
-function earlierSampleAttempt({ scratch, report }, writeRow = row => row) {
-  const commit = '1'.repeat(40), toolkitDigest = '2'.repeat(64);
+function earlierSampleAttempt({ scratch, report }, writeRow = row => row, editOpen = open => open) {
+  const commit = '1'.repeat(40), packageDigest = '2'.repeat(64), sourceDigest = '3'.repeat(64);
   const { run } = currentSample;
-  copySampleAttempt(scratch, run, earlierRun, files => {
-    editJson(files, 'identity', identity => Object.assign(identity.toolkit, { commit, digest: toolkitDigest }));
+  const { digest: manifest } = copySealedRun(scratch, run, earlierRun, files => {
+    editJson(files, 'identity', identity => Object.assign(identity.toolkit, { commit, digest: packageDigest }));
     editJson(files, 'attempt', attempt => {
       const before = attempt.digest;
-      attempt.identity.toolkit = toolkitDigest;
+      attempt.identity.toolkit = sourceDigest;
       attempt.digest = sha256(JSON.stringify([...Object.values(attempt.identity), 'anthropic', 'sonnet']));
-      files['private/trace.jsonl'] = files['private/trace.jsonl'].replace(before, attempt.digest)
-        .replace('"exit":0', '"exit":1');
+      files['private/trace.jsonl'] = files['private/trace.jsonl'].replace(before, attempt.digest);
     });
     editJson(files, 'score', score => {
       score.verdict = 'FAIL';
       score.observed.fail = ['test_failed'];
     });
+    files['private/questions.json'] = JSON.stringify({ case: sampleRuns[1].file, exact: true, factory: true,
+      engineVersion: 7, history: [] });
   });
-  const ledger = path.join(scratch, 'content', `${sha256('3'.repeat(40))}.jsonl`);
-  const open = JSON.stringify({ t: 'open', run: earlierRun, mode: 'paid', real: true,
-    toolkit: { commit, digest: toolkitDigest }, p: '' });
-  write(ledger, `${open}\n`);
-  write(`${ledger}.head`, sha256(open));
-  const row = writeRow([earlierRun, commit, sampleRuns[1].file, 'FAIL', 0.1, 5, 1]);
+  const privateDir = path.join(scratch, 'runs', earlierRun, 'private');
+  const read = name => fs.readFileSync(path.join(privateDir, name));
+  const { case: caseId, tier, repeat, toolkit, audit } = JSON.parse(read('identity.json'));
+  const { identity, digest, cost, caps, suiteCaps, ms } = JSON.parse(read('attempt.json'));
+  const { verdict, stop } = JSON.parse(read('score.json'));
+  const open = editOpen({ mode: 'paid', case: caseId, tier, repeat, digest,
+    toolkit: { ...toolkit, tree: '5'.repeat(40), dirty: false, engine: 'bundled' }, identity,
+    approval: '6'.repeat(64), planned: [{ case: caseId, tier, repeat, provider: 'anthropic' }],
+    real: true, t: 'open', run: earlierRun, at: Date.UTC(2025, 11, 31), caps, suiteCaps });
+  if (open) {
+    const ledger = path.join(scratch, 'content', `${sha256(JSON.stringify([sourceDigest, identity.harness]))}.jsonl`);
+    const trace = path.join(privateDir, 'trace.jsonl');
+    const evidence = sha256(Buffer.concat(['trace.jsonl', 'trace.sidecar.json'].flatMap(name => {
+      const bytes = read(name);
+      return [Buffer.from(`${bytes.length}:`), bytes];
+    })));
+    const bill = { usd: Math.round(cost.usd * 1e9), tokens: cost.tokens }, id = `${earlierRun}-1`;
+    let head = '';
+    const lines = [open, { t: 'reserve', id, run: earlierRun, ...bill }, { t: 'settle', id, ...bill },
+      { t: 'finish', run: earlierRun, result: { verdict, tier, repeat, ms, evidence, manifest, trace,
+        gapOnly: false, questions: sha256(read('questions.json')), stop, gaps: [], audit, reviews: { pauses: 0, none: 0 } } },
+    ].map(record => {
+      const line = JSON.stringify({ ...record, p: head });
+      head = sha256(line);
+      return line;
+    });
+    write(ledger, lines.join('\n') + '\n');
+    write(`${ledger}.head`, head);
+  }
+  const row = writeRow([earlierRun, commit, caseId, verdict, cost.usd, cost.tokens, cost.calls]);
   if (row) fs.appendFileSync(report, `
 ## Earlier paid attempts
 | Run | Commit | Case | Outcome | USD | Tokens | Calls |
@@ -426,6 +450,17 @@ const sampleFaults = {
   'missing scripted cell': [{ scriptedReport: { edit: text => omitRun(text, 'scripted-20260101000000000-000002', 58) } },
     /required scripted runs|(?:all|exactly) 59 scripted/i],
   'failed scripted run': [{ scriptedReport: { verdict: 'FAIL' } }, /scripted.*not a scripted PASS.*FAIL/i],
+  ...Object.fromEntries(['FAIL', 'NOT_RUN'].map((verdict, index) => [
+    `sealed scripted ${verdict} reported as PASS`, [{ afterReports: ({ scratch, scripted }) => {
+      const run = `scripted-20260101000000000-00000${index * 2}`;
+      const { oldDigest, digest } = copySealedRun(scratch, run, run, files => editJson(files, 'score', score => {
+        score.verdict = verdict;
+        if (verdict === 'FAIL') score.observed.fail = ['test_failed'];
+        else score.observed.missing = ['not-finished'];
+      }));
+      write(scripted, fs.readFileSync(scripted, 'utf8').replace(oldDigest, digest));
+    } }, /sealed.*(?:score|verdict)|(?:score|verdict).*sealed/i],
+  ])),
   'sample FAIL': [{ paidReport: { verdict: 'FAIL' } }, /paid.*not a paid PASS.*FAIL/i],
   'sample NOT_RUN': [{ paidReport: { verdict: 'NOT_RUN' } }, /paid.*not a paid PASS.*NOT_RUN/i],
   'different sample commit': [{ paidReport: { commit: '1'.repeat(40) } }, /paid report is for another commit/i],
@@ -463,6 +498,10 @@ const sampleFaults = {
     /repeat.*boundary-a-repo sonnet #2|boundary-a-repo sonnet #2.*repeat/i],
   'unlisted sealed prior-commit paid attempt': [{ afterReports: ctx => earlierSampleAttempt(ctx, () => null) },
     new RegExp(`Unaccounted paid attempt ${earlierRun}`, 'i')],
+  'earlier paid attempt missing its ledger open': [{ afterReports: ctx => earlierSampleAttempt(ctx, undefined, () => null) },
+    /ledger/i],
+  'earlier paid attempt with a mismatched ledger source identity': [{ afterReports: ctx => earlierSampleAttempt(ctx, undefined,
+    open => ({ ...open, identity: { ...open.identity, toolkit: '7'.repeat(64) } })) }, /ledger/i],
   ...Object.fromEntries([
     ['commit', 1, '4'.repeat(40)], ['case', 2, 'boundary-a-repo'], ['outcome', 3, 'PASS'],
     ['USD', 4, 0.2], ['tokens', 5, 6], ['calls', 6, 2],
@@ -655,7 +694,7 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
   const unseal = () => fs.rmSync(path.join(siblingDir, 'evidence.json'));
   const unsealed = { message: new RegExp(`^Unsealed paid attempt ${sibling}\\b`) };
   const commit = 'c'.repeat(40), tree = 'd'.repeat(40), kit = 'b'.repeat(64);
-  const identity = { toolkit: kit, harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
+  const identity = { toolkit: '9'.repeat(64), harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
   const cellDigest = (value, provider = 'anthropic') => sha256(JSON.stringify([...Object.values(value), provider, 'opus']));
   const digest = cellDigest(identity);
   const attempts = [previous, rerun].map((run, i) => ({
@@ -795,7 +834,7 @@ Approval rule: test
     if (extraAttempt) {
       const { history, ...provenance } = extraAttempt;
       const toolkit = { version: '7.0.0', commit, digest: kit, ...provenance };
-      const siblingIdentity = { ...identity, toolkit: toolkit.digest };
+      const siblingIdentity = toolkit.commit === commit ? identity : { ...identity, toolkit: '3'.repeat(64) };
       const siblingDigest = cellDigest(siblingIdentity);
       const events = trace(false);
       events[0].data.suiteDigest = siblingDigest;
@@ -889,7 +928,9 @@ Approval rule: test
     await t.test(`a ledger-only paid attempt with ${description} is named and refused`, t => {
       const ledger = path.join(root, 'content', `${sha256(tree)}.jsonl`);
       const entry = JSON.stringify({ t: 'open', run: sibling, mode: 'paid', real: true,
-        toolkit: { commit, digest: kit }, p: '' });
+        toolkit: { version: '7.0.0', commit, digest: kit, tree, dirty: false, engine: 'bundled' },
+        case: 'case-one', tier: 'opus', repeat: 1, identity, digest, at: Date.UTC(2026, 0, 1),
+        caps: attempts[1].caps, suiteCaps: attempts[1].suiteCaps, p: '' });
       t.after(() => fs.rmSync(path.dirname(ledger), { recursive: true, force: true }));
       assert.throws(() => run({ mutateEvidence: () => {
         if (emptyDir) fs.mkdirSync(siblingDir);
