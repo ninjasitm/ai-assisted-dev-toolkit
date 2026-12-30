@@ -436,6 +436,38 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-12",
+      "title": "Run Factory jobs autonomously by default (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A project setting, off until the user turns it on, that makes every new Factory job run autonomously without typing the autonomous command. Only the user can turn it on. Merging and deploying are chosen separately in the same place",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "A single job can still be started with the usual confirmations, and a running one can be switched either way",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The app shows which jobs run autonomously and has the setting on its Settings page. Questions only the user can answer are collected for the end, as in an autonomous run today",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
