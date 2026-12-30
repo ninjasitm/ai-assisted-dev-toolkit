@@ -1307,9 +1307,7 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
   const gaps = check?.setup.gaps || [];
   if (!always && !wrote && !gaps.length) return;
   const items = [...(steps ? steps.left : optionalCommands(cwd, flags, selection))];
-  const reload = new Set(restart ? ['OpenCode'] : []);
-  steps?.restart.forEach((name) => reload.add(name));
-  if (settled.includes('plugin') && pluginHosts(flags, selection).includes('claude')) reload.add('Claude Code');
+  const reload = new Set([...(restart || []), ...(steps?.restart || [])]);
   if (reload.size) items.unshift(`Restart ${[...reload].sort().reverse().join(' and ')} to load the changed commands, plugin and hooks.`);
   if (roadmapConflict(roadmap)) items.push('Decide which side of the roadmap conflict to keep; bootstrap asks you.');
   for (const gap of gaps) items.push(`${gap.level === 'blocker' ? 'Bootstrap settles this with you' : 'Suggestion for bootstrap'}: ${safe(gap.title)}`);
@@ -1330,7 +1328,11 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
 
 // Whether a run changed something OpenCode only reads at start-up.
 const touchesOpencode = (paths) => paths.some((p) => p.startsWith('.opencode/') || openCodeCommands.PROJECT_CONFIGS.includes(p));
-const pluginChanged = (registered) => Boolean(registered?.changed && registered.results.some((r) => r.id === 'opencode' && r.ok && !r.skipped));
+// Tools to restart: OpenCode after a change to its files, and each tool whose registration changed.
+const toRestart = (opencode, registered) => {
+  const changed = (id) => Boolean(registered?.changed && registered.results.some((r) => r.id === id && r.ok && !r.skipped));
+  return [...(opencode || changed('opencode') ? ['OpenCode'] : []), ...(changed('claude') ? ['Claude Code'] : [])];
+};
 const pluginSettled = (registered, flags) => (flags.setupPlugin && flags.setupPlugin !== 'none'
   && registered?.results.some((r) => r.ok && !r.skipped) ? ['plugin'] : []);
 const needsInstall = (engineState) => Boolean(engineState.installation && engineState.installation.action !== 'reuse');
@@ -1850,7 +1852,7 @@ function cmdInstall(cwd, flags) {
   const registered = applySetupPlugin(cwd, plugin, wrote);
   if (applied) {
     printClosing(cwd, flags, { from, wrote: true, selection, roadmap: done.roadmap, always: guide,
-      restart: touchesOpencode([...wrote.keys()]) || pluginChanged(registered), settled: pluginSettled(registered, flags) });
+      restart: toRestart(touchesOpencode([...wrote.keys()]), registered), settled: pluginSettled(registered, flags) });
   }
   return { copied, skipped: counts.skip, conflicts: 0, dryRun: false, planned: counts, setup: done, plugin: registered?.results ?? null };
 }
@@ -2461,7 +2463,7 @@ function cmdPatch(cwd, flags) {
   if (pending) printPatchOutcome(done, flags, wrote);
   if (applied) {
     printClosing(cwd, flags, { from, wrote, selection: review.selection, roadmap: done.roadmap, always: guide,
-      restart: touchesOpencode(review.writes.map((w) => w.path)) || pluginChanged(registered), settled: pluginSettled(registered, flags) });
+      restart: toRestart(touchesOpencode(review.writes.map((w) => w.path)), registered), settled: pluginSettled(registered, flags) });
   }
   return { setup: done, plugin: registered?.results ?? null, copied, skipped: counts.skip, skippedByPath: counts.skipped, conflicts: 0, stale, wrappers, facts: review.facts, dryRun: false, planned: counts, token: review.token };
 }
@@ -3259,7 +3261,7 @@ function cmdGlobalProject(cwd, flags, command, migration = null) {
     if (command === 'patch' && !nothingToApply) printPatchOutcome(done, flags, wrote);
     if (ready) {
       printClosing(cwd, flags, { from, wrote, selection, roadmap: done.roadmap, always: guide,
-        restart: Boolean(applied.writes.length) || touchesOpencode(projectWrites.map((w) => w.path)) || pluginChanged(registered),
+        restart: toRestart(Boolean(applied.writes.length) || touchesOpencode(projectWrites.map((w) => w.path)), registered),
         settled: pluginSettled(registered, flags) });
     }
     return done;

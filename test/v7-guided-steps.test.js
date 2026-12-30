@@ -517,3 +517,15 @@ test('the local-folder question names only the selected tool and says it is for 
   assert.match(line, /Changes your OpenCode config\. Don't commit/, r.out);
   assert.ok(!line.includes('settings.local.json'), line);
 });
+
+test('--setup-plugin names only the tools it registered in the restart line', (t) => {
+  const only = fixture(t);
+  const one = only.cli(['patch', '-y', '--setup-plugin', 'project'], ENV);
+  assert.equal(one.status, 0, one.out);
+  assert.match(one.out, /Restart OpenCode to load/);
+  const both = fixture(t);
+  claude(both);
+  const two = both.cli(['patch', '-y', '--setup-plugin', 'project'], ENV);
+  assert.equal(two.status, 0, two.out);
+  assert.match(two.out, /Restart OpenCode and Claude Code to load/);
+});
