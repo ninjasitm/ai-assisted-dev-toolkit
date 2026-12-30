@@ -6,7 +6,7 @@
 
 ## Small-fix rule (read first)
 
-**Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards. Stricter project rules win. Anything larger: [implement](src/repo/.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
+**Small-fix rule** (any behaviour change, even one line; not comments, docs, typos or version bumps): check who calls or depends on the changed code first. Write a test that fails first (for a bug, one reproducing it), change the code, then get an independent review before calling it done. Nothing else affected: test and review just this change, one reviewer, no plan, spec or routine questions. Affected code elsewhere: test and review it too. The writer may build directly; only the review must be independent; without a reviewer it is BLOCKED. Tell the reviewer to start with `VERDICT: PASS` or `VERDICT: CHANGES`; re-review code changed afterwards. Stricter project rules win. Anything larger: [implement](.claude/prompt-snippets/implement.md). A Factory job keeps its own route.
 
 ## Overview
 
@@ -57,6 +57,9 @@ The [orient-to-recent-work](.agents/skills/orient-to-recent-work/SKILL.md) skill
 │
 ├── .cursor/            # This repo's Cursor config
 ├── .github/            # This repo's GitHub config
+├── .codex/             # Codex configuration and command skills
+├── .agents/skills/     # Local universal skills, including the Factory wrapper
+├── .nitm/              # Toolkit setup state and bootstrap handoff
 ├── .claude/            # This repo's Claude Code config
 │   ├── commands/       # Thin wrappers → prompt-snippets (nitm/: this repo's nitm commands; ponytail-* here)
 │   ├── rules/          # Thin wrappers → rules-snippets
@@ -64,7 +67,7 @@ The [orient-to-recent-work](.agents/skills/orient-to-recent-work/SKILL.md) skill
 │   └── prompt-snippets/ # Shared content fragments (source of truth)
 ├── .opencode/          # This repo's OpenCode config
 │   ├── commands/       # Custom commands
-│   ├── plugins/        # Plugins
+│   ├── agents/         # Agent wrappers
 │   ├── rules/          # Rules
 │   └── opencode.jsonc   # OpenCode configuration
 ├── .vscode/            # VS Code / GitHub Copilot config
@@ -83,9 +86,9 @@ This toolkit uses a layered architecture for cross-tool compatibility (Claude Co
 - **`CLAUDE.md`** — Thin redirect to AGENTS.md with @import syntax for prompt snippets
 - **`.claude/prompt-snippets/`** — Shared content fragments referenced by both tools
 
-### Copilot source of truth
+### Copilot wrappers
 
-- **`.github/instructions/`** — Full detailed rules (also powers VS Code non-agent features)
+- **`.github/instructions/`** — Wrappers for shared rule snippets
 - **`.github/prompts/`** — Reusable prompts
 
 ### Claude thin wrappers
@@ -103,7 +106,7 @@ This toolkit uses a layered architecture for cross-tool compatibility (Claude Co
 
 ### Reference patterns
 
-- **CLAUDE.md** uses `@AGENTS.md` import (for Claude Code) and markdown links in "Related Documentation" (for human readers)
+- **CLAUDE.md** imports `AGENTS.md` for Claude Code and provides human-readable links.
 - **`.github/copilot-instructions.md`** is the Copilot equivalent of CLAUDE.md
 - **Thin wrappers** in `.claude/`, `.cursor/`, `.github/`, `.opencode/` use markdown links to reference snippet files
 
@@ -219,29 +222,23 @@ All templates use `{{PLACEHOLDER}}` syntax for customizable values:
 
 ## Bundled Skills
 
-The toolkit includes 36 pre-installed universal skills in `src/repo/.agents/skills/` and `src/monorepo/.agents/skills/`:
+The toolkit ships 36 pre-installed universal skills. This repository includes these local universal skills in `.agents/skills/`:
 
 | Skill                            | Purpose                                  |
 | -------------------------------- | ---------------------------------------- |
-| `acli`                           | Atlassian CLI (ACLI) command reference   |
 | `autonomous-mode`                | After an approved plan, progress unblocked work and reserve human-only items for the developer |
-| `bkt-cli`                        | Bitbucket CLI (bkt) command reference    |
 | `brainstorming`                  | Structured ideation sessions             |
 | `code-simplifier`                | Simplify and clean up code               |
 | `code-review`                    | Request and do reviews against requirements and project standards |
-| `design-system`                  | UI-only guidance to find and follow authoritative project/app UI patterns |
 | `dispatching-parallel-agents`    | Coordinating multiple AI agents          |
 | `executing-plans`                | Following through on plans               |
 | `factory`                        | Opt-in spec-to-merge feature pipeline    |
 | `finishing-a-development-branch` | Completing and merging branches          |
 | `gh-cli`                         | GitHub CLI helpers                       |
-| `glab-cli`                       | GitLab CLI helpers                       |
 | `grill-me`                       | Clarify blocking uncertainty before approval |
 | `issue-tracker`                  | Issue tracking workflows                 |
 | `improve-codebase-architecture`  | Opt-in architecture scan with report in chat only |
 | `learn`                           | Propose approved project-memory or narrow docs/skills improvements after verified merge |
-| `linear-cli`                     | Linear CLI helpers                       |
-| `logging`                        | Structured logging standards             |
 | `orient-to-recent-work`          | Orient to recent project activity        |
 | `ponytail`                       | Lazy senior dev mode                     |
 | `ponytail-audit`                 | Audit code for ponytail compliance       |
@@ -269,6 +266,7 @@ Run from the repository root. This repo has no app, so there is no dev server, d
 | Setup (for `npm test`) | `npm install --no-save --no-package-lock --no-audit --no-fund`. Node >=18. No lockfile is committed: do not use `npm ci` |
 | Dev server / port    | Not applicable                                                                                                |
 | Test                 | `npm test` (`node --test`; needs the setup step, since `test/skill-yaml.test.js` requires `yaml`)             |
+| Go tests             | `go test ./...`                                                                                              |
 | Parity               | `bash scripts/check-parity.sh`                                                                                |
 | Skill integrity      | `npm run skills:check` (when shipped skill files change)                                                      |
 | Lint / Build         | Not applicable: no `lint` or `build` script in `package.json`                                                 |
@@ -277,9 +275,11 @@ Factory panel: to update the OpenChamber SDK (or its Bun), change `PINS` in `scr
 
 ## Factory (maintainer)
 
-Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, no preview deployment. Commit, push, PR, merge, release, and deploy each need explicit approval from the user, and approval for one does not cover another.
+Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `push-mr`, no preview deployment.
 
 ## Maintainer Branch and Deployment Policy
+
+For all work here, commits, merges, releases, npm publication, deploys, GitHub replies or resolutions, and actions into `main` need the user's explicit approval. Standing approval covers only a Factory job whose spec, plan and final approval the user gave: its own feature-branch push and PR into `dev`. Other pushes and PRs need user approval. Oracle and agents cannot grant it; this overrides skills and commands.
 
 Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The engine keeps consent in the account's real home whatever `HOME` says: run a built `nitm` binary by hand only in a sandbox with `/home` and `/etc/passwd` replaced (Go tests replace it themselves). The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.
 
@@ -295,7 +295,7 @@ Every toolkit-maintainer change that is neither a small fix (small-fix rule abov
 4. **Review** — Fresh, independent, read-only reviewers run in parallel, one per applicable lens: code, security, and ux (instruction clarity for operators and agents). A further reviewer checks the change against the requirements file. Each reply starts with `VERDICT:`. A builder never reviews its own work, and switching roles inside one session does not count as fresh context.
 5. **Repair** — Send `CHANGES` findings back to the builder session that owns them. Then rerun verification and re-review the affected lenses, and repeat until every lens returns PASS. After three review rounds, only blocker findings, or findings that touch something the user asked for, reopen a lens. Record other majors as follow-up issues and list them at Accept. If the same area keeps drawing new findings, simplify it rather than adding more procedure.
 6. **Approve** — A fresh approver checks the final diff, the evidence and every lens verdict, then returns APPROVE or CHANGES. On `CHANGES`, return to Repair, verify the settled tree, repeat the affected reviews, and get a fresh approval before Accept.
-7. **Accept** — Report to the user with the evidence and wait. Commit, push, PR, merge, release and deploy each need the user's explicit go-ahead, and the branch and sync rules above still apply.
+7. **Accept** — Report to the user with the evidence and wait. The standing approval above covers only an approved Factory job's push and PR; all other actions follow the approval and branch policies above.
 
 ## Working on This Repository
 
@@ -303,7 +303,7 @@ When modifying templates:
 
 1. **Preserve placeholders** - Keep `{{VAR}}` syntax intact
 2. **Stay generic** - Avoid project-specific references
-3. **Document placeholders** - List required variables in README
+3. **Document placeholders** - List required variables in README; keep README in sync with changes
 4. **Test templates** - Verify syntax is valid after placeholder replacement
 
 ## Template Categories
@@ -324,15 +324,6 @@ For monorepos with:
 - Multiple apps (`apps/`)
 - Shared packages (`packages/`)
 - Workspace-level configuration
-
-## Contributing
-
-When modifying templates:
-
-1. **Preserve placeholders** - Keep `{{VAR}}` syntax intact
-2. **Stay generic** - Avoid project-specific references
-3. **Test changes** - Verify templates work after placeholder replacement
-4. **Update documentation** - Keep README.md in sync with changes
 
 ## Related Documentation
 
