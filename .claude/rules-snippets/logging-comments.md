@@ -1,0 +1,4 @@
+- Comment complex logic and non-obvious implementations.
+- Log as `[ServiceOrClass]: message`, with details as separate fields.
+- Use appropriate log levels: error, warn, info, debug.
+- Remove debug logs before committing to main branch.
