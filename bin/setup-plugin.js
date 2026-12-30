@@ -717,7 +717,7 @@ function apply(ctx, planned) {
     if (result.record === undefined && host.recorded && !host.state.project.present) result.record = false;
     const skipped = host.status === 'skipped';
     return {
-      ...result, ok: true, skipped,
+      ...result, ok: true, skipped, changed: done.length > 0,
       message: [...done, ...(done.length ? [] : [skipped ? 'skipped' : 'no change']), ...host.notes].join('; '),
     };
   });

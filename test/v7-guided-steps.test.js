@@ -529,3 +529,14 @@ test('--setup-plugin names only the tools it registered in the restart line', (t
   assert.equal(two.status, 0, two.out);
   assert.match(two.out, /Restart OpenCode and Claude Code to load/);
 });
+
+test('a tool whose registration did not change is not in the restart line', (t) => {
+  const f = fixture(t);
+  claude(f);
+  assert.equal(f.cli(['patch', '-y', '--setup-plugin', 'project'], ENV).status, 0);
+  fs.rmSync(path.join(f.project, '.opencode', 'opencode.jsonc'));
+  const again = f.cli(['patch', '-y', '--setup-plugin', 'project'], ENV);
+  assert.equal(again.status, 0, again.out);
+  assert.ok(registered(f), again.out);
+  assert.match(again.out, /Restart OpenCode to load/);
+});

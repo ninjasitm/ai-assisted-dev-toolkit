@@ -1328,9 +1328,9 @@ function printClosing(cwd, flags, { from, wrote, selection, restart, roadmap, al
 
 // Whether a run changed something OpenCode only reads at start-up.
 const touchesOpencode = (paths) => paths.some((p) => p.startsWith('.opencode/') || openCodeCommands.PROJECT_CONFIGS.includes(p));
-// Tools to restart: OpenCode after a change to its files, and each tool whose registration changed.
+// Tools to restart: OpenCode after a change to its files, and each tool whose registration changed or whose hooks were turned on.
 const toRestart = (opencode, registered) => {
-  const changed = (id) => Boolean(registered?.changed && registered.results.some((r) => r.id === id && r.ok && !r.skipped));
+  const changed = (id) => Boolean(registered?.results.some((r) => r.id === id && r.ok && !r.skipped && (r.changed || registered.hooksOn)));
   return [...(opencode || changed('opencode') ? ['OpenCode'] : []), ...(changed('claude') ? ['Claude Code'] : [])];
 };
 const pluginSettled = (registered, flags) => (flags.setupPlugin && flags.setupPlugin !== 'none'
@@ -1485,13 +1485,14 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
   const write = (key, content, reviewed) => applyPatchReview(cwd, { writes: [{ path: key, kind: 'config', content, mode: null, reviewed }], guards: [] });
   let results = [];
   let changed = planned.needsReview;
+  let hooksOn = false;
   try {
     results = setupPlugin.apply({ cwd, spec: planned.spec, pathState, write, wrote, globalWrote }, planned);
     for (const r of results) (r.ok ? info : err)(`Setup plugin, ${r.name}: ${r.message}`);
     const st = pathState(cwd, CONFIG_KEY);
     const saved = configFrom(st);
-    const hooksOn = saved?.hooks === undefined && addsHooks(planned, results);
-    const fields = hooksOn ? { ...setupPlugin.savedFields(saved, planned, results), hooks: true }
+    const addHooks = saved?.hooks === undefined && addsHooks(planned, results);
+    const fields = addHooks ? { ...setupPlugin.savedFields(saved, planned, results), hooks: true }
       : setupPlugin.savedFields(saved, planned, results);
     if (fields) {
       if (st.kind === 'file' && st.nlink > 1) throw new Error(`${CONFIG_FILE} is hard-linked`);
@@ -1499,6 +1500,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
       if (st.kind !== 'file' || !st.buf.equals(content)) {
         write(CONFIG_KEY, content, st);
         changed = true;
+        hooksOn = addHooks;
         if (hooksOn) info('Hooks: on for this project.');
       }
     }
@@ -1510,7 +1512,7 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
     err(`Project setup is complete; the setup plugin step failed: ${ex.message}`);
     process.exitCode = 1;
   }
-  return { results, changed };
+  return { results, changed, hooksOn };
 }
 
 // ---- Engine and roadmap setup (see v7-setup.js) ----
