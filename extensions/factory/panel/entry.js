@@ -12,5 +12,7 @@ window.addEventListener('message', (event) => {
   const message = readHostMessage(event.data);
   if (message?.type !== 'ready') return;
   setHostTheme(message.payload.theme?.mode);
-  paint(message.payload.theme);
+  const phone = message.payload.device?.formFactor === 'phone';
+  document.documentElement.toggleAttribute('data-host-phone', phone);
+  paint(message.payload.theme, phone);
 });
