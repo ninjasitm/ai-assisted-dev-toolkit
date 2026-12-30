@@ -22,6 +22,9 @@ import (
 // With NITM_HELPER set the test binary is the engine, so a test can race real
 // processes and let one die.
 func TestMain(m *testing.M) {
+	// Ordinary tests, child processes included, must not fail on a slow runner's
+	// Git; production keeps the 500ms gitTimeout.
+	gateGitTimeout = commandGitTimeout
 	// The engine as installed, in the home its caller gave it.
 	if os.Getenv("NITM_HELPER") == "in-place" {
 		home := os.Getenv("HOME")
