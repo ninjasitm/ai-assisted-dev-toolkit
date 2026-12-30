@@ -1,6 +1,0 @@
----
-description: Rules for separating server and client code
-globs:
-alwaysApply: agent
----
-Read and follow [server-client-separation](../../.claude/rules-snippets/server-client-separation.md).

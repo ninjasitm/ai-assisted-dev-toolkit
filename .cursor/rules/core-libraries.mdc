@@ -1,6 +1,0 @@
----
-description: Core libraries and frameworks used in {{PROJECT_NAME}}
-globs:
-alwaysApply: agent
----
-Read and follow [core-libraries](../../.claude/rules-snippets/core-libraries.md).

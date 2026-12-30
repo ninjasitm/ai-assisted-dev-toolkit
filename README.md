@@ -532,7 +532,7 @@ Templates use `{{PLACEHOLDER}}` syntax for values you need to customize. The boo
 
 ### Factory Placeholders
 
-Used by the opt-in factory (`.agents/skills/factory/SKILL.md` and `.agents/skills/factory/roles/*.md`).
+Used by the opt-in factory (`.agents/skills/factory/SKILL.md` and the role briefs). In this repository those briefs are in `src/repo/.agents/skills/factory/roles/`; installed projects have them under `.agents/skills/factory/roles/`.
 
 | Placeholder                 | Description                                                                                 | Example                  |
 | --------------------------- | ------------------------------------------------------------------------------------------- | ------------------------ |
@@ -617,7 +617,7 @@ Optional keys: `disable-model-invocation` (block use as a subagent) and `model`.
 
 ## Factory (opt-in, v7)
 
-An opt-in pipeline for feature-sized work: intake → spec → plan → build → review → approve → merge. It runs alongside Feature Builder and TDD, nothing runs until you invoke `/nitm:factory`, and quick fixes stay direct. Codex runs the role briefs in `.agents/skills/factory/roles/` directly; the other harnesses use the native `planner`, builder and `reviewer` agents.
+An opt-in pipeline for feature-sized work: intake → spec → plan → build → review → approve → merge. It runs alongside Feature Builder and TDD, nothing runs until you invoke `/nitm:factory`, and quick fixes stay direct. Codex runs the role briefs directly; the other harnesses use the native `planner`, builder and `reviewer` agents. In this repository, use the briefs in `src/repo/.agents/skills/factory/roles/`; installed projects use `.agents/skills/factory/roles/`.
 
 The installer copies `factory/` into your project. The **[Factory README](src/repo/factory/README.md)** (monorepo copy in `src/monorepo/factory/`) is the reference for setup, commands, routing, settings, merge modes, local preview, QA and publication.
 

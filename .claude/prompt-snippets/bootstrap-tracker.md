@@ -13,6 +13,6 @@ GitHub may instead replace `snapshot` with `github`: `complete`, `milestones` an
 
 Pipe it to `"$NITM" tracker preview --root .`. It writes nothing and exits 0 even when results are incomplete or conflicting: read `complete`, `offline`, `conflicts` and `blocked` in the output, never the exit code alone.
 
-Nothing here saves a snapshot. `"$NITM" tracker sync --local --root . --state <private directory outside the repository>` records only pending entries passed in `sources`, which the input above lacks; use it only when you have such entries (format: `.agents/skills/factory/references/engine.md`). It needs `"schemaVersion": 1` (preview rejects that field), changes no roadmap or tracker, and exits 2 for incomplete or offline input and 3 for conflicts.
+Nothing here saves a snapshot. `"$NITM" tracker sync --local --root . --state <private directory outside the repository>` records only pending entries passed in `sources`, which the input above lacks; use it only when you have such entries (format: `src/repo/.agents/skills/factory/references/engine.md`). It needs `"schemaVersion": 1` (preview rejects that field), changes no roadmap or tracker, and exits 2 for incomplete or offline input and 3 for conflicts.
 
 Show matches, unmatched records, conflicts and completeness. Never create or change tracker records or apply associations.

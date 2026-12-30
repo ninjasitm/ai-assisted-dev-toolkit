@@ -1,6 +1,0 @@
----
-description: API development and server-side implementation guidelines
-globs:
-alwaysApply: agent
----
-Read and follow [api-server](../../.claude/rules-snippets/api-server.md).

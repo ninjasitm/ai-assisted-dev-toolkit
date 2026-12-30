@@ -1,6 +1,0 @@
----
-description: Structured logging conventions for {{PROJECT_NAME}}
-globs:
-alwaysApply: agent
----
-Read and follow [logging](../../.claude/rules-snippets/logging.md).

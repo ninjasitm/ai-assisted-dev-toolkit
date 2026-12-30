@@ -49,4 +49,4 @@ Fix bugs with validation and documentation.
    | ---- | ----- | --- |
    ```
 
-For significant fixes, add to `CHANGELOG.md` or `docs/fixes/`: `### Fixed` / `- {{FIX_DESCRIPTION}} ({{ISSUE_KEY}})` with root cause and solution. No unrelated refactoring.
+For significant fixes, add to `CHANGELOG.md`: `### Fixed` / `- {{FIX_DESCRIPTION}} ({{ISSUE_KEY}})` with root cause and solution. No unrelated refactoring.

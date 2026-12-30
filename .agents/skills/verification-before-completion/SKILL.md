@@ -28,6 +28,6 @@ Stop if you're writing "should", "probably" or "seems to", or "Done!" before run
 ## Documentation
 
 - [ ] `CHANGELOG.md` updated
-- [ ] For a bug fix, an entry in `docs/fixes/{YYYY-MM}.md`
+- [ ] For a bug fix, follow the documentation requirements in `AGENTS.md`.
 
 Skipping these is skipping verification.

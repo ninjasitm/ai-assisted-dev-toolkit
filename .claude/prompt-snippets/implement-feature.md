@@ -36,7 +36,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    b. **Research & Understand** similar patterns, referenced files and dependencies. Then bind the current task's original text unchanged, task-local acceptance criteria, and applicable real checks (implement.md step 1) for builder, verify, reviewer and acceptance. Do not use another task's criteria or require later tasks to pass. Check C also gets the full-feature summary and goals. Keep the saved baseline unchanged.
 
-   c. **Delivery loop for the task** (implement.md steps 2–5; no D here). The builder updates the docs the task requires: `docs/api/` (API changes), `README.md` (setup, commands, env vars), `CHANGELOG.md` `[Unreleased]`, and a feature `spec.md`/`plan.md` only if one exists. A parked mandatory task is never ticked or reported complete.
+   c. **Delivery loop for the task** (implement.md steps 2–5; no D here). The builder updates the docs the task requires: `README.md` (setup, commands, env vars), `CHANGELOG.md` `[Unreleased]`, and a feature `spec.md`/`plan.md` only if one exists. A parked mandatory task is never ticked or reported complete.
 
    d. **Commit the Task** (coordinator only, after acceptance): follow the Commit rule in [implement.md](implement.md), with the task's accepted paths.
 
