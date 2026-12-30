@@ -323,6 +323,12 @@
           "title": "\"Leave as is\" beside Apply fix on setup checklist items: the item moves to a list of what was left, for this project, and can be brought back there. It comes back by itself when what was found changes. Items that would stop something from working say so first",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Places that wait for the user stand out: the action bar, action section and action cards in job details, and every other action bar in the panel, get their own tonal background, clearly different from the content around them, in light and dark and on phones",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
@@ -369,6 +375,44 @@
           "title": "Full comparison of versions 6 and 7 on Haiku, Sonnet and Opus, with every result reported. After it, the release check requires the complete paid evals again",
           "dependsOn": [
             "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-11",
+      "title": "Run several jobs side by side (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A guide to working on several jobs at once: one chat per job, what each job has of its own, and when jobs should wait for each other",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "A warning when open jobs plan to change the same files, before the second one starts building",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. For a large plan it offers to split it into several jobs and shows which can run together",
+          "dependsOn": [
+            "P-2"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Autonomous runs work on several independent jobs at once and still merge them one at a time",
+          "dependsOn": [
+            "P-2"
           ],
           "stories": []
         }
