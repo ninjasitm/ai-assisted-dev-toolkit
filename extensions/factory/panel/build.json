@@ -4,10 +4,10 @@
     "bun": "1.5.0"
   },
   "sources": {
-    "extensions/factory/panel/entry.js": "0b55bb3da740623e6b25ab7e8aa0094eb0e3ee59f92093696b63172ad8cbe474",
+    "extensions/factory/panel/entry.js": "dc854d679c6bee9e8191b18133e6ceac502e8cc3f61a2d383cf299499c13081e",
     "extensions/factory/src/panel.js": "dd82d3d2066ffb5ad7c2ef2701462ebc72470c614fa5bcd273ce84f5944cd2f9",
-    "extensions/factory/src/theme.js": "9759a43238e8edb58403f9101f04248cc3c6e2e0f2c63484e03ce4c3553661e9",
-    "internal/factoryui/web/app.css": "8ed2752f7667e562518ba0e348f5dce7ef8cdd904ccfd163e75c728aba544564",
+    "extensions/factory/src/theme.js": "33b7756a762639d8d30791ed78deb352140e344e623caf8cfeb2717625a81bc5",
+    "internal/factoryui/web/app.css": "64dc408145550fdfebb6b2180dc0ee6c37f6643b608ef42ce21134c203318d31",
     "internal/factoryui/web/app/app.js": "fd9dee6fe34fac00f46ef07ffdce025569e7143671b558ad214b466f0217ebca",
     "internal/factoryui/web/app/browser.js": "23d2b709044f796fc17cb26a6d03044dd6774a699ed5147f31d46bbc622c0d94",
     "internal/factoryui/web/app/client.js": "d1d05bb0aad44a99629f35c33b5d9f94245e1f5243f3b0b5f9edd568d9fde394",
@@ -35,8 +35,8 @@
     "scripts/build-factory-panel.js": "ce12370734c830c9125528d58aa8fbbc75c9d260a6fcc08b07990703d5436c4a"
   },
   "outputs": {
-    "main.js": "821431612cbea700e6c89b68352c698a8e69b44131ec9f2b422a400d84a5e65a",
-    "app.css": "8ed2752f7667e562518ba0e348f5dce7ef8cdd904ccfd163e75c728aba544564",
+    "main.js": "3f6f1dfe394627b03a418920e7f8278ce1e0825266c1853529d7fb69d48ac2d7",
+    "app.css": "64dc408145550fdfebb6b2180dc0ee6c37f6643b608ef42ce21134c203318d31",
     "index.html": "bd9eaa7eb4ef95b7f4808a583c8792542c6dbbb22a8d51e31c2179d9d2c6b25f"
   }
 }
