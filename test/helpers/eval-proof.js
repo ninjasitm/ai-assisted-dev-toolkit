@@ -41,7 +41,8 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
     const run = `${kind}-20260101000000000-00000${index}`, root = path.join(evidence, 'runs', run);
     const original = fs.readFileSync(path.join(reportFixtures, 'state/runs', run, 'evidence.json'));
     const manifest = JSON.parse(original);
-    const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) });
+    const audit = index === 0 ? digest(fs.readFileSync(path.join(evidence, 'audit', `${run}.json`))) : null;
+    const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) }, audit);
     write(path.join(root, 'private/identity.json'), identity);
     manifest.files.push(entry('private/identity.json', identity));
     if (kind === 'paid') {
@@ -98,8 +99,19 @@ const write = (file, data) => {
   fs.writeFileSync(file, data);
 };
 const entry = (path, bytes) => ({ path, bytes: Buffer.byteLength(bytes), sha256: digest(bytes) });
-const identityBytes = (run, mode, item, toolkit) =>
-  JSON.stringify({ schema: 1, run, mode, case: item.file, tier: item.tier, repeat: item.repeat, toolkit });
+const identityBytes = (run, mode, item, toolkit, audit = null) =>
+  JSON.stringify({ schema: 1, run, mode, case: item.file, tier: item.tier, repeat: item.repeat, toolkit, audit });
+
+function sealRun(state, run, files) {
+  const prefix = path.join(state, 'runs', run);
+  const entries = Object.keys(files).sort().map(name => {
+    write(path.join(prefix, name), files[name]);
+    return entry(name, files[name]);
+  });
+  const manifest = JSON.stringify({ schemaVersion: 1, run, files: entries });
+  write(path.join(prefix, 'evidence.json'), manifest);
+  return digest(manifest);
+}
 function paidFiles(run, item, root, cost = { usd: 0, tokens: 0, calls: 0 }, model) {
   const identity = { toolkit: 'b'.repeat(64), harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
   const suiteDigest = digest(JSON.stringify([...Object.values(identity), 'anthropic', item.tier]));
@@ -211,4 +223,4 @@ function evalProof(dir) {
 
 const mergedPull = (sha, repo) => ({ merged_at: '2000-01-01T00:00:00Z', merge_commit_sha: sha, base: { ref: 'main', repo: { full_name: repo } } });
 
-module.exports = { evalProof, issuer, suiteReport, comparisonReport, mergedPull, cells, scriptedCells, reportFixtures, sampleRuns, sampleModel };
+module.exports = { evalProof, issuer, suiteReport, comparisonReport, mergedPull, cells, scriptedCells, reportFixtures, sampleRuns, sampleModel, sealRun };

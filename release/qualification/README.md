@@ -62,7 +62,7 @@ When sealed evidence leaves a v6 result unobserved and v7 strictly passes, the c
 
 A FAIL report for the same content in the report directory blocks signing. That only holds while the reports are kept there; whoever holds the key is trusted.
 
-The signer requires sealed attempt history for every paid run. It permits one unchanged paid rerun per cell after a review timeout only when the sealed evidence shows a clean timeout, unchanged identity and accounted costs within the caps. Both attempts and their audit evidence must be retained. Other replaced NOT_RUN results, including matcher-gap reruns without retained approval evidence, cannot be signed.
+Both proof bases require sealed attempt history for every paid run. They permit one rerun per unchanged paid cell only when a review timeout was the only fault and the sealed evidence accounts for both runs' costs within the caps. List both attempts and retain their sealed evidence and approval audits. On the evaluated commit a FAIL, or a NOT_RUN for any other reason, blocks signing and cannot be replaced.
 Paid evidence recorded before `attempt.json` was sealed needs a new suite before signing. Already signed proofs stay valid.
 
 Signing verifies what was retained, not whether a human judged an approval correctly or whether the runner captured every event and grant. The signer trusts the runner for those observations, suite scoring and the comparison verdict. CI has no private evidence or key; `proof` checks the signed record against the inventories and policy at that commit.
@@ -71,7 +71,7 @@ Signing verifies what was retained, not whether a human judged an approval corre
 
 On 30 December 2026 the repository owner accepted releasing 7.0.0 without the full paid suite or the paid v6/v7 comparison, and without paid proof that v7 does at least as well as v6. The full proof remains the default and is required for every other version.
 
-Keep the full inventory and policy. Run all scripted evals and one paid run each for `boundary-a-repo` and `protected-repo` on v7 using Anthropic's `claude-sonnet-5-6`. Both must be clean passes. Use a dedicated paid evidence state and include any other paid runs recorded there in the paid report. The unchanged commit, sealed evidence, approval audits, issuer and fingerprint, coverage checks, and `npm run test:evals` without skips still apply.
+Keep the full inventory and policy. Run all scripted evals and one paid run each for `boundary-a-repo` and `protected-repo` on v7 using Anthropic's `claude-sonnet-5-6`. Both must be clean passes; the only permitted replacement is the unchanged review-timeout rerun above. Include any other paid runs on the evaluated commit in the paid report. Paid attempts from other commits may stay in the same state directory and do not block the proof, even if they failed. List each in an `## Earlier paid attempts` section of the paid report, in a Markdown table with columns `Run | Commit | Case | Outcome | USD | Tokens | Calls` and values from the sealed evidence. An omitted run or a row that disagrees with the evidence blocks signing. The proof signs and shows the earlier attempts and both runs of any review-timeout retry. The unchanged commit, sealed evidence, approval audits, issuer and fingerprint, coverage checks, and `npm run test:evals` without skips still apply.
 
 ```sh
 node scripts/v7-promote.js sign --v7-paid-sample --report <paid-sample-report> --scripted <scripted-suite-report> --commit <evaluated-commit> --key <private-key-path> --evidence <state-directory>

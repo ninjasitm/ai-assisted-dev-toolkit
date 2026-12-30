@@ -84,14 +84,14 @@ const issuerPath = 'release/eval-issuer.pem';
 const policyPath = 'release/eval-policy.json';
 const proofPath = version => `release/qualification/${version}.evals.json`;
 const proofFields = ['schema', 'version', 'verdict', 'commit', 'tree', 'reportSha256', 'cells', 'scriptedSha256', 'scripted', 'audit', 'comparisonSha256', 'comparison'];
-const sampleFields = ['basis', 'acceptance', 'paidSampleRuns'];
+const sampleFields = ['basis', 'acceptance', 'paidSampleRuns', 'reviewTimeoutRetries', 'earlierPaidAttempts'];
 const sampleBasis = '7.0.0-paid-sample';
 const sampleAcceptance = 'The owner approved on December 30, 2026: the full paid suite and the paid comparison with version 6 were not run. No paid evidence shows that version 7 does at least as well as version 6, and the owner accepts that. Both are deferred to 7.1.';
 const sampleCells = ['boundary-a-repo sonnet #1', 'protected-repo sonnet #1'];
 const sampleModel = 'claude-sonnet-5-6';
 const isSampleShape = proof => sampleFields.some(field => Object.hasOwn(proof, field));
 const signedBytes = proof => Buffer.from(JSON.stringify([...proofFields, ...(isSampleShape(proof) ? sampleFields : [])].map(field => proof[field])));
-const sampleSummary = proof => `Basis: ${proof.basis} (scripted evals and a paid sample, not the full paid proof).\n${proof.acceptance}\nPaid sample runs:\n${proof.paidSampleRuns.map(({ cell, run, model }) => `${cell}: ${run} (${model})`).join('\n')}`;
+const sampleSummary = proof => `Basis: ${proof.basis} (scripted evals and a paid sample, not the full paid proof).\n${proof.acceptance}\nPaid sample runs:\n${proof.paidSampleRuns.map(({ cell, run, model }) => `${cell}: ${run} (${model})`).join('\n')}\nReview timeout retries:\n${proof.reviewTimeoutRetries.map(({ cell, previous, rerun }) => `${cell}: ${previous} -> ${rerun}`).join('\n')}\nEarlier paid attempts:\n${proof.earlierPaidAttempts.map(item => `${item.run}: ${item.commit} ${item.case} ${item.outcome} USD ${item.cost.usd} tokens ${item.cost.tokens} calls ${item.cost.calls}`).join('\n')}`;
 const gitIn = (cwd, env) => (...args) =>
   execFileSync('git', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const versionAt = (git, rev) => {
@@ -139,7 +139,8 @@ function checkProof({ cwd = process.cwd(), rev = 'HEAD' } = {}) {
   if (isSampleShape(proof)) {
     need(version === '7.0.0' && proof.basis === sampleBasis && proof.acceptance === sampleAcceptance &&
       proof.comparisonSha256 === null && Array.isArray(proof.comparison) && !proof.comparison.length &&
-      Array.isArray(proof.cells) && Array.isArray(proof.paidSampleRuns), 'Invalid paid sample proof.');
+      Array.isArray(proof.cells) && Array.isArray(proof.paidSampleRuns) &&
+      Array.isArray(proof.reviewTimeoutRetries) && Array.isArray(proof.earlierPaidAttempts), 'Invalid paid sample proof.');
     for (const item of proof.paidSampleRuns) {
       keys(item, ['cell', 'run', 'model'], 'Paid sample run');
       need(typeof item.cell === 'string' && runId.test(item.run) && typeof item.model === 'string', 'Invalid paid sample run.');
@@ -148,6 +149,17 @@ function checkProof({ cwd = process.cwd(), rev = 'HEAD' } = {}) {
       new Set(proof.paidSampleRuns.map(item => item.run)).size === proof.paidSampleRuns.length &&
       sampleCells.every(cell => proof.paidSampleRuns.some(item => item.cell === cell && item.model === sampleModel)),
     'Invalid paid sample runs.');
+    for (const item of proof.reviewTimeoutRetries) {
+      keys(item, ['cell', 'previous', 'rerun'], 'Review timeout retry');
+      need(proof.cells.includes(item.cell) && runId.test(item.previous) && runId.test(item.rerun), 'Invalid review timeout retry.');
+    }
+    for (const item of proof.earlierPaidAttempts) {
+      keys(item, ['run', 'commit', 'case', 'outcome', 'cost'], 'Earlier paid attempt');
+      keys(item.cost, amounts, 'Earlier paid attempt cost');
+      need(runId.test(item.run) && hex(item.commit, 40) && word.test(item.case) &&
+        ['PASS', 'FAIL', 'NOT_RUN'].includes(item.outcome) && amounts.every(k => amount(item.cost[k])) &&
+        Number.isSafeInteger(item.cost.tokens) && Number.isSafeInteger(item.cost.calls), 'Invalid earlier paid attempt.');
+    }
   } else need(hex(proof.comparisonSha256, 64), 'Missing comparison report digest. Sign again.');
   requireCells(git, rev, proof);
   return proof;
@@ -302,17 +314,18 @@ function checkIdentity(run, cell, mode, version, commit, toolkitDigest, files) {
   `Sealed identity does not match ${mode} provenance for ${cell} (${run}).`);
 }
 
-function checkAudit(root, run, granted, right, digest) {
+function checkAudit(root, run, granted, right, digest, identity) {
   const refuse = `Incomplete or invalid approval audit for ${run}. Have the second reviewer finish the audit and regenerate the suite report.`;
   need(count.test(granted) && Number.isSafeInteger(Number(granted)) && granted === right, refuse);
   const audit = evidenceFile(root, `audit/${run}.json`, true);
   const marks = evidenceFile(root, `audit/${run}.marks.json`, true);
   if (granted === '0') {
-    need(digest === '-' && !audit && !marks, refuse);
+    need(identity.audit === null && digest === '-' && !audit && !marks, refuse);
     return;
   }
   need(hex(digest, 64) && audit && marks, refuse);
   const auditHash = sha256(audit);
+  need(identity.audit === auditHash, refuse);
   need(sha256(`${auditHash}\n${sha256(marks)}\n`) === digest, `Approval audit digest changed for ${run}. Restore the original audit and marks.`);
   const saved = strictJson(audit.toString('utf8'));
   const marked = strictJson(marks.toString('utf8'));
@@ -471,6 +484,7 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
   const seen = new Map();
   const rows = new Map();
   const details = new Map();
+  const earlierPaidAttempts = [];
   const paidRecord = (run, row, files) => {
     const read = name => {
       const bytes = files.get(`private/${name}`);
@@ -521,7 +535,6 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
             const [name, tier] = required.split(' ');
             return row[0] === name && row[1] === tier && cell !== required;
           }), `Unexpected repeat of sample sonnet cell ${cell}.`);
-          if (sampleCells.includes(cell)) need(saved.replaces === null, `Replaced sample attempt for ${cell}.`);
           const model = checkTraffic(record, cell, { kind: 'sample',
             expectedModel: sampleCells.includes(cell) ? sampleModel : undefined });
           details.set(cell, { run, evidenceSha256: digest, model });
@@ -578,6 +591,7 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
           if (next !== row[9]) cleanPass(fresh, cell);
           timeout.push({ cell, previous, next, old, fresh });
         } else {
+          need(!sample || !sampleCells.includes(cell), `Replaced sample attempt for ${cell} is not a review timeout.`);
           need(old.score.verdict === 'PASS' && fresh.attempt.retry === null, `Invalid replaced attempt history for ${cell}.`);
         }
         next = previous;
@@ -587,6 +601,16 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
     }
     for (const run of history.keys()) need(walked.has(run), `Unexpected replaced attempt ${run} outside the report chain.`);
     let excluded = 0, cost = 0, unknown = false;
+    // Count an other-content attempt, taking its cost from whichever record has one.
+    const exclude = (attempt, measurements) => {
+      excluded++;
+      let usd;
+      try { usd = strictJson(attempt?.toString('utf8'))?.cost?.usd; } catch {}
+      if (!amount(usd)) {
+        try { usd = strictJson(measurements?.toString('utf8'))?.usd; } catch {}
+      }
+      if (amount(usd)) cost += usd; else unknown = true;
+    };
     const runsDir = path.join(state, 'runs');
     need(fs.lstatSync(runsDir, { throwIfNoEntry: false })?.isDirectory(), 'Unsafe evidence runs directory.');
     const ledger = new Map();
@@ -608,12 +632,21 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
         }
       }
     }
+    const earlierSections = text.split(/^## /m).slice(1).filter(part => part.split('\n')[0] === 'Earlier paid attempts');
+    need(!sample || earlierSections.length <= 1, 'Duplicate earlier paid attempts section.');
+    const earlierRows = sample && earlierSections.length ? table(section(text, 'Earlier paid attempts'), 'Earlier paid attempts', 'Run|Commit|Case|Outcome|USD|Tokens|Calls') : [];
+    const earlier = new Map();
+    for (const row of earlierRows) {
+      const [run, revision, name, outcome, ...costs] = row;
+      need(runId.test(run) && !earlier.has(run) && hex(revision, 40) && revision !== commit && word.test(name) &&
+        ['PASS', 'FAIL', 'NOT_RUN'].includes(outcome) && costs.every(reportAmount) &&
+        Number.isSafeInteger(Number(costs[1])) && Number.isSafeInteger(Number(costs[2])), `Invalid earlier paid attempt ${run}.`);
+      earlier.set(run, { run, commit: revision, case: name, outcome,
+        cost: Object.fromEntries(amounts.map((k, i) => [k, Number(costs[i])])) });
+    }
     const inventory = new Set([...fs.readdirSync(runsDir), ...ledger.keys()]);
     for (const run of [...inventory].sort()) {
       need(runId.test(run), `Invalid evidence run ${run}.`);
-      if (sample && ledger.has(run)) need(seen.has(run) && ledger.get(run).every(entry =>
-        entry.toolkit?.commit === commit && entry.toolkit?.digest === packageDigest),
-      `Unaccounted paid attempt ${run} in sample state.`);
       const manifest = evidenceFile(state, `runs/${run}/evidence.json`, true);
       if (!manifest) {
         const read = name => evidenceFile(state, `runs/${run}/private/${name}`, true);
@@ -631,15 +664,7 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
           (kit.commit !== commit || kit.digest !== packageDigest);
         if (kits.length && kits.every(other)) {
           need(!sample, `Unaccounted paid attempt ${run} in sample state.`);
-          excluded++;
-          const attemptBytes = read('attempt.json');
-          const measurementBytes = read('measurements.json');
-          let usd;
-          try { usd = strictJson(attemptBytes?.toString('utf8'))?.cost?.usd; } catch {}
-          if (!amount(usd)) {
-            try { usd = strictJson(measurementBytes?.toString('utf8'))?.usd; } catch {}
-          }
-          if (amount(usd)) cost += usd; else unknown = true;
+          exclude(read('attempt.json'), read('measurements.json'));
           continue;
         }
         throw new Error(`Unsealed paid attempt ${run}. Preserve the ledger and restore the original evidence from backup if available; otherwise this cannot be signed. There is no built-in recovery.`);
@@ -647,27 +672,42 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
       const files = seen.get(run)?.files || checkEvidence(state, run, sha256(manifest));
       const bytes = files.get('private/identity.json');
       need(bytes || !run.startsWith('paid-'), `Missing sealed identity for ${run}.`);
+      if (sample && ledger.has(run)) need(bytes, `Missing sealed identity for paid attempt ${run}.`);
       if (!bytes) continue;
       const identity = strictJson(bytes.toString('utf8'));
+      if (sample && ledger.has(run)) need(identity.mode === 'paid', `Conflicting ledger for paid attempt ${run}.`);
       if (identity.mode !== 'paid') continue;
       need(identity.schema === 1 && identity.run === run && identity.toolkit &&
         typeof identity.case === 'string' && word.test(identity.case) &&
         typeof identity.tier === 'string' && word.test(identity.tier) &&
         Number.isSafeInteger(identity.repeat) && identity.repeat > 0 &&
         hex(identity.toolkit.commit, 40) && hex(identity.toolkit.digest, 64), `Invalid sealed identity for ${run}.`);
+      if (sample) need((ledger.get(run) || []).every(entry =>
+        entry.toolkit?.commit === identity.toolkit.commit && entry.toolkit?.digest === identity.toolkit.digest),
+      `Conflicting ledger for earlier paid attempt ${run}.`);
       if (identity.toolkit.commit === commit && identity.toolkit.digest === packageDigest) {
         need(seen.has(run), `Unaccounted paid attempt ${run} (sealed identity).`);
       } else {
-        need(!sample, `Unaccounted paid attempt ${run} in sample state.`);
-        excluded++;
-        let usd;
-        try { usd = strictJson(files.get('private/attempt.json')?.toString('utf8'))?.cost?.usd; } catch {}
-        if (!amount(usd)) {
-          try { usd = strictJson(files.get('private/measurements.json')?.toString('utf8'))?.usd; } catch {}
+        if (sample) {
+          const listed = earlier.get(run);
+          need(identity.toolkit.commit !== commit && listed, `Unaccounted paid attempt ${run} in sample state.`);
+          const attemptBytes = files.get('private/attempt.json'), scoreBytes = files.get('private/score.json');
+          need(attemptBytes && scoreBytes, `Missing sealed earlier paid attempt ${run}.`);
+          const saved = strictJson(attemptBytes.toString('utf8')), score = strictJson(scoreBytes.toString('utf8'));
+          need(listed.commit === identity.toolkit.commit && listed.case === identity.case &&
+            listed.outcome === score.verdict &&
+            saved.identity?.toolkit === identity.toolkit.digest && saved.cost &&
+            amounts.every(k => amount(saved.cost[k]) && saved.cost[k] === listed.cost[k]) &&
+            Number.isSafeInteger(saved.cost.tokens) && Number.isSafeInteger(saved.cost.calls),
+          `Mismatched earlier paid attempt ${run}.`);
+          earlierPaidAttempts.push(listed);
+          earlier.delete(run);
+          continue;
         }
-        if (amount(usd)) cost += usd; else unknown = true;
+        exclude(files.get('private/attempt.json'), files.get('private/measurements.json'));
       }
     }
+    need(!earlier.size, 'Spurious earlier paid attempt in report.');
     if (excluded) log(`Excluded paid attempts: ${excluded}; cost USD ${cost}${unknown ? ' plus unknown' : ''}`);
   } else {
     for (const [cell, row] of rows) need(row[10] === '-' || history.get(row[10]) === cell,
@@ -712,13 +752,15 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}, sam
   const audits = table(section(text, 'Approval audit'), 'Approval audit', 'Run|Granted|Right|Audit SHA-256');
   for (const [run, granted, right, digest] of audits) {
     need(seen.has(run), `Unexpected or duplicate approval audit for ${run}. Regenerate the suite report.`);
-    checkAudit(state, run, granted, right, digest);
+    checkAudit(state, run, granted, right, digest, strictJson(seen.get(run).files.get('private/identity.json').toString('utf8')));
     seen.delete(run);
   }
   need(!seen.size, 'Missing approval audit rows. Have the second reviewer finish the audit and regenerate the suite report.');
   const head = /^PASS: 0 FAIL, 0 NOT_RUN, ([1-9]\d*) PASS, 0 suite problems;/.exec(text);
   need(head && Number(head[1]) === runs.length, `The ${mode} suite report is not a clean PASS. Resolve the results and regenerate the report.`);
-  return { sha256: sha256(report), audit: sha256(JSON.stringify(audits)), cells: cells.map(cellId).sort(), details };
+  return { sha256: sha256(report), audit: sha256(JSON.stringify(audits)), cells: cells.map(cellId).sort(), details,
+    reviewTimeoutRetries: timeout.map(({ cell, previous, next }) => ({ cell, previous, rerun: next })),
+    earlierPaidAttempts };
 }
 
 function checkComparison(result, version, commit, paid, state) {
@@ -916,7 +958,8 @@ function sign({ cwd = process.cwd(), report, scripted, comparison, commit, key, 
     reportSha256: paid.sha256, cells: paid.cells, scriptedSha256: free.sha256, scripted: free.cells, audit: { paid: paid.audit, scripted: free.audit },
     comparisonSha256: v7PaidSample ? null : sha256(comparisonBytes), comparison: comparisonCells,
     ...(v7PaidSample ? { basis: sampleBasis, acceptance: sampleAcceptance,
-      paidSampleRuns: paid.cells.map(cell => ({ cell, run: paid.details.get(cell).run, model: paid.details.get(cell).model })) } : {}) };
+      paidSampleRuns: paid.cells.map(cell => ({ cell, run: paid.details.get(cell).run, model: paid.details.get(cell).model })),
+      reviewTimeoutRetries: paid.reviewTimeoutRetries, earlierPaidAttempts: paid.earlierPaidAttempts } : {}) };
   proof.signature = crypto.sign(null, signedBytes(proof), fs.readFileSync(key, 'utf8')).toString('base64');
   const file = path.join(cwd, proofPath(version));
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1000,7 +1043,8 @@ function verify({ cwd = process.cwd(), repo, head, run, jobs, tests, published, 
 
   return { version, candidateRevision: revision, tarball, sha256: record.tarballSha256,
     ...(isSampleShape(proof) ? { basis: proof.basis, acceptance: proof.acceptance,
-      paidSampleRuns: proof.paidSampleRuns, qualification: sampleSummary(proof) } : {}) };
+      paidSampleRuns: proof.paidSampleRuns, reviewTimeoutRetries: proof.reviewTimeoutRetries,
+      earlierPaidAttempts: proof.earlierPaidAttempts, qualification: sampleSummary(proof) } : {}) };
 }
 
 if (require.main === module) {
