@@ -843,6 +843,7 @@ Finalize the package version and changelog before testing the release commit. Tw
 ## Attributions
 
 - **[futuregerald/future-ai-sdlc](https://github.com/futuregerald/future-ai-sdlc)** by Gerald ([@futuregerald](https://github.com/futuregerald)): a design reference for version 7, looked at in commit [`f77990f`](https://github.com/futuregerald/future-ai-sdlc/tree/f77990f9fbc397da7912c735435f14656e14684a). Its approach to product design informed how the toolkit handles PRDs, and its interface guidance informed the Factory app. No files were copied.
+- **[affaan-m/ECC](https://github.com/affaan-m/ECC)** (Everything Claude Code) by Affaan Mustafa (MIT), looked at in commit [`88e768f`](https://github.com/affaan-m/ECC/tree/88e768f5966094ce7ee163d205ce61c0a566ae31): the ideas behind several version 7 plugin features: a notice when work ends or a decision is waiting, harmless shell settings from a safe list, local skill usage in Analytics, and advice to compact without forcing it. The code was written anew.
 - **[mattpocock/skills](https://github.com/mattpocock/skills)** by Matt Pocock (MIT): [adapted skills and patterns](#adapted-from-matt-pococks-skills).
 - **[obra/superpowers](https://github.com/obra/superpowers)** by Jesse Vincent (MIT): several bundled skills are adapted from it, such as test-driven development, systematic debugging, writing plans, git worktrees and parallel agents.
 - **[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)** (MIT): the bundled Ponytail skills, commands and rules.
