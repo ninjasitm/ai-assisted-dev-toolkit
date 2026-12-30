@@ -337,6 +337,12 @@
           "title": "Places that wait for the user stand out: the action bar, action section and action cards in job details, and every other action bar in the panel, get their own tonal background, clearly different from the content around them, in light and dark and on phones",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Columns for the Jobs and Needs you lists: three on large screens, two on medium and one on small. The user turns them on or off with a control next to List and Board, which only works in the list view. The choice is remembered on this computer, and the number of columns follows the room the panel really has",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
