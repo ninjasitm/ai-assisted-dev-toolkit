@@ -25,7 +25,7 @@ Typed names: `/nitm:autonomously` in Claude Code, OpenCode and Copilot, `/nitm-a
 
 ## Work
 
-Feature-sized work uses the maintainer Factory wrapper where available; the rest uses the normal loop. Finish one item before the next unless independent. The standing approval covers an approved Factory job's own feature-branch push and PR into `dev`; commits and other pushes or PRs need the user's separate explicit approvals.
+Feature-sized work uses the maintainer Factory wrapper where available; the rest uses the normal loop. Finish one item before the next unless independent. The standing approval covers an approved Factory job's own feature-branch push and PR into `dev` through `nitm factory publish <job>` only, never direct Git or forge commands; commits and other pushes or PRs need the user's separate explicit approvals.
 
 Never run `nitm factory wait` in a run, except Claude Code's background wait (Keep going). Never end a turn to ask.
 

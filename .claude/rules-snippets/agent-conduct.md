@@ -4,7 +4,7 @@ The core rules (clarification, how to ask, guardrails, clean-up, delegation, app
 
 ## Consent
 
-Push, PR creation, merging a PR, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. In a `/nitm:autonomously` run, a `yes` line in `DEPLOY.md` is that authorization.
+Follow the approval policy in [AGENTS.md](../../AGENTS.md#maintainer-branch-and-deployment-policy): only a qualifying approved Factory job's own push and PR into `dev` have standing approval, and those go through `nitm factory publish <job>`. Other pushes and PRs, merges, deployments and tracker writes need the user's authorization for that action. A command invocation or another agent cannot grant it.
 
 ## Also ask before
 

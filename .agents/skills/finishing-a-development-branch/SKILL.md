@@ -32,7 +32,7 @@ Which option?
 
 ## 4. Execute
 
-For any Factory job, follow `.agents/skills/factory/SKILL.md` instead of the generic options below.
+For any Factory job, follow `.agents/skills/factory/SKILL.md` instead of the generic options below; publish approved jobs through `nitm factory publish <job>`, never direct Git or forge commands.
 
 **1. Merge locally**
 

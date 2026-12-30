@@ -13,7 +13,7 @@ Before project-specific operations, read the applicable `AGENTS.md` files (inclu
 
 Use `gh` when GitHub MCP tools are unavailable or failing, or for batch work. Check `gh auth status` (else `gh auth login`); `gh <command> --help` lists flags.
 
-**Remote writes** need the user's explicit authorization for the action; the approved Factory job's push and PR are covered by the standing approval above. Reading does not need it.
+**Remote writes** need the user's explicit authorization for the action; the approved Factory job's push and PR are covered by the standing approval above and use `nitm factory publish <job>` only, never direct Git or forge commands. Reading does not need it.
 
 ## Issues
 

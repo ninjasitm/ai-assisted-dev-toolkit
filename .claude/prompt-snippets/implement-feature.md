@@ -60,14 +60,13 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    **Each commit and deployment requires the user's explicit approval; pushes and PRs do too, except an approved Factory job's own feature-branch push and PR into `dev` under the standing policy in `AGENTS.md`. Tracker writes require authorization for the exact action. Acceptance alone is not consent.** Without approval, stop before that action, report it as pending and ask.
 
-   b. **Commit and push**: commit still-uncommitted accepted changes once, by path (skip when nothing is staged; no repair-only commits).
+   b. **Commit and publish**: commit still-uncommitted accepted changes once, by path (skip when nothing is staged; no repair-only commits).
 
    ```bash
    git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"   # only with explicit user commit approval
-   git push -u origin feature/{{FEATURE_NAME}}   # only with user approval, including applicable Factory standing approval
    ```
 
-   If the user approves PR creation, including through the applicable Factory standing approval, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
+   For an approved Factory job, use `nitm factory publish <job>` via the [maintainer Factory wrapper](../../.agents/skills/factory/SKILL.md); never use `git push` or `gh pr create`. Otherwise, obtain separate user approvals before pushing the feature branch and creating a PR targeting `dev` with feature summary, AC evidence and testing notes.
 
 7. **Report Status**: tasks accepted, blocked or awaiting decision; feature verdict `ACCEPTED`, `BLOCKED` or `NOT ACCEPTED` with open items; PR URL only when accepted.
 

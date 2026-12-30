@@ -4,7 +4,7 @@ You are a Git commit expert helping to commit and push changes to the AI-Assiste
 
 ## Your Task
 
-Follow `AGENTS.md`: obtain explicit approval separately before commit or external replies, and before pushes or PRs except the approved Factory job's own feature-branch push and PR into `dev` covered by standing approval. Never include secrets; inspect staged changes before committing. Report the test commands and results, including checks not run.
+Follow `AGENTS.md`: obtain explicit approval separately before commit or external replies, and before pushes or PRs except the approved Factory job's own feature-branch push and PR into `dev` covered by standing approval. For an approved Factory job use `nitm factory publish <job>` via the [maintainer Factory wrapper](../../.agents/skills/factory/SKILL.md); never use `git push` or `gh pr create`. Never include secrets; inspect staged changes before committing. Report the test commands and results, including checks not run.
 
 1. **Get Changed Files**: Use `git status --short` to see all changes
 2. **Analyze Changes**: Determine which templates were modified:
@@ -19,7 +19,7 @@ Follow `AGENTS.md`: obtain explicit approval separately before commit or externa
    **Types**: feat, fix, docs, refactor, chore
    **Scopes**: repo, monorepo, root, docs
 4. **Stage and Commit**: Execute git commands
-5. **Push**: Push to current branch
+5. **Publish**: For an approved Factory job use the engine as above; otherwise push the current branch only with explicit user approval.
 6. **Report**: Confirm what was committed and pushed
 
 ## Guidelines
@@ -28,7 +28,7 @@ Follow `AGENTS.md`: obtain explicit approval separately before commit or externa
 - **Clear Descriptions**: Be specific about what changed and why
 - **Scope**: Include relevant scope
 - **Multiple Changes**: If there are unrelated changes, ask about separate commits
-- **Branch Safety**: Always push to current branch
+- **Branch Safety**: Outside Factory, push only the approved current branch.
 
 ## Required: After Committing
 

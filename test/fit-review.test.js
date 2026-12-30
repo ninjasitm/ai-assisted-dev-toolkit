@@ -127,6 +127,17 @@ test('root autonomous run starts the engine and reserves human approvals', () =>
   assert.ok(fs.existsSync(path.resolve(ROOT, '.agents/skills/autonomous-mode', link[1])));
 });
 
+test('root publication prompts route Factory jobs through the engine', () => {
+  for (const file of ['implement-feature.md', 'implement-fixes.md', 'commit-push.md']) {
+    const prompt = read('.', `.claude/prompt-snippets/${file}`);
+    assert.match(prompt, /nitm factory publish <job>/);
+    assert.match(prompt, /never.*(?:git push|direct Git push)/i);
+  }
+  const review = read('.', '.claude/prompt-snippets/review-pr.md');
+  assert.match(review, /Factory exception in `AGENTS\.md`/);
+  assert.match(read('.', '.agents/skills/autonomous-mode/run.md'), /Never treat a run or its `allow` as approval to merge/);
+});
+
 test('root factory skill is only a maintainer wrapper: thin, points at the shipped skill, and is not published', () => {
   const wrapperPath = path.join(ROOT, FACTORY);
   const wrapper = fs.readFileSync(wrapperPath, 'utf8');

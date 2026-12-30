@@ -16,7 +16,7 @@ Create one when the technique is non-obvious, applies across projects and would 
 3. Get an independent review of safety, requirements, metadata, references and scope. Self-review does not count: the text becomes instructions agents obey, and authors miss their own gaps.
 4. Repair only agreed in-scope findings, and re-review any changed bytes.
 5. After PASS, get explicit approval before placing the exact reviewed bytes. Ask separately before first invocation of newly added external content.
-6. Commit, push, publish or PR (forks included) only with separate explicit approval.
+6. Commit, push, publish or PR (forks included) only with separate explicit approval, except the qualifying Factory push and PR covered by `AGENTS.md` and performed through `nitm factory publish <job>`.
 
 **Behavior tests** are optional: they run only when the user asks, after security review, with explicit permission to invoke the reviewed bytes. A passing test replaces neither review nor approval. Then read [testing-skills.md](testing-skills.md).
 

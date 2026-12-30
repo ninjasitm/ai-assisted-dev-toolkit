@@ -35,10 +35,9 @@ Fix bugs with validation and documentation.
 
    ```bash
    git commit -m "fix(root): describe the fix"   # only with explicit user commit approval
-   git push -u origin fix/my-fix   # only with user approval, including applicable Factory standing approval
    ```
 
-6. **Create Pull Request** (only with user approval, including applicable Factory standing approval) to `dev`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
+6. **Publish**: for an approved Factory job, use `nitm factory publish <job>` via the [maintainer Factory wrapper](../../.agents/skills/factory/SKILL.md); never use `git push` or `gh pr create`. Otherwise, obtain separate user approvals to push and create a PR to `dev`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
 
 7. **Report Status**: root cause, verdict (`ACCEPTED`, or `BLOCKED` / `NOT ACCEPTED: needs decision` with open items), evidence per AC, and one row per file+issue pair, covering every fix:
 
