@@ -6,6 +6,10 @@ The core rules (clarification, how to ask, guardrails, clean-up, delegation, app
 
 Push, PR creation, merging a PR, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. In a `/nitm:autonomously` run, a `yes` line in `DEPLOY.md` is that authorization.
 
+## Cleanup
+
+Remove only the exact paths you created, by full path. Never use a wildcard or delete a shared temp directory (such as `/tmp` or `$TMPDIR`): other chats share it.
+
 ## Also ask before
 
 - **Architecture**: several valid approaches (new service or extend one)
