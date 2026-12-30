@@ -1676,9 +1676,16 @@ const SETUP_FIXES = {
   'engine reported an invalid or oversized response': 'If it happens again, report it with the package version.',
 };
 
+const SETUP_INPUT_LIMIT = 'setup facts exceed the 1 MiB input limit';
+const SETUP_OUTPUT_LIMIT = 'engine exceeded the 1 MiB output limit';
+
 function uncheckedNote(reason) {
+  const note = `Setup checks: unchecked (${reason}).`;
+  if (reason === SETUP_INPUT_LIMIT || reason === SETUP_OUTPUT_LIMIT) {
+    return `${note} Report this limit with toolkit ${packageVersion()}.`;
+  }
   const fix = SETUP_FIXES[reason];
-  return `Setup checks: unchecked (${reason}). ${fix ? `${fix} Then re-run` : 'Re-run'} doctor: npx ${PKG_NAME} doctor`;
+  return `${note} ${fix ? `${fix} Then re-run` : 'Re-run'} doctor: npx ${PKG_NAME} doctor`;
 }
 
 // The engine's read-only setup checks and a safe reason when they cannot run.
@@ -1691,7 +1698,7 @@ function setupCheck(cwd, engine, flags) {
   } catch (_) {
     return { value: null, error: 'could not collect setup facts' };
   }
-  if (Buffer.byteLength(input) + 1 > 1024 * 1024) return { value: null, error: 'setup facts exceed the 1 MiB input limit' };
+  if (Buffer.byteLength(input) + 1 > 1024 * 1024) return { value: null, error: SETUP_INPUT_LIMIT };
   let check;
   try {
     check = engineMod.runEngine(engine, ['setup', 'check', '--root', facts.root, ...(flags.env ? ['--transient'] : [])], { cwd, input: `${input}\n` });
@@ -1699,7 +1706,7 @@ function setupCheck(cwd, engine, flags) {
     const code = ex.cause?.code || ex.code;
     const error = ex instanceof engineMod.EngineIntegrityError ? 'engine integrity could not be verified'
       : code === 'ETIMEDOUT' ? 'engine timed out'
-      : code === 'ENOBUFS' ? 'engine output exceeded the buffer limit'
+      : code === 'ENOBUFS' ? SETUP_OUTPUT_LIMIT
       : ['EACCES', 'EPERM', 'ENOENT'].includes(code) ? 'engine executable or files missing or inaccessible'
       : 'engine execution failed';
     return { value: null, error };
@@ -1723,8 +1730,7 @@ function setupCheck(cwd, engine, flags) {
 // Doctor's read-only view: engine status and roadmap validation (no writes).
 function doctorEngine(cwd, flags = {}) {
   let engine;
-  try { engine = engineMod.resolveEngine(); } catch (ex) {
-    err(ex.message);
+  try { engine = engineMod.resolveEngine(); } catch (_) {
     const setupError = 'engine integrity could not be verified';
     info(uncheckedNote(setupError));
     return { status: 'integrity-failed', setup: null, setupError };
@@ -1760,7 +1766,11 @@ function doctorEngine(cwd, flags = {}) {
           ? 'Find each unfilled placeholder’s value in project files or ask for it (listed above).'
           : safe(item.prompt)}`);
       }
-      for (const item of value.setup.unchecked) info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
+      for (const item of value.setup.unchecked) {
+        info(`  Unchecked: ${safe(item.title)}: ${safe(item.reason)}`);
+        const next = safe(item.next).trim();
+        if (next) info(`    Next: ${next}`);
+      }
     } else {
       report.setupError = error;
       info(uncheckedNote(error));

@@ -119,7 +119,9 @@ test('doctor explains unchecked setup checks without exposing engine output or f
       assert.match(result.engine.setupError, reason);
       const unchecked = /Setup checks: unchecked[^\n]*(?:\n[^\n]*)?/.exec(output)?.[0] || '';
       assert.match(unchecked, reason);
-      assert.match(unchecked, /\b(?:re-?run\b[^\n]*\bdoctor|run\b[^\n]*\bdoctor\b[^\n]*\bagain)\b/i);
+      if (name !== 'spawn output limit') {
+        assert.match(unchecked, /\b(?:re-?run\b[^\n]*\bdoctor|run\b[^\n]*\bdoctor\b[^\n]*\bagain)\b/i);
+      }
     });
   }
 
@@ -130,6 +132,42 @@ test('doctor explains unchecked setup checks without exposing engine output or f
       assert.doesNotMatch(run(check).output, /Suggestion: the Factory panel/,
         'unchecked or unknown setup must not suggest installing or updating the Factory panel');
     }
+  });
+
+  await t.test('an unknown report includes a sanitized next step', () => {
+    const { output } = run(() => ({ status: 0, stdout: JSON.stringify({
+      ...passed, setup: { ...passed.setup, status: 'unknown', unchecked: [{
+        id: 'facts', title: 'Setup facts', reason: 'Facts unavailable.', next: 'Restore\nsetup facts and run doctor again.',
+      }] },
+    }) }));
+    assert.match(output, /Setup checks: unknown/);
+    assert.match(output, /Unchecked: Setup facts: Facts unavailable\./);
+    assert.match(output, /Next: Restore setup facts and run doctor again\./);
+  });
+
+  await t.test('report protocol limits with the toolkit version', () => {
+    const check = (result, limit) => {
+      assert.equal(result.result.engine.setup, null);
+      assert.match(result.output, limit);
+      assert.ok(result.output.includes(`toolkit ${require('../package.json').version}`));
+      assert.match(result.output, /report.+with.+toolkit/i);
+    };
+    check(run(spawnFailure('ENOBUFS')), /1 MiB output/);
+    const facts = require('../bin/doctor-facts.js');
+    const setupFacts = facts.setupFacts;
+    facts.setupFacts = () => ({ root, data: 'x'.repeat(1024 * 1024) });
+    try {
+      check(run(() => assert.fail('oversized facts should not start the engine')), /1 MiB input/);
+    } finally { facts.setupFacts = setupFacts; }
+  });
+
+  await t.test('an engine resolution error must not reveal a private path', () => {
+    const privatePath = path.resolve(root, '..', 'private-file-outside-project');
+    engine.resolveEngine = () => { throw new Error(`access denied: ${privatePath}`); };
+    const { result, output } = run(() => assert.fail('unverified engine ran'));
+    assert.equal(result.engine.setup, null);
+    assert.match(output, /Setup checks: unchecked.*integrity could not be verified/);
+    assert.ok(!output.includes(privatePath), 'doctor revealed the private engine path');
   });
 });
 

@@ -474,6 +474,18 @@ test('doctor and both launchers agree for repo, root-pattern monorepo and linked
       assert.equal(extensionResult.harness, harness, `extension harness: ${stage}`);
       assert.equal(extensionResult.setup.stale, false);
       if (type === 'repo' && stage === 'codex') {
+        // No facts makes the real engine return an unknown report, not a failed process.
+        const withoutFacts = `const engine = require(${JSON.stringify(path.join(pkg, 'bin/engine.js'))});
+          const run = engine.runEngine;
+          engine.runEngine = (e, args, options) => run(e, args, args[0] === 'setup' ? {...options, input: ''} : options);
+          ${callDoctor}`;
+        const unknown = spawnSync(process.execPath, ['-e', withoutFacts], { cwd: project, env: ENV, encoding: 'utf8', timeout: 60000 });
+        assert.equal(unknown.status, 0, `${unknown.error || unknown.signal || ''}\n${unknown.stderr}`);
+        const unknownResult = JSON.parse(unknown.stdout);
+        assert.equal(unknownResult.report?.setup.status, 'unknown', unknownResult.reason);
+        const next = unknownResult.report.setup.unchecked.find((item) => item.id === 'facts')?.next;
+        assert.ok(next && unknownResult.output.includes(`Next: ${next}`));
+
         for (const rel of [`bin/nitm-engine/${dist.filename(hostTarget())}`, 'src/repo/.claude/prompt-snippets/implement.md', 'src/repo/.agents/skills/factory']) {
           const target = path.join(serviceRoot, rel);
           fs.rmSync(target, { recursive: true });
