@@ -402,7 +402,7 @@
         },
         {
           "id": "P-3",
-          "title": "What can safely run in parallel does so automatically. When the user has to decide, the agent recommends what to run together, what waits and why, in one step. Comes with a short guide",
+          "title": "What can safely run in parallel does so automatically, with up to three jobs building at once. When the user has to decide, the agent recommends what to run together, what waits and why, in one step. Comes with a short guide",
           "dependsOn": [
             "P-1",
             "P-2"
@@ -419,7 +419,15 @@
         },
         {
           "id": "P-5",
-          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. A large plan comes with a recommended split into several jobs",
+          "title": "When a plan made with the plan command is accepted, its jobs are created and started in the same step, and the card says so. A large plan comes with a recommended split into several jobs",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "When another job merges first, a waiting job keeps its reviews and approval if nothing conflicts. The combined result is always tested again, and a conflict, shared files or a failed test brings the review back",
           "dependsOn": [
             "P-1"
           ],
@@ -439,7 +447,7 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "A project setting, off until the user turns it on, that makes every new Factory job run autonomously without typing the autonomous command. Only the user can turn it on. Merging and deploying are chosen separately in the same place",
+          "title": "A project setting, off until the user turns it on, that makes every new Factory job run autonomously without typing the autonomous command. Only the user can turn it on. Merging and deploying are chosen separately in the same place. A job's autonomous run has no time limit: it ends when the job is finished, nothing more can be done or the user stops it",
           "dependsOn": [],
           "stories": []
         },
