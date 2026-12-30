@@ -506,6 +506,8 @@ html[data-narrow] .period-dates { margin-bottom: 1rem; }
   html[data-narrow] .dialog-body { padding-inline: .75rem; }
   html[data-narrow] .dialog-actions { flex-wrap: nowrap; padding: .25rem .75rem; }
   html[data-narrow] .dialog-actions .btn { min-width: 0; padding-inline: .5rem; }
+  html[data-narrow] .dialog-actions:has([data-queue-action]) { flex-wrap: wrap; }
+  html[data-narrow] .dialog-actions:has([data-queue-action]) .btn { white-space: nowrap; }
 }
 /* An open item fills the panel, so there is nothing for Full screen to do. */
 html[data-narrow] #panel { width: 100%; border-radius: 0; }

@@ -138,6 +138,14 @@ describe('lists', () => {
     }
   });
 
+  it('distinguishes older job files from jobs that can be brought in', () => {
+    const html = jobs.jobs({ ...viewOf(), unadopted: [{ id: 'old', toolkit7: false }, { id: 'new', toolkit7: true }] },
+      new URLSearchParams(), PREFS, new Map());
+    assert.match(html, /From an older version[\s\S]*?<code>old<\/code>/);
+    assert.equal((html.match(/Not listed yet/g) ?? []).length, 1);
+    assert.match(html, /Not listed yet[\s\S]*?\/nitm:factory start new/);
+  });
+
   it('lays Needs you out as a board of the page’s own groups, leaving empty ones out', () => {
     const board = needs.needs(view(), new Map(), memory(), { ...PREFS, needsView: 'board' });
     assert.deepEqual([...board.matchAll(/<section class="column[^"]*" aria-label="([^"]+)"/g)].map((m) => m[1]), ['For you']);

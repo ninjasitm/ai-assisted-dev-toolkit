@@ -343,7 +343,7 @@ export function createClient(transport) {
     external: (url) => transport.external(url),
     copy: (text) => transport.copy(text),
     // Only where there is a chat to send to.
-    ...(transport.sendFix ? { fix: transport.fix, textFix: transport.textFix, canSendText: transport.canSendText, chat: transport.chat, sendFix: transport.sendFix, onChat: transport.onChat } : {}),
+    ...(transport.sendFix ? { fix: transport.fix, textFix: transport.textFix, canSendText: transport.canSendText, chat: transport.chat, sendFix: transport.sendFix, onChat: transport.onChat, queueFix: transport.queueFix, chatQueue: transport.chatQueue, cancelChatQueue: transport.cancelChatQueue } : {}),
     drafts: transport.drafts,
   };
 }

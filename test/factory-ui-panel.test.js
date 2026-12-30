@@ -33,6 +33,7 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const BODY = { job: '001-demo', incarnation: 'inc-a', decisionID: 'd1', viewedDigest: 'sha256:a', replyID: 'ui-1', answer: { selected: ['approve'], feedback: '' } };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function host({ directory = '/a', features = { serviceBytes: true } } = {}) {
   const listeners = [];
@@ -374,7 +375,7 @@ describe('sending a fix to the chat', () => {
     let toDirectory;
     let toSession;
     // Every chat OpenChamber knows, and the folder each belongs to. Project a has a worktree.
-    Object.assign(double, { sends: [], gaps, sent, refuse: null, wait: null, deny: null, folders: { s1: '/a', s2: '/a', sW: '/a/.worktrees/x', sB: '/b' } });
+    Object.assign(double, { sends: [], destinations: [], gaps, sent, refuse: null, wait: null, deny: null, folders: { s1: '/a', s2: '/a', sW: '/a/.worktrees/x', sB: '/b' } });
     double.listProjects = async () => {
       if (double.deny) throw Object.assign(new Error(double.deny), { code: double.deny });
       return { kind: 'projects', state: double.projects ?? 'ready', projects: [{ id: 'pa', directory: '/a' }, { id: 'pb', directory: '/b' }] };
@@ -390,10 +391,12 @@ describe('sending a fix to the chat', () => {
     double.onSession = (fn) => { toSession = fn; fn(session); return () => {}; };
     double.onReady = (fn) => { queueMicrotask(() => fn({ directory: '/a', features: { serviceBytes: true }, session })); return () => {}; };
     double.switch = (next) => toDirectory(next);
-    double.talk = (next) => toSession(next);
+    let active = session;
+    double.talk = (next) => { active = next; toSession(next); };
     double.serviceRequest = async () => ({ status: 200, bytes: new TextEncoder().encode(JSON.stringify({ setup: { gaps: double.gaps } })) });
     double.prompt = async (request) => {
       double.sends.push(request);
+      double.destinations.push(active?.id);
       await double.wait;
       if (double.refuse) throw Object.assign(new Error(double.refuse), { code: double.refuse });
       return { sent: double.sent };
@@ -401,7 +404,7 @@ describe('sending a fix to the chat', () => {
     const transport = panel.createPanelTransport(double);
     await transport.evals();
     const fix = transport.fix(gap.id);
-    await tick();
+    await settle();
     return { double, transport, fix };
   }
   const B = { id: 'sB', title: 'B work', busy: false };
@@ -614,5 +617,304 @@ describe('sending a fix to the chat', () => {
     const { double, transport, fix } = await open();
     delete double.prompt;
     assert.deepEqual(await transport.sendFix(fix, 's1'), { why: 'unsupported' });
+  });
+
+  describe('queued sends', () => {
+    const busy = { ...A, busy: true };
+    const other = { ...A, id: 's2' }; // Same title, not the same chat.
+    const queue = async (t, holdOne = true) => {
+      let now = 10_000;
+      try {
+        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+      } catch { // Node 18
+        t.mock.timers.enable(['setTimeout']);
+        t.mock.method(Date, 'now', () => now);
+      }
+      const advance = async (ms) => {
+        now += ms;
+        t.mock.timers.tick(ms);
+        await settle();
+      };
+      const opened = await open({ session: busy });
+      t.after(() => opened.transport.dispose());
+      if (holdOne) {
+        assert.deepEqual(await opened.transport.queueFix(opened.fix, A.id), { queued: true });
+        assert.equal(opened.transport.chatQueue().waiting.title, A.title);
+        assert.deepEqual(opened.double.sends, [], 'queueing while busy must not call prompt');
+      }
+      return { ...opened, advance };
+    };
+
+    it('does not queue when busy is not the only blocker', async (t) => {
+      for (const [label, change] of [
+        ['unnamed', (d) => d.talk({ ...busy, title: A.id })],
+        ['permission denied', (d) => { d.deny = 'NOT_GRANTED'; }],
+        ['unconfirmed home', (d) => { d.state = 'error'; }],
+        ['different checkout', (d) => { d.folders.s1 = '/a/.worktrees/x'; }],
+        ['not the shown chat', (d) => d.talk({ ...other, busy: true })],
+        ['unsupported', (d) => { delete d.prompt; }],
+      ]) {
+        const { double, transport, fix } = await open({ session: busy });
+        t.after(() => transport.dispose());
+        change(double);
+        assert.ok(!(await transport.queueFix(fix, A.id)).queued, label);
+        assert.equal(transport.chatQueue().waiting, null, label);
+        assert.deepEqual(double.sends, [], label);
+      }
+    });
+
+    it('reports that a direct send won while a queue lookup was held', async (t) => {
+      const { double, transport, fix, advance } = await queue(t, false);
+      const directFix = transport.textFix('Send this immediately.');
+      await settle(); // Let the text dialog’s initial chat check finish.
+      const list = double.listProjects;
+      const lookup = gate();
+      const prompt = gate();
+      t.after(() => { lookup.open(); prompt.open(); });
+      let entered = false;
+      double.listProjects = async () => {
+        double.listProjects = list;
+        entered = true;
+        await lookup.promise;
+        return list();
+      };
+      const queued = transport.queueFix(fix, A.id);
+      await settle();
+      assert.ok(entered, 'the queue is still checking the chat');
+      double.talk(A);
+      double.wait = prompt.promise;
+      const direct = transport.sendFix(directFix, A.id);
+      await settle();
+      assert.deepEqual(double.sends.map(({ text }) => text), [directFix.prompt]);
+
+      double.talk(busy);
+      lookup.open();
+      assert.deepEqual(await queued, { why: 'sending' }, 'the queue must report the conflict, not silently accept or replace');
+      assert.equal(transport.chatQueue().waiting, null);
+      prompt.open();
+      assert.deepEqual(await direct, { sent: true });
+
+      assert.deepEqual(await transport.queueFix(fix, A.id), { queued: true }, 'a fresh user action can hold the original message');
+      double.talk(A);
+      await advance(2000);
+      await advance(3000);
+      assert.deepEqual(double.sends.map(({ text }) => text), [directFix.prompt, fix.prompt]);
+      assert.deepEqual(double.destinations, [A.id, A.id]);
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.match(transport.chatQueue().notice, /Sent to chat/);
+    });
+
+    it('requires 2 uninterrupted seconds on the exact chat without restarting for duplicate notices', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      let updates = 0;
+      const off = transport.onChat(() => { updates += 1; });
+      t.after(off);
+      double.talk(A);
+      await settle();
+      await advance(1999);
+      assert.deepEqual(double.sends, [], 'the first free window is still one millisecond short');
+      double.talk(busy);
+      await settle();
+      double.talk(A);
+      await settle();
+      await advance(1999);
+      assert.deepEqual(double.sends, [], 'busy interrupted the first window');
+      double.talk(other);
+      await settle();
+      await advance(2000);
+      assert.deepEqual(double.sends, [], 'a different chat with the same name is not the destination');
+      assert.equal(transport.chatQueue().waiting.title, A.title);
+      const prompt = gate();
+      double.wait = prompt.promise;
+      double.talk(A);
+      await settle();
+      await advance(1000);
+      double.talk({ ...A });
+      await settle();
+      await advance(999);
+      assert.deepEqual(double.sends, [], 'returning to the original chat starts a new window');
+      await advance(1);
+      assert.deepEqual(double.sends, [{ text: PROMPT, send: true }]);
+      assert.deepEqual(double.destinations, [A.id]);
+      double.talk(A);
+      await advance(2000);
+      assert.equal(double.sends.length, 1);
+      const beforeReply = updates;
+      prompt.open();
+      await settle();
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.ok(updates > beforeReply, 'the view is notified when the queued send finishes');
+      double.talk(A);
+      await advance(2000);
+      assert.equal(double.sends.length, 1);
+    });
+
+    it('does not use a final lookup that outlived a switch away and back', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      const list = double.listProjects;
+      const lookup = gate();
+      let asked = false;
+      double.listProjects = async () => { asked = true; await lookup.promise; return list(); };
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.ok(asked, 'the host lookup is in flight at the send deadline');
+      assert.deepEqual(double.sends, []);
+      double.talk(other);
+      double.talk(A);
+      await settle();
+      lookup.open();
+      await settle();
+      assert.deepEqual(double.sends, [], 'the old lookup must not approve the interrupted window');
+      assert.equal(transport.chatQueue().waiting.title, A.title);
+      await advance(1999);
+      assert.deepEqual(double.sends, []);
+      await advance(1);
+      assert.deepEqual(double.destinations, [A.id]);
+    });
+
+    it('tells the user to check where it went if the host reports another chat before acknowledging', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      const prompt = gate();
+      double.wait = prompt.promise;
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.deepEqual(double.destinations, [A.id]);
+      double.talk(other);
+      double.talk(A);
+      prompt.open();
+      await settle();
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.match(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+      assert.doesNotMatch(transport.chatQueue().notice, /sent (?:it )?to [“"‘']?Tidy up/i);
+      await advance(2000);
+      assert.equal(double.sends.length, 1, 'an uncertain destination does not authorize another send');
+    });
+
+    it('warns about a changed destination reported 500ms after host acknowledgment', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.deepEqual(double.destinations, [A.id]);
+      assert.equal(transport.chatQueue().waiting, null, 'the host has acknowledged');
+      await advance(500);
+      double.talk(other);
+      await settle();
+      assert.match(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+      assert.equal(transport.chatQueue().waiting, null);
+      double.talk(A);
+      await advance(2000);
+      assert.equal(double.sends.length, 1, 'a delayed chat event must not cause a duplicate');
+    });
+
+    it('can retry a SESSION_BUSY refusal but never retries an uncertain HOST_TIMEOUT', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      double.refuse = 'SESSION_BUSY';
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.equal(double.sends.length, 1);
+      assert.equal(transport.chatQueue().waiting.title, A.title);
+      double.talk(busy);
+      await settle();
+      assert.equal(double.sends.length, 1);
+      double.refuse = 'HOST_TIMEOUT';
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.equal(double.sends.length, 2);
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.match(transport.chatQueue().notice, /may have been sent|couldn.t confirm|uncertain/i);
+      double.refuse = null;
+      double.talk(busy);
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.equal(double.sends.length, 2);
+    });
+
+    it('does not carry a destination change from a SESSION_BUSY refusal into a successful retry', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      const first = gate();
+      double.wait = first.promise;
+      double.refuse = 'SESSION_BUSY';
+      double.talk(A);
+      await settle();
+      await advance(2000);
+      assert.deepEqual(double.destinations, [A.id]);
+      double.talk(other);
+      double.talk(A);
+      first.open();
+      await settle();
+      assert.equal(transport.chatQueue().waiting.title, A.title, 'a definite refusal leaves the message waiting');
+
+      double.refuse = null;
+      double.talk(busy);
+      double.talk(A);
+      await settle();
+      await advance(1999);
+      assert.deepEqual(double.destinations, [A.id]);
+      await advance(1);
+      assert.deepEqual(double.destinations, [A.id, A.id]);
+      assert.equal(transport.chatQueue().waiting, null);
+      assert.match(transport.chatQueue().notice, /\bsent to chat\b/i);
+      assert.doesNotMatch(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+    });
+
+    for (const [label, invalidate] of [
+      ['switching projects and back', async (d) => { d.switch('/b'); d.switch('/a'); }],
+      ['updating the check prompt', async (d, p) => { d.gaps = [{ ...gap, prompt: 'Different now.' }]; await p.checkSetup(); }],
+      ['removing the check', async (d, p) => { d.gaps = []; await p.checkSetup(); }],
+      ['cancelling explicitly', async (_d, p) => { await p.cancelChatQueue(); }],
+    ]) {
+      it(`cancels without sending after ${label}`, async (t) => {
+        const { double, transport, advance } = await queue(t);
+        await invalidate(double, transport);
+        assert.equal(transport.chatQueue().waiting, null);
+        double.talk(A);
+        await advance(2000);
+        assert.deepEqual(double.sends, []);
+      });
+    }
+
+    it('does not mistake an incomplete list for deletion, but cancels when a ready list proves absence', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      delete double.folders.s1;
+      double.state = 'error';
+      double.talk(other);
+      await settle();
+      assert.equal(transport.chatQueue().waiting.title, A.title);
+      assert.deepEqual(double.sends, []);
+      double.state = 'ready';
+      double.talk(other);
+      await settle();
+      assert.equal(transport.chatQueue().waiting, null);
+      double.folders.s1 = '/a';
+      double.talk(A);
+      await advance(2000);
+      assert.deepEqual(double.sends, []);
+    });
+
+    it('keeps one draft unless replacement is confirmed, then sends only the replacement', async (t) => {
+      const { double, transport, advance } = await queue(t);
+      const next = { ...other, title: 'Second chat' };
+      double.talk({ ...next, busy: true });
+      const second = transport.textFix('Follow up on the job.');
+      await settle();
+      assert.deepEqual(await transport.queueFix(second, next.id), { why: 'replace' });
+      assert.equal(transport.chatQueue().waiting.title, A.title);
+      assert.deepEqual(await transport.queueFix(second, next.id, true), { queued: true });
+      assert.equal(transport.chatQueue().waiting.title, next.title);
+      double.talk(A);
+      await advance(2000);
+      assert.deepEqual(double.sends, []);
+      double.talk(next);
+      await settle();
+      await advance(2000);
+      assert.deepEqual(double.sends, [{ text: second.prompt, send: true }]);
+      assert.deepEqual(double.destinations, [next.id]);
+    });
   });
 });

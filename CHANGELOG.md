@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - Doctor ignores per-job inputs in shipped skills and prompts; projects can list documentation-only files in `placeholderDocs`.
+- In the OpenChamber Factory panel, **Send when free** holds one message for the current chat while it’s busy. Keep the panel open until it sends, or cancel it while it’s waiting.
 - Guided setup offers to add or update the OpenChamber Factory panel and passes the install link to bootstrap; doctor suggests it when needed.
 - The Factory panel keeps working when you navigate through OpenChamber’s relay and tells you when to close and reopen it after repeated connection timeouts.
 - Factory screens no longer enlarge text in narrow views and on phones; the panel's text follows OpenChamber's text size, and banner buttons no longer break inside a word.

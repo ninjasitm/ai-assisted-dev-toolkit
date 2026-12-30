@@ -50,7 +50,13 @@ export function createPanelTransport(host) {
   let home; // { id, epoch, directory | why }: the folder the session list gives for that chat
   let report = null; // { epoch, gaps }: the check results last read here, the only text that can be sent
   const fixes = new WeakSet();
-  let sending = false;
+  let sending = null;
+  let waiting = null;
+  let notice = '';
+  let queueTimer;
+  let receiptTimer;
+  let recentSend = null;
+  let disposed = false;
   let looks = 0;
   let missedChecks = 0;
   let again; // the next look at a list that was still loading
@@ -63,6 +69,8 @@ export function createPanelTransport(host) {
     const first = directory === undefined;
     directory = value;
     epoch += 1;
+    if (waiting) clearQueue(waiting.inFlight ? 'The open chat changed while sending. Check where the message went.' : 'The project changed, so the waiting message was cancelled.');
+    if (recentSend) uncertainDestination();
     missedChecks = 0;
     session = null; // the chat known so far was said of the folder before
     if (!first) onSwitch();
@@ -106,9 +114,22 @@ export function createPanelTransport(host) {
     if (session) lookUp(session.id);
   }
   function heard(next) {
+    const previous = session;
     session = next ?? null;
+    const changed = previous?.id !== session?.id || Boolean(previous?.busy) !== Boolean(session?.busy);
+    if (waiting && changed) {
+      const item = waiting;
+      item.revision += 1;
+      if (item.inFlight && sending?.item === item && session?.id !== item.id) sending.destinationChanged = true;
+      if (!item.inFlight) {
+        item.blocked = false;
+        item.since = session?.id === item.id && !session.busy ? Date.now() : null;
+      }
+    }
+    if (recentSend && session?.id !== recentSend.id) uncertainDestination();
     if (session && (home?.id !== session.id || home.epoch !== epoch)) confirm();
     chatMoved();
+    checkQueue();
   }
   const unsubscribe = [
     // moveTo first: it forgets the chat, and this message names the one that goes with its folder.
@@ -170,7 +191,11 @@ export function createPanelTransport(host) {
   // send() drops a reply that outlived its project, so a report that arrives belongs to the open one.
   const checked = async (reading) => {
     const next = await reading;
-    if (next?.setup) { report = { epoch, gaps: next.setup.gaps ?? [] }; chatMoved(); }
+    if (Array.isArray(next?.setup?.gaps)) {
+      report = { epoch, gaps: next.setup.gaps };
+      if (waiting && !waiting.inFlight && !waiting.fix.text && !report.gaps.some((gap) => gap.id === waiting.fix.id && snapshot(gap) === waiting.fix.reviewed)) clearQueue('The check changed or was resolved, so the waiting message was cancelled.');
+      chatMoved();
+    }
     return next;
   };
 
@@ -193,9 +218,120 @@ export function createPanelTransport(host) {
   function chat(fix) {
     const why = sendable(fix);
     if (!session || fix.epoch !== epoch) return { why };
-    if (home?.id !== session.id || home.epoch !== epoch) return { why: why ?? 'loading' };
-    if (home.why || home.folder !== directory) return { why: why ?? home.why ?? 'none' };
+    if (home?.id !== session.id || home.epoch !== epoch) return { why: why === 'busy' ? 'loading' : why ?? 'loading' };
+    if (home.why || home.folder !== directory) return { why: why === 'busy' ? home.why ?? 'none' : why ?? home.why ?? 'none' };
     return { session: session.id, title: sessionName(), ...(why ? { why } : {}) };
+  }
+
+  function clearQueue(message = '') {
+    waiting = null;
+    notice = message;
+    clearTimeout(queueTimer);
+    chatMoved();
+  }
+  function uncertainDestination() {
+    recentSend = null;
+    clearTimeout(receiptTimer);
+    notice = 'The open chat changed while sending. Check where the message went.';
+    chatMoved();
+  }
+  const snapshot = (value) => JSON.stringify(value, (_key, item) => item && !Array.isArray(item) && typeof item === 'object'
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
+  function scheduleQueue() {
+    clearTimeout(queueTimer);
+    if (waiting && !disposed && !waiting.inFlight) {
+      const remaining = waiting.since === null ? 1000 : Math.max(0, waiting.since + 2000 - Date.now());
+      queueTimer = setTimeout(checkQueue, remaining ? Math.min(1000, remaining) : 1000);
+    }
+  }
+  async function checkQueue() {
+    const item = waiting;
+    if (!item || disposed || item.checking) return;
+    item.checking = true;
+    const revision = item.revision;
+    try {
+      const found = await folderOf(item.id).catch(() => ({ why: 'unconfirmed' }));
+      if (waiting !== item || disposed) return;
+      if (!found.why && found.folder !== directory) {
+        clearQueue('The chat was deleted or moved, so the waiting message was cancelled.');
+        return;
+      }
+      if (!item.fix.text) {
+        try {
+          const fresh = await checked(read.evals());
+          if (!Array.isArray(fresh?.setup?.gaps)) return;
+        } catch { return; }
+        if (waiting !== item || disposed) return;
+      }
+      if (found.why || item.blocked || item.revision !== revision || item.since === null || Date.now() - item.since < 2000 || session?.id !== item.id || session.busy) return;
+      const attempt = makeAttempt(item.fix, item.id, { item, revision });
+      const result = await runAttempt(attempt);
+      if (waiting !== item || disposed) return;
+      if (result.why === 'busy') {
+        item.inFlight = false;
+        item.blocked = item.revision === revision;
+        item.since = item.blocked || session?.id !== item.id || session.busy ? null : Date.now();
+        chatMoved();
+      } else if (attempt.destinationChanged) clearQueue('The open chat changed while sending. Check where the message went.');
+      else if (result.sent) {
+        recentSend = item;
+        clearTimeout(receiptTimer);
+        receiptTimer = setTimeout(() => { if (recentSend === item) recentSend = null; }, 3000);
+        clearQueue('Sent to chat.');
+      }
+      else if (result.why === 'unknown') clearQueue('OpenChamber did not answer, so it may have been sent. Check the chat before sending again.');
+      else if (!['loading', 'unconfirmed', 'switched', 'none', 'sending'].includes(result.why)) clearQueue('The waiting message could not be sent.');
+    } finally {
+      item.checking = false;
+      scheduleQueue();
+    }
+  }
+  function makeAttempt(fix, id, options = {}) {
+    return { fix, id, epoch, slot: waiting, ...options };
+  }
+  function admit(attempt, found) {
+    const { fix, id, slot, item, revision, queue, expected, signal, valid } = attempt;
+    if (disposed || signal?.aborted || (valid && !valid()) || !fixes.has(fix)) return 'changed';
+    if (attempt.epoch !== epoch || waiting !== slot || (expected !== undefined && slot?.token !== expected)) return 'switched';
+    if (slot && !item && !attempt.replace) return 'replace';
+    if (queue && sending && (!slot || slot.inFlight)) return 'sending';
+    if (slot?.inFlight && slot !== item) return 'sending';
+    const why = sendable(fix);
+    if (why && !(queue && why === 'busy')) return why;
+    if (queue && (why !== 'busy' || !sessionName())) return why ?? 'switched';
+    if (session?.id !== id) return 'switched';
+    if ((queue || item || attempt.replace) && !fix.text && !report?.gaps.some((gap) => gap.id === fix.id && snapshot(gap) === fix.reviewed)) return 'changed';
+    if (item && (item !== slot || item.revision !== revision || item.since === null || Date.now() - item.since < 2000)) return 'switched';
+    return found.why || (found.folder !== directory ? 'none' : null);
+  }
+  async function runAttempt(attempt) {
+    const { fix, id, queue, item } = attempt;
+    if (!fixes.has(fix)) return { why: 'changed' };
+    if (sending && (!queue || !waiting || waiting.inFlight)) return { why: 'sending' };
+    if (waiting && !item && !attempt.replace) return { why: 'replace' };
+    if (!queue) sending = attempt;
+    try {
+      const found = await lookUp(id);
+      const why = admit(attempt, found);
+      if (why) return { why };
+      if (queue) {
+        waiting = { fix, id, title: sessionName(), token: Object.freeze({}), blocked: false, checking: false, inFlight: false, since: null, revision: 0 };
+        notice = '';
+        chatMoved();
+        scheduleQueue();
+        return { queued: true };
+      }
+      if (attempt.replace) { waiting = null; clearTimeout(queueTimer); notice = ''; }
+      if (item) item.inFlight = true;
+      // The host picks the open chat when it receives the message, not when we check it.
+      const pending = host.prompt({ text: fix.prompt, send: true });
+      if (item || attempt.replace) chatMoved();
+      const { sent } = await pending;
+      if (item) await Promise.resolve();
+      return sent === 'sent' ? { sent: true } : { why: sent === 'no-model' || sent === 'skipped' ? sent : 'failed' };
+    } catch (error) {
+      return { why: PROMPT_REFUSALS[error?.code] ?? 'unknown' };
+    } finally { if (sending === attempt) sending = null; }
   }
 
   // Remember which project each job version was read in.
@@ -247,7 +383,7 @@ export function createPanelTransport(host) {
       const gap = report?.epoch === epoch ? report.gaps.find((g) => g.id === id) : null;
       if (!gap) return null;
       const source = String(gap.prompt);
-      const fix = Object.freeze({ id, source, prompt: source.trim(), epoch });
+      const fix = Object.freeze({ id, source, prompt: source.trim(), epoch, reviewed: snapshot(gap) });
       fixes.add(fix);
       confirm(); // ask again for each fix opened
       return fix;
@@ -262,23 +398,13 @@ export function createPanelTransport(host) {
     },
     chat,
     // Rechecks the shown chat before asking the host to send, once at a time.
-    async sendFix(fix, shown) {
-      if (!fixes.has(fix)) return { why: 'changed' };
-      const before = sendable(fix);
-      if (before) return { why: before };
-      if (session.id !== shown) return { why: 'switched' };
-      if (sending) return { why: 'sending' };
-      sending = true;
-      try {
-        const found = await lookUp(shown);
-        // Everything is looked at again: any of it may have changed while the list was read.
-        const why = sendable(fix) ?? (session.id !== shown ? 'switched' : found.why || found.folder !== directory ? found.why ?? 'none' : session.busy ? 'busy' : null);
-        if (why) return { why };
-        const { sent } = await host.prompt({ text: fix.prompt, send: true });
-        return sent === 'sent' ? { sent: true } : { why: sent === 'no-model' || sent === 'skipped' ? sent : 'failed' };
-      } catch (error) {
-        return { why: PROMPT_REFUSALS[error?.code] ?? 'unknown' };
-      } finally { sending = false; }
+    sendFix: (fix, shown, options = {}) => runAttempt(makeAttempt(fix, shown, options)),
+    queueFix: (fix, shown, replace = false, options = {}) => runAttempt(makeAttempt(fix, shown, { ...options, queue: true, replace })),
+    chatQueue: () => ({ waiting: waiting ? { title: waiting.title, inFlight: waiting.inFlight, token: waiting.token } : null, notice }),
+    cancelChatQueue(expected) {
+      if (!waiting || waiting.inFlight || (expected !== undefined && waiting.token !== expected)) return false;
+      clearQueue();
+      return true;
     },
     onChat(fn) { onChats.add(fn); return () => onChats.delete(fn); },
     async previewCleanup(options) {
@@ -318,7 +444,7 @@ export function createPanelTransport(host) {
       set: (key, value) => { drafts.set(key, JSON.stringify(value)); },
       delete: (key) => { drafts.delete(key); },
     },
-    dispose() { clearTimeout(again); looks += 1; unsubscribe.forEach((off) => off?.()); },
+    dispose() { disposed = true; waiting = null; recentSend = null; clearTimeout(receiptTimer); clearTimeout(queueTimer); clearTimeout(again); looks += 1; unsubscribe.forEach((off) => off?.()); },
   };
 }
 
