@@ -9,6 +9,8 @@ Review `git -C <build location> diff <DEFAULT_BRANCH>...factory/<id>` against th
 
 Reply only (from round 2, read your `round-<N-1>/review-code.md` and say whether its items are fixed):
 
+Reply without the code fence.
+
 ```
 VERDICT: PASS | CHANGES
 ## Checks             command → result
