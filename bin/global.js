@@ -875,6 +875,12 @@ function undoConfig(backup, cwd, expect) {
   } finally { fs.unlinkSync(lock); }
   return plan;
 }
+// Whether applying this plan would write anything.
+function changesAnything(plan) {
+  return plan.operation === 'recovery' || Boolean(plan.context?.migration) || Boolean(plan.writes.length) ||
+    Boolean(plan.project?.writes.length) ||
+    (plan.globalPlan !== 'none' && hash(jsonBytes('state.json', plan.next)) !== plan.stateHash);
+}
 function applyPlan(options) {
   if (options.inspect || options.readUnits) throw new Error('Global inspection cannot be applied.');
   // Check token before creating even the lock or state directory.
@@ -885,8 +891,7 @@ function applyPlan(options) {
     throw new Error('Review token context changed; preview again. Nothing was written.');
   const recovering = plan.operation === 'recovery';
   const nextState = plan.globalPlan === 'none' ? null : jsonBytes('state.json', plan.next);
-  if (!recovering && !plan.context?.migration && !plan.writes.length && !plan.project?.writes.length &&
-      (!nextState || hash(nextState) === plan.stateHash)) {
+  if (!changesAnything(plan)) {
     if (options.beforeWrite) options.beforeWrite();
     return plan;
   }
@@ -1003,5 +1008,5 @@ function applyPlan(options) {
   }
 }
 
-module.exports = { locations, packaged, commandState, undoConfigCommand, receiptBackup, preview: reviewedOperation(previewPlan), resolvePreview: reviewedOperation(resolvePlan),
+module.exports = { changesAnything, locations, packaged, commandState, undoConfigCommand, receiptBackup, preview: reviewedOperation(previewPlan), resolvePreview: reviewedOperation(resolvePlan),
   apply: reviewedOperation(applyPlan), pendingProject, legacyState, completedGlobalUpgrade, restoreInstructions, explainPendingRefusal, undoConfig };

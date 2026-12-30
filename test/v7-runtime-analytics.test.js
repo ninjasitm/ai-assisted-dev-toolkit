@@ -281,7 +281,7 @@ test('the reminder callback runs only for docs content actually appended by effe
   const { createEffects } = await import('../bin/runtime-v7/sink.mjs');
   const reminders = [];
   let blocked = true;
-  const effects = createEffects({ ctx: {}, sessions: { info: async () => undefined, resolve: async () => null, peek: () => ({}) },
+  const effects = createEffects({ ctx: {}, sessions: { info: async () => undefined, resolve: async () => null, peek: () => ({}), beganWith: () => undefined },
     gateDown: () => blocked, reminded: event => reminders.push(event.id) });
   const event = { id: 'commit', sessionID: 's', tool: 'shell', status: 'completed', input: { command: 'git commit -m done' },
     result: { output: { exitCode: 0 }, content: 'ok' } };

@@ -816,7 +816,7 @@ test('an earlier upgrade leaves a roadmap conflict to bootstrap without failing 
     assert.equal(run('--expect', '0'.repeat(64)).status, 1);
     const result = run('--expect', preview.token);
     assert.equal(result.status, 0, result.out);
-    assert.match(result.out, /Upgrade applied.*roadmap decision.*\$nitm-bootstrap/);
+    assert.match(result.out, /Upgrade applied\. The roadmap decision is still pending\./);
     assert.equal(fs.readFileSync(p.file('.toolkit-version'), 'utf8').trim(), require('../package.json').version);
     assert.equal(fs.readFileSync(roadmap, 'utf8'), markdown);
   });
@@ -847,7 +847,7 @@ test('an earlier upgrade reports relevant destinations, groups kept skills and l
   assert.ok(full.out.includes(companion), full.out);
   const applied = p.current('patch', '--expect', preview.token);
   assert.equal(applied.status, 0, applied.out);
-  assert.match(applied.out, /Upgrade applied.*\/nitm:bootstrap/);
+  assert.match(applied.out, /Upgrade applied\.[\s\S]*^Read and follow \.nitm\/BOOTSTRAP\.md/m);
   assert.doesNotMatch(applied.out, /roadmap decision/);
   const backup = applied.out.match(/Restorable backup: (.+)/)?.[1];
   assert.ok(backup, applied.out);

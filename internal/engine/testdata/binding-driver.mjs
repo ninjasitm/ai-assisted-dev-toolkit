@@ -18,11 +18,12 @@ import { pathToFileURL } from "node:url"
 
 const cell = JSON.parse(fs.readFileSync(0, "utf8"))
 const { createPlugin } = await import(pathToFileURL(path.join(cell.plugin, "server.js")).href)
+const recognition = await import(pathToFileURL(path.join(cell.plugin, "opencode-adapter.mjs")).href)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const env = { ...process.env, ...cell.env }
 const args = (list) => [...list, "--state", cell.store]
 
-const storage = new Map(cell.state === "never bound" ? [] : [["binding/ses_1", cell.first]])
+const storage = new Map(["never bound", "journal only"].includes(cell.state) ? [] : [["binding/ses_1", cell.first]])
 const info = (id, extra) => [id, { id, location: { directory: cell.repo }, outcome: "succeeded", time: { busy: 1, idle: 2 }, ...extra }]
 const sessions = new Map([info("ses_1"), info("ses_child", { parentID: "ses_1" })])
 const seen = { owns: [], claims: 0, failedClaims: 0, starts: 0, sent: [], grants: [], confirmed: false, none: false }
@@ -47,6 +48,10 @@ function arise() {
     storage.set(`own/${cell.replaced}`, { cwd: cell.repo, job: cell.a.job, incarnation: cell.a.incarnation, last: 2, decisionID: cell.replaced, publisher: "ses_1" })
   }
   if (["switched", "two at once", "unreported"].includes(cell.state)) storage.set("binding/ses_1", cell.b)
+  // B's transition began and nobody saw its result: the engine still has A.
+  if (cell.state === "switch lost") recognition.writeMarker(recognition.repoOf(cell.repo), cell.config, "ses_1", recognition.markerOf("ses_1", "lost"), { number: 2 })
+  // Saved by a version from before the markers, which never told the engine.
+  if (cell.state === "journal only") storage.set("bind/ses_1/0-b", { ...cell.journal, cwd: cell.repo })
   if (cell.state === "released") fs.writeFileSync(cell.release, "")
   if (cell.state === "entry lost") storage.clear()
   if (cell.state === "storage unreadable") storageDown = true
@@ -308,8 +313,8 @@ async function unreadable() {
     assert.deepEqual(seen.grants, cell.use === "send" ? ["A", "B"] : ["B"])
     if (cell.use === "restart") assert.equal(await probe(plugin, session), "B")
   } else {
-    if (cell.use === "bind") assert.equal(typeof await plugin.begin(session), "function")
     assert.equal(await probe(plugin, session), "B")
+    if (cell.use === "bind") assert.equal(typeof await plugin.begin(session), "function")
     if (cell.use === "second") assert.equal(await probe(first, session), "B")
     assert.equal(seen.claims, 0, "the session is still running")
   }
@@ -376,21 +381,18 @@ async function unknownDamage() {
   storage.set("own/no-session", { decisionID: "no-session", cwd: cell.repo })
   sessions.get("ses_existing").time = { busy: 1, idle: 2 }
   plugin.ended("ses_existing")
-  await until(() => plugin.discoveries.includes("ses_existing"))
-  assert.ok(plugin.discoveries.includes("ses_existing"), "delivery checks binding before claiming")
   for (const session of ["ses_fresh", "ses_existing"]) {
     await gate(session)
     const calls = plugin.gates
     await gate(session)
-    assert.equal(plugin.gates, calls, `${session}: confirmed absence does not repeat`)
-    assert.equal(plugin.discoveries.filter((id) => id === session).length, 1)
+    assert.equal(plugin.gates, calls, `${session}: nothing says it has a job`)
   }
   await assert.rejects(gate("ses_1", "git push"), /factory publish/)
   await assert.rejects(gate("ses_unreadable"), /could not be checked|cannot be read/i)
   assert.equal(seen.claims, 0)
   assert.match(await warning(), /damaged Factory intent did not name a session/i)
   assert.equal(await warning(), "")
-  assert.deepEqual([...storage.keys()].filter((key) => key.startsWith("binding-check/")).map((key) => key.split("/")[1]), ["ses_unreadable"])
+  assert.deepEqual(plugin.discoveries, [], "the engine is not asked about sessions without evidence")
   await plugin.dispose()
   plugin = await boot()
   for (const session of ["ses_fresh", "ses_existing", "ses_later"]) {
@@ -401,7 +403,9 @@ async function unknownDamage() {
   assert.equal(await warning(), "")
   await assert.rejects(gate("ses_1", "git push"), /factory publish/)
   await assert.rejects(gate("ses_unreadable"), /could not be checked|cannot be read/i)
+  await plugin.dispose()
   fs.rmSync(bad, { recursive: true })
+  plugin = await boot()
   await gate("ses_unreadable")
   assert.ok(![...storage.keys()].some((key) => key.startsWith("binding-unknown") || key.startsWith("binding-check/")))
   busy(false)

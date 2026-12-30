@@ -400,7 +400,7 @@ func deliver(root, stateDir string, data []byte) (deliveryResult, contract.ExitC
 			return invalid()
 		}
 		return f.own(in)
-	case "claim", "claim-run", "peek":
+	case "claim", "claim-run", "peek", "look":
 		return f.grant(in)
 	case "confirm", "release":
 		if !strings.HasPrefix(in.DeliveryID, "msg_nitm") ||
@@ -798,9 +798,11 @@ func (f *factoryRun) grant(in deliveryRequest) (out deliveryResult, exit contrac
 	if err != nil {
 		return unreadableDelivery(err)
 	}
-	inRun, peek := run != nil && run.Session == in.Session, in.Op == "peek"
+	// "look" is a peek for any chat, by a harness that cannot send into it: the
+	// chat takes the answer itself with `factory wait`.
+	inRun, peek := run != nil && run.Session == in.Session, in.Op == "peek" || in.Op == "look"
 	wide := inRun && !in.AfterInterrupt
-	if peek && !inRun {
+	if in.Op == "peek" && !inRun {
 		return deliveryStatus("no_run")
 	}
 	if in.Op == "claim-run" && (!inRun || in.AfterInterrupt) {
@@ -960,7 +962,7 @@ func (f *factoryRun) grant(in deliveryRequest) (out deliveryResult, exit contrac
 		out.DeliveryID, out.LeaseUntil, out.Answer = id, until.Format(time.RFC3339Nano), &answer
 		return out, exit, nil
 	}
-	if peek {
+	if in.Op == "peek" {
 		return deliveryStatus("none")
 	}
 	if unknownWaiter != "" {

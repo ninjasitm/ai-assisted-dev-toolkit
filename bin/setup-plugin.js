@@ -27,6 +27,9 @@ const EXACT = /^nitm-ai-assisted-dev-toolkit@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const REGISTRY = /^nitm-ai-assisted-dev-toolkit(?:@[^\s/:#]*)?$/;
 const MAX_CONFIG = 1 << 20;
 const CLAUDE_SETTINGS = '.claude/settings.json';
+const CLAUDE_LOCAL_SETTINGS = '.claude/settings.local.json';
+// A spec that is not a registry spec is this package's own folder, used when the version is not on npm.
+const isFolder = (spec) => !REGISTRY.test(spec);
 
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -34,9 +37,38 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 const pairsOf = (node, key) => node.pairs.filter(([name]) => name === key).map(([, value]) => value);
 
-// 'exact' is the form this installer writes; 'registry' is another plain registry spec of this package;
-// 'foreign' is anything else that loads this package (options, a path, a Git or URL source, an alias).
-function classifyEntry(node) {
+// Where this installer records the folder entry it wrote for a version that is not on npm. Kept with the user,
+// never in the project: a local path means nothing elsewhere and the project's record may be committed.
+// One entry per project and host: OpenCode's folder entry, or what was added to Claude Code.
+const localRecord = () => path.join(os.homedir(), '.local', 'state', PACKAGE, 'local-plugin.json');
+// A record that can't be understood is refused and kept: treating it as empty would overwrite it.
+const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function localRecords() {
+  let value;
+  try {
+    value = JSON.parse(fs.readFileSync(localRecord(), 'utf8'));
+  } catch (ex) {
+    if (ex.code === 'ENOENT') return {};
+  }
+  if (plain(value) && Object.values(value).every(plain)) return value;
+  throw new Error(`${localRecord()} can't be read; it records what this installer added. Fix or move it, then run again`);
+}
+const readLocal = (cwd, host) => localRecords()[realpath(cwd)]?.[host];
+function recordLocal(cwd, host, entry) {
+  const records = localRecords();
+  const project = records[realpath(cwd)] || {};
+  if (entry) project[host] = entry;
+  else if (!delete project[host]) return;
+  if (Object.keys(project).length) records[realpath(cwd)] = project;
+  else delete records[realpath(cwd)];
+  fs.mkdirSync(path.dirname(localRecord()), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(localRecord(), JSON.stringify(records, null, 2) + '\n', { mode: 0o600 });
+}
+
+// 'exact' is the form this installer writes; 'local' is the folder entry it recorded writing; 'registry' is another
+// plain registry spec of this package; 'foreign' is anything else that loads this package (options, a path, a Git
+// or URL source, an alias).
+function classifyEntry(node, local) {
   let spec = node;
   let options = false;
   if (node.kind === 'object') {
@@ -45,6 +77,7 @@ function classifyEntry(node) {
   } else if (node.kind === 'array') spec = node.items[0];
   if (!spec || spec.kind !== 'string' || spec.value.startsWith('-')) return null;
   const value = spec.value;
+  if (local && value === local && node.kind === 'string') return { kind: 'local', spec: value };
   if (REGISTRY.test(value)) {
     if (options || node.kind === 'array') return { kind: 'foreign', spec: value };
     return { kind: node.kind === 'string' && EXACT.test(value) ? 'exact' : 'registry', spec: value };
@@ -55,7 +88,7 @@ function classifyEntry(node) {
 }
 
 // { entries, plugins, root } for one config text, or { problem } when it cannot be read or edited safely.
-function readConfigText(text) {
+function readConfigText(text, local) {
   if (text.length > MAX_CONFIG) return { problem: 'too large to check' };
   let root;
   try { root = parseJsonc(text); } catch (_) { return { problem: 'not valid JSONC' }; }
@@ -64,15 +97,15 @@ function readConfigText(text) {
   if (plugins.length > 1 || (plugins[0] && plugins[0].kind !== 'array')) return { problem: '"plugins" is not one list' };
   const legacy = pairsOf(root, 'plugin').flatMap((node) => (node.kind === 'array' ? node.items : [node]));
   const entries = [...(plugins[0] ? plugins[0].items : []), ...legacy].map((node) => {
-    const found = classifyEntry(node);
+    const found = classifyEntry(node, local);
     return found && { ...found, node };
   }).filter(Boolean);
   return { root, plugins: plugins[0] || null, entries, legacy: legacy.length > 0 };
 }
 
-// Inserts the spec, or replaces this package's registry entry. Every other byte is kept.
-function addEntry(text, spec) {
-  const config = readConfigText(text);
+// Inserts the spec, or replaces this package's registry or recorded folder entry. Every other byte is kept.
+function addEntry(text, spec, local) {
+  const config = readConfigText(text, local);
   if (config.problem) throw new Error(config.problem);
   const literal = JSON.stringify(spec);
   const current = config.entries.find((e) => e.kind !== 'foreign');
@@ -104,16 +137,16 @@ function addEntry(text, spec) {
 
 // The inverse of addEntry for the entry this installer writes. Every edit is located from the parsed top-level
 // list, never by searching the document.
-function removeEntry(text) {
-  const config = readConfigText(text);
+function removeEntry(text, local) {
+  const config = readConfigText(text, local);
   if (config.problem) throw new Error(config.problem);
-  const found = config.entries.find((e) => e.kind === 'exact');
+  const found = config.entries.find((e) => e.kind === 'exact' || e.kind === 'local');
   if (!found) return text;
   const list = config.plugins;
   // The whole `"plugins"` line addEntry wrote into a config that had none.
   const line = list && /\r?\n[ \t]*"plugins": $/.exec(text.slice(0, list.start));
   if (line && text.slice(list.start, list.end) === `[${JSON.stringify(found.spec)}]`) {
-    return removeEntry(text.slice(0, line.index) + text.slice(list.end + (text[list.end] === ',' ? 1 : 0)));
+    return removeEntry(text.slice(0, line.index) + text.slice(list.end + (text[list.end] === ',' ? 1 : 0)), local);
   }
   let from = found.node.start;
   let to = found.node.end;
@@ -127,7 +160,7 @@ function removeEntry(text) {
   if (/^[\r\n]/.test(text.slice(to))) from = text.slice(0, from).replace(/[ \t\r\n]+$/, '').length;
   const next = text.slice(0, from) + text.slice(to);
   if (readConfigText(next).problem) throw new Error('the entry cannot be removed without breaking the file; remove it yourself');
-  return removeEntry(next);
+  return removeEntry(next, local);
 }
 
 // Patch and doctor: a project config that holds only our entry on top of toolkit content is still toolkit content.
@@ -236,11 +269,12 @@ function readGlobalConfigs() {
 }
 
 function readProjectConfigs(ctx) {
+  const local = readLocal(ctx.cwd, 'opencode');
   return PROJECT_CONFIGS.map((key) => {
     const st = ctx.pathState(ctx.cwd, key);
     if (st.kind === 'missing') return null;
     if (st.kind === 'unsafe') return { key, problem: st.reason, entries: [] };
-    const config = readConfigText(st.buf.toString('utf8'));
+    const config = readConfigText(st.buf.toString('utf8'), local);
     return {
       key, st, sha256: st.sha256, entries: config.entries || [],
       problem: config.problem || (st.nlink > 1 ? 'hard-linked' : undefined),
@@ -261,7 +295,7 @@ function opencodeScope(files, spec, target) {
     files: files.map((f) => [f.file || f.key, f.sha256 || f.problem]),
     real: files.map((f) => f.real || null),
     entry: all[0] ? all[0].spec : null,
-    ours: all.length === 1 && all[0].kind === 'exact',
+    ours: all.length === 1 && ['exact', 'local'].includes(all[0].kind),
   };
   if (bad) state.blocked = state.unknown = `${bad.file || bad.key} cannot be checked (${bad.problem})`;
   else if (all.length > 1) state.blocked = `this package is configured ${all.length} times (${state.label}); keep one`;
@@ -290,6 +324,10 @@ const sameRepo = (source) => String(source || '').toLowerCase()
 
 const resolveReal = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const realpath = (p) => { try { return resolveReal(p); } catch (_) { return null; } };
+const sameFolder = (a, b) => Boolean(a && b) && (realpath(a) || path.resolve(a)) === (realpath(b) || path.resolve(b));
+// The one test of whether Claude Code's marketplace is what this installer added: its source now is the folder
+// that was recorded. A record alone, or a matching name, proves nothing.
+const ourFolderMarket = (record, market) => Boolean(record) && market?.source === 'directory' && sameFolder(market.path, record.folder);
 
 function inspectClaude(ctx) {
   const markets = runJson(ctx.bin, ['plugin', 'marketplace', 'list', '--json'], ctx.cwd);
@@ -305,10 +343,31 @@ function inspectClaude(ctx) {
     return { present: true, current: true, label };
   };
   const state = { global: scope(mine.filter((p) => p.scope === 'user')), project: scope(mine.filter((p) => ['project', 'local'].includes(p.scope) && here(p))) };
+  // Hooks run from Claude Code's own copy, which can be older than this toolkit.
+  const active = mine.filter((p) => p.enabled !== false && (p.scope === 'user' || here(p)));
+  state.hooks = !active.length ? 'the setup plugin is not registered here'
+    : active.some((p) => p.errors?.length) ? 'Claude Code reports a problem with the setup plugin; see `claude plugin list`'
+      : !active.every((p) => typeof p.installPath === 'string') ? null
+        : active.some((p) => fs.existsSync(path.join(p.installPath, 'hooks', 'claude.json'))) ? true
+          : `the installed setup plugin has no hooks yet; update it with: claude plugin update ${PLUGIN} --scope ${active[0].scope}`;
   state.global.removable = state.global.present;
-  // Only a project-scope install is ever ours; a local-scope one is the user's own.
-  state.project.removable = mine.some((p) => p.scope === 'project' && here(p));
-  if (market && !(market.source === 'github' && sameRepo(market.repo))) state.blocked = `a different marketplace named ${MARKET} is already configured`;
+  // A local-scope install is the user's own unless it comes from the folder this installer recorded adding.
+  const record = readLocal(ctx.cwd, 'claude');
+  const added = ourFolderMarket(record, market);
+  const ourInstall = (p) => p.id === PLUGIN && p.scope === 'local' && here(p);
+  const local = added && plugins.some(ourInstall);
+  // With a record, only what matches its source and scope is ours; a project-scope install made since is the user's.
+  state.project.removable = record ? local : mine.some((p) => p.scope === 'project' && here(p));
+  if (state.project.present) state.project.current = local === isFolder(ctx.spec);
+  if (local) {
+    state.project.local = true;
+    // The marketplace goes too only if this installer added it and nothing else was installed from it.
+    state.project.dropMarket = record.market && plugins.every((p) => !String(p.id).endsWith(`@${MARKET}`) || ourInstall(p));
+  }
+  const ours = added || (isFolder(ctx.spec) ? market?.source === 'directory' && sameFolder(market.path, ctx.spec)
+    : market?.source === 'github' && sameRepo(market.repo));
+  if (market && !ours) state.blocked = `a different marketplace named ${MARKET} is already configured`;
+  state.market = Boolean(market);
   return state;
 }
 
@@ -348,15 +407,23 @@ const HOSTS = {
   claude: {
     name: 'Claude Code', scopes: ['project', 'global'],
     inspect: inspectClaude,
-    add: (scope) => {
-      const flag = scope === 'global' ? 'user' : 'project';
-      return [['plugin', 'marketplace', 'add', REPOSITORY, '--scope', flag], ['plugin', 'install', PLUGIN, '--scope', flag]];
+    // A folder only works on this computer, so it goes in the scope that is not committed.
+    add: (scope, spec) => {
+      const [source, flag] = scope === 'global' ? [REPOSITORY, 'user'] : isFolder(spec) ? [spec, 'local'] : [REPOSITORY, 'project'];
+      return [['plugin', 'marketplace', 'add', source, '--scope', flag], ['plugin', 'install', PLUGIN, '--scope', flag]];
     },
-    remove: (scope) => [['plugin', 'uninstall', PLUGIN, '--scope', scope === 'global' ? 'user' : 'project']],
-    affects: (scope) => (scope === 'global'
+    remove: (scope, state) => {
+      if (scope === 'global') return [['plugin', 'uninstall', PLUGIN, '--scope', 'user']];
+      if (!state.project.local) return [['plugin', 'uninstall', PLUGIN, '--scope', 'project']];
+      return [['plugin', 'uninstall', PLUGIN, '--scope', 'local'],
+        ...(state.project.dropMarket ? [['plugin', 'marketplace', 'remove', MARKET, '--scope', 'local']] : [])];
+    },
+    affects: (scope, state, local) => (scope === 'global'
       ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')
-      : CLAUDE_SETTINGS),
-    note: () => 'Installs from the GitHub default branch: available only after merge to main, and its version may differ from this installer.',
+      : local ? CLAUDE_LOCAL_SETTINGS : CLAUDE_SETTINGS),
+    note: (spec) => (isFolder(spec)
+      ? "Loads straight from this package's own folder, so it works only on this computer, while that folder stays; recorded in .claude/settings.local.json, which is not for committing."
+      : 'Installs from the GitHub default branch: available only after merge to main, and its version may differ from this installer.'),
   },
   codex: {
     name: 'Codex', scopes: ['global'],
@@ -370,8 +437,8 @@ const HOSTS = {
 
 const CODEX_GLOBAL = `codex plugin marketplace add ${REPOSITORY} && codex plugin add ${PLUGIN}`;
 const MEANING = {
-  project: 'adds one setup skill to this project',
-  global: 'adds one setup skill to all your projects; this is not --mode global',
+  project: 'registers the setup skill and runtime hooks for this project',
+  global: 'registers the setup skill and runtime hooks for all your projects; this is not --mode global',
   none: 'removes only what this project added',
 };
 
@@ -408,7 +475,8 @@ function chooseSteps(id, ctx, choice, recorded) {
   item.recorded = recorded;
   const step = (action, scope) => {
     const commands = action === 'add' ? host.add(scope, ctx.spec) : host.remove(scope, state);
-    item.steps.push({ action, scope, commands, affects: host.affects(scope, state) });
+    const local = action === 'add' ? isFolder(ctx.spec) : Boolean(state.project.local);
+    item.steps.push({ action, scope, commands, affects: host.affects(scope, state, local) });
   };
   const blocked = (reason) => ({ ...item, status: 'blocked', reason, steps: [] });
   // A registration for all your projects may be your own, so it is only reported, with the command.
@@ -448,7 +516,11 @@ function chooseSteps(id, ctx, choice, recorded) {
     item.notes.push(`Codex has no project scope (its project config only turns an installed plugin on or off). For all your projects: ${CODEX_GLOBAL}`);
     return item;
   }
-  if (!state[choice].present || (id === 'opencode' && !state[choice].current)) step('add', choice);
+  // Claude Code holds one source per install, so ours is removed before the other source is added.
+  if (id === 'claude' && choice === 'project' && state.project.present && !state.project.current && state.project.removable) {
+    step('remove', 'project');
+    step('add', 'project');
+  } else if (!state[choice].present || (id === 'opencode' && !state[choice].current)) step('add', choice);
   else item.notes.push(`Already registered: ${state[choice].label}.`);
   return item;
 }
@@ -476,6 +548,17 @@ function plan(ctx, choice, selected) {
   return { choice, spec: ctx.spec, hosts, needsReview, token };
 }
 
+// Whether Claude Code has the hooks' files for this project, in words. Only Claude
+// Code itself can say that it loaded them.
+function claudeHooks(ctx) {
+  const bin = resolveBin('claude', ctx.cwd);
+  if (!bin) return { text: 'could not check (CLI not found)' };
+  try {
+    const { hooks } = inspectClaude({ ...ctx, bin });
+    return hooks === true ? { present: true, text: 'plugin registered; hooks present (restart Claude Code and open /hooks to see them loaded)' } : hooks ? { present: false, text: `not present: ${hooks}` } : { text: 'could not check' };
+  } catch (ex) { return { text: `could not check (${ex.message})` }; }
+}
+
 function describe(planned, log) {
   log(`Setup plugin (${planned.choice}: ${MEANING[planned.choice]}):`);
   for (const host of planned.hosts) {
@@ -486,7 +569,7 @@ function describe(planned, log) {
       const target = real && real !== step.affects ? `${step.affects} -> ${real}` : step.affects;
       if (step.commands) for (const args of step.commands) log(`  ${host.name}: run ${[host.bin, ...args].join(' ')}  (changes ${target}${wide})`);
       else log(`  ${host.name}: ${step.action} ${planned.spec} in ${step.affects}; teammates load it too if the file is committed.`);
-      if (step.action === 'add') log(`  ${host.name}: ${HOSTS[host.id].note()}`);
+      if (step.action === 'add') log(`  ${host.name}: ${HOSTS[host.id].note(planned.spec)}`);
     }
     host.notes.forEach((note) => log(`  ${host.name}: ${note}`));
     if (!host.reason && !host.steps.length && !host.notes.length) log(`  ${host.name}: nothing to change.`);
@@ -516,8 +599,13 @@ function editProject(ctx, action, file) {
   const st = ctx.pathState(ctx.cwd, file);
   if (fileState(ctx, 'project', file).problem) throw new Error(`${file} cannot be edited safely`);
   const text = st.kind === 'file' ? st.buf.toString('utf8') : '{}\n';
-  const next = action === 'add' ? addEntry(text, ctx.spec) : removeEntry(text);
+  const local = readLocal(ctx.cwd, 'opencode');
+  const folder = !REGISTRY.test(ctx.spec);
+  const next = action === 'add' ? addEntry(text, ctx.spec, local) : removeEntry(text, local);
+  // Recorded before the write, so an interrupted run can still remove what it added.
+  if (action === 'add' && folder) recordLocal(ctx.cwd, 'opencode', ctx.spec);
   if (next !== text) ctx.write(file, Buffer.from(next), st);
+  if (action === 'remove' || !folder) recordLocal(ctx.cwd, 'opencode', null);
 }
 
 // Project files must be as reviewed, or hold exactly what this setup run wrote (`ctx.wrote`: path → sha256).
@@ -585,11 +673,19 @@ function apply(ctx, planned) {
           throw new Error('the configuration changed after review; preview again');
         }
         assertProjectUnchanged(ctx, host.state.project, now.project);
+        // Claude Code keeps no files here to compare: who owns what must still be as shown.
+        if (host.id === 'claude' && (now.blocked || JSON.stringify(now.project) !== JSON.stringify(host.state.project))) {
+          throw new Error('the configuration changed after review; preview again');
+        }
         // After the inspection: it runs the host's own CLI, which takes time and may touch these files.
         host.steps.forEach(assertTarget);
       }
       for (const step of host.steps) {
         assertTarget(step);
+        // Recorded before the commands, so an interrupted run can still remove what it added.
+        if (host.id === 'claude' && step.action === 'add' && step.scope === 'project' && isFolder(ctx.spec)) {
+          recordLocal(ctx.cwd, 'claude', { folder: ctx.spec, market: !host.state.project.local && !host.state.market });
+        }
         if (step.commands) {
           if (host.id === 'opencode') backupGlobal();
           const cwd = step.scope === 'project' ? ctx.cwd : os.homedir();
@@ -602,6 +698,8 @@ function apply(ctx, planned) {
         if (step.action === 'add' ? !(after.present && after.current) : after.present) {
           throw new Error(`the ${step.scope} ${step.action} is not visible on read-back`);
         }
+        // Removed, or replaced by a project-scope install of this installer: the folder record is done.
+        if (host.id === 'claude' && step.scope === 'project' && (step.action === 'remove' || !isFolder(ctx.spec))) recordLocal(ctx.cwd, 'claude', null);
         // Ownership follows who registered it: moving the version of an entry that was there changes nothing.
         if (step.scope === 'project') result.record = step.action === 'remove' ? false : host.state.project.present ? undefined : true;
         done.push(`${step.action === 'add' ? 'registered' : 'removed'} (${step.scope})`);
@@ -619,7 +717,7 @@ function apply(ctx, planned) {
     if (result.record === undefined && host.recorded && !host.state.project.present) result.record = false;
     const skipped = host.status === 'skipped';
     return {
-      ...result, ok: true, skipped,
+      ...result, ok: true, skipped, changed: done.length > 0,
       message: [...done, ...(done.length ? [] : [skipped ? 'skipped' : 'no change']), ...host.notes].join('; '),
     };
   });
@@ -687,7 +785,7 @@ function status(ctx, selected) {
   return `Setup plugin: ${parts.join('. ')}.`;
 }
 
-module.exports = {
-  CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status,
+module.exports = { claudeHooks,
+  CHOICES, PROJECT_CONFIGS, HOSTS, resolveBin, addEntry, removeEntry, keptEntry, plan, describe, apply, savedFields, status, removeOwn,
   recordedHosts, refreshEntry, globalUpdateHint, projectWrites,
 };

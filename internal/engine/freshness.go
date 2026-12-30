@@ -369,7 +369,7 @@ func (f *factoryRun) confirmFirst(j state.Job, next, file string) string {
 	if r, _, err := f.location(j); err == nil && r.GitDir != r.Common {
 		where = "the job worktree"
 	}
-	return next + " The engine read " + clip(text(j.Factory, "feature_dir")+"/"+file) + " in " + where + "."
+	return next + " The engine read " + named(text(j.Factory, "feature_dir")+"/"+file, "the job's "+file) + " in " + where + "."
 }
 
 // missing names the first step still needed before the job may be at stage,

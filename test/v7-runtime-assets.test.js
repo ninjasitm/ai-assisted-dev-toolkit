@@ -55,8 +55,13 @@ async function start(t, options = {}) {
   const session = (id, extra = {}) => sessions.set(id, { id, location: { directory: repo }, ...extra });
   session('ses_1');
   const storage = new Map(options.bound ? [['binding/ses_1', { job: '001-demo', incarnation: 'i1', last: 1 }]] : []);
-  // Only a repository with jobs is ever asked about.
-  if (options.bound && !options.broken) put(path.join(repo, 'factory/jobs/001-demo/job.json'), '{}');
+  // The engine's own record of which job a session works on.
+  const sum = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
+  const record = (id) => path.join(config, 'nitm/factory', `${sum(path.join(repo, '.git'))}.delivery`, 'bound', sum(id).slice(0, 32));
+  const bind = (id) => fs.mkdirSync(record(id), { recursive: true, mode: 0o700 }); // as the engine makes them
+  if (options.bound && !options.broken) bind('ses_1');
+  // Transitions of this session whose outcome is not known yet.
+  const pending = (id = 'ses_1') => { try { return fs.readdirSync(path.join(config, 'nitm/pending', sum(path.join(repo, '.git')), sum(id).slice(0, 32))); } catch { return []; } };
   const hooks = {};
   let disposed = 0, signal, push = () => {};
   const fail = async () => { throw new Error('host failure'); };
@@ -92,7 +97,7 @@ async function start(t, options = {}) {
   }).setup(ctx);
   let call = 0;
   return {
-    base, repo, config, storage, session, hooks, reply, raw, script, dispose, ctx,
+    base, repo, config, storage, session, record, bind, pending, hooks, reply, raw, script, dispose, ctx,
     disposed: () => disposed,
     signal: () => signal,
     emit: async (event) => { push(event); await new Promise(setImmediate); },
@@ -259,7 +264,8 @@ test('child sessions resolve to the bound parent on their first call; forks stay
   assert.equal(f.requests()[0].sessionID, 'ses_1');
   await f.before(...write('a.go'), 'ses_fork');
   assert.equal(f.requests().length, 1);
-  await assert.rejects(f.before(...write('a.go'), 'ses_unknown'), /session directory could not be read/, 'it may have a bound parent');
+  await f.before(...write('a.go'), 'ses_unknown'); // no job session here is running a child
+  assert.equal(f.requests().length, 1);
 });
 
 test('delegated deploy and merge gates use the inherited binding, not an assumed child owner', posix, async (t) => {
@@ -351,7 +357,7 @@ test('direct edits of consent and approval records are refused, other config is 
   await assert.rejects(f.before(...write(record)), /only by `nitm factory`/);
   await assert.rejects(f.before('edit', { path: path.join(f.config, 'nitm', 'consent.json') }), /only by/);
   await assert.rejects(f.before('patch', { patchText: `*** Begin Patch\n*** Update File: a.txt\n*** Move to: ${record}\n*** End Patch` }), /only by/);
-  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true });
+  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true, mode: 0o700 });
   fs.symlinkSync(path.join(f.config, 'nitm'), path.join(f.repo, 'link'));
   await assert.rejects(f.before(...write('link/new.json')), /only by/);
   await f.before(...write(path.join(f.config, 'other', 'settings.json')));
@@ -658,55 +664,222 @@ const withJobs = (f) => {
   fs.writeFileSync(path.join(f.repo, 'factory/jobs/001-demo/job.json'), '{}');
 };
 
-test('a binding that cannot be read refuses gated calls, only where there are jobs', posix, async (t) => {
-  const failing = {
-    'storage throws': (f) => { f.ctx.storage.get = async () => { throw new Error('down'); }; },
-    'storage hangs': (f) => { f.ctx.storage.get = () => new Promise(() => {}); },
-    'session lookup fails for a child': (f) => { f.ctx.session.get = async () => { throw new Error('down'); }; },
-    'the stored binding is damaged': (f) => { f.storage.set('binding/ses_c', { job: 5 }); },
-  };
-  for (const [name, fail] of Object.entries(failing)) {
-    for (const jobs of [true, false]) {
-      const f = await start(t);
-      f.session('ses_c', { parentID: 'ses_1' });
-      if (jobs) withJobs(f);
-      fail(f);
-      for (const call of [write('src/a.go'), shell('git push')]) {
-        const run = f.before(...call, 'ses_c');
-        if (jobs) await assert.rejects(run, /could not be (checked|read).*try it again/is, `${name}: ${call[0]}`);
-        else await run;
-      }
-      await f.before(...shell('ls'), 'ses_c');
-      await f.before(...write(path.join(f.base, 'outside.txt')), 'ses_c');
+// Evidence that a session has a job: the engine's record, a transition whose
+// outcome was not seen, or a receipt this process holds. Nothing else refuses.
+const breakage = {
+  'storage throws': (f) => { for (const name of ['get', 'set', 'scan', 'remove']) f.ctx.storage[name] = async () => { throw new Error('down'); }; },
+  'storage hangs': (f) => { for (const name of ['get', 'set', 'scan', 'remove']) f.ctx.storage[name] = () => new Promise(() => {}); },
+  'session lookup fails': (f) => { f.ctx.session.get = async () => { throw new Error('down'); }; },
+  'the stored binding is damaged': (f) => { f.storage.set('binding/ses_c', { job: 5 }); },
+  'a damaged record names no session': (f) => { f.storage.set('own/x', { bad: 1 }); },
+  'the engine is missing': (f) => { fs.rmSync(path.join(f.base, 'engine')); },
+};
+
+test('a session with no job is never blocked by a failure, whatever jobs the repository holds', posix, async (t) => {
+  for (const [name, fail] of Object.entries(breakage)) {
+    const f = await start(t);
+    f.session('ses_c', { parentID: 'ses_1' });
+    withJobs(f);
+    f.bind('ses_teammate');
+    fail(f);
+    for (const id of ['ses_1', 'ses_c']) {
+      const began = Date.now();
+      for (const call of [write('src/a.go'), shell('git push'), shell('gh pr create')]) await assert.doesNotReject(f.before(...call, id), `${name}: ${id} ${call[0]}`);
+      assert.ok(Date.now() - began < 1500, name);
     }
+    assert.equal(f.requests().length, 0, name);
   }
 });
 
-test('the engine store counts as jobs, and a call that cannot be read is refused', posix, async (t) => {
-  const f = await start(t);
-  const key = require('node:crypto').createHash('sha256').update(path.join(f.repo, '.git')).digest('hex');
-  fs.mkdirSync(path.join(f.config, 'nitm/factory', key, 'jobs/001-demo'), { recursive: true });
-  f.ctx.storage.get = async () => { throw new Error('down'); };
-  await assert.rejects(f.before(...write('a.go')), /could not be checked/);
+test('a damaged saved record of no session blocks nobody and is reported once', posix, async (t) => {
+  const f = await start(t, { engine: () => { throw new Error('no engine'); } });
+  withJobs(f);
+  f.storage.set('own/x', { bad: 1 });
+  f.storage.set('bind/nobody', { bad: 2 });
+  await f.dispose();
+  await f.before(...write('a.go'));
+  await f.before(...shell('git push'));
+});
 
+test('a session with a job is refused when its job cannot be checked', posix, async (t) => {
+  for (const name of ['storage throws', 'the engine is missing']) {
+    const f = await start(t, { bound: true });
+    breakage[name](f);
+    for (const call of [write('src/a.go'), shell('git push')]) await assert.rejects(f.before(...call), /could not be checked/, name);
+    await f.before(...shell('ls'));
+    await f.before(...write(path.join(f.base, 'outside.txt')));
+  }
+});
+
+test('a failed parent lookup refuses only while a job session here runs a child of unknown ID', posix, async (t) => {
+  const f = await start(t, { bound: true });
+  f.session('ses_free');
+  const down = async () => { throw new Error('down'); };
+  const get = f.ctx.session.get;
+  f.ctx.session.get = down;
+  const launch = (id, sessionID) => ({ tool: 'subagent', input: { agent: 'fixer' }, sessionID, id });
+  const child = write(path.join(f.repo, 'a.go'));
+  await f.before(...child, 'ses_child');
+  const free = launch('t0', 'ses_free');
+  await f.hooks['tool execute.before'](free);
+  await f.before(...child, 'ses_child');
+
+  const event = launch('t1', 'ses_1');
+  await f.hooks['tool execute.before'](event);
+  await assert.rejects(f.before(...child, 'ses_child'), /could not be checked/);
+  await f.hooks['tool execute.after']({ ...event, status: 'completed', result: { output: { sessionID: 'ses_known' }, content: [] } });
+  await f.before(...child, 'ses_child');
+  // Its parent is known from the launch, without asking OpenCode.
+  f.reply({ decision: 'refuse', next: 'The parent decides.' });
+  await assert.rejects(f.before(...child, 'ses_known'), /The parent decides/);
+  f.ctx.session.get = get;
+});
+
+test('a known parent is not looked up again', posix, async (t) => {
+  const f = await start(t, { bound: true });
+  f.session('ses_c', { parentID: 'ses_1' });
+  await f.before(...write(path.join(f.repo, 'a.go')), 'ses_c');
+  f.ctx.session.get = async () => { throw new Error('down'); };
+  await f.emit({ id: 'e', type: 'session.moved', data: { sessionID: 'ses_c' } });
+  f.reply({ decision: 'refuse', next: 'Still its parent.' });
+  await assert.rejects(f.before(...write(path.join(f.repo, 'a.go')), 'ses_c'), /Still its parent/);
+});
+
+const DONE = (outcome = 'ok', exitCode = 0) => ({ output: { exitCode, output: JSON.stringify({ schemaVersion: 1, outcome, ...(outcome === 'ok' ? { job: { id: '001-demo', incarnation: 'i1', revision: 'r' } } : { code: 'gate_failed' }) }) }, content: [] });
+
+test('a switch that was never reported keeps the session gated, also after a restart', posix, async (t) => {
+  const f = await start(t);
+  const event = { tool: 'shell', input: { command: 'nitm factory transition' }, sessionID: 'ses_1', id: 'lost' };
+  await f.hooks['tool execute.before'](event);
+  assert.equal(f.pending().length, 1, 'on disk before the transition runs');
+  assert.equal([...f.storage.keys()].filter((key) => /pending|begin/.test(key)).length, 0, 'not in OpenCode storage');
+  // The engine still allows what the job before it allows: that doesn't count.
+  await assert.rejects(f.before(...write('a.go')), /unclear which job.*\/nitm:factory start <job>/);
+  await f.dispose();
+  const again = await (await load('server.js')).createPlugin({ engine: () => ({ file: path.join(f.base, 'engine') }), configDir: f.config, timeoutMs: 5000 }).setup(f.ctx);
+  t.after(again);
+  await assert.rejects(f.before(...write('a.go')), /unclear which job.*\/nitm:factory start <job>/);
+  // The interrupted call reports back without a result: still unknown.
+  await f.hooks['tool execute.after']({ ...event, status: 'error' });
+  assert.equal(f.pending().length, 1);
+  assert.equal(f.requests().length, 0);
+  await f.before(...shell('npm test'));
+  f.session('ses_c', { parentID: 'ses_1' });
+  await assert.rejects(f.before(...write('a.go'), 'ses_c'), /unclear which job/);
+  f.session('ses_2');
+  await f.before(...write('a.go'), 'ses_2');
+  // Resuming the job settles it.
+  await f.after(...shell('nitm factory transition'), DONE());
+  assert.deepEqual(f.pending(), []);
+  await f.before(...write('a.go'));
+});
+
+test('the marker stays until the engine answers or the transition visibly failed', posix, async (t) => {
+  const f = await start(t);
+  await f.after(...shell('nitm factory transition'), DONE('refused', 3));
+  assert.deepEqual(f.pending(), [], 'refused: nothing changed');
+  await f.before(...write('a.go'));
+  assert.equal(f.requests().length, 0);
+  await f.after(...shell('nitm factory transition'), { output: { exitCode: 127, output: 'nitm: command not found' }, content: [] });
+  assert.deepEqual(f.pending(), [], 'never ran');
+  await f.after(...shell('nitm factory transition && npm test'), { output: { exitCode: 1, output: 'tests failed' }, content: [] });
+  assert.equal(f.pending().length, 1, 'the transition itself may have worked');
+  fs.writeFileSync(path.join(f.base, 'bind'), '{"schemaVersion":1,"outcome":"failure","code":"unavailable"}');
+  await f.after(...shell('nitm factory transition'), DONE());
+  assert.equal(f.pending().length, 2);
+  fs.writeFileSync(path.join(f.base, 'bind'), '{"schemaVersion":1,"outcome":"ok","status":"bound"}');
+  await f.before(...write('a.go'));
+  assert.deepEqual(f.pending(), [], 'a successful switch settles the ones before it');
+});
+
+test('a transition clears only what was over before it began; a running one keeps its marker and its result', posix, async (t) => {
+  const f = await start(t);
+  const call = (id) => ({ tool: 'shell', input: { command: 'nitm factory transition' }, sessionID: 'ses_1', id });
+  const before = (id) => f.hooks['tool execute.before'](call(id));
+  const after = (id, extra) => f.hooks['tool execute.after']({ ...call(id), status: 'completed', result: DONE(), ...extra });
+  await before('p1');
+  await before('p2');
+  await after('p2');
+  assert.equal(f.pending().length, 1, 'p1 still runs');
+  await assert.rejects(f.before(...write('a.go')), /still running/);
+  await after('p1', { status: 'error' });
+  await assert.rejects(f.before(...write('a.go')), /unclear which job/);
+  await before('p3');
+  await after('p3');
+  assert.deepEqual(f.pending(), []);
+  await f.before(...write('a.go'));
+  // One whose run ended without any event for the call is over too.
+  await before('p4');
+  await f.emit({ id: 'e', type: 'session.execution.interrupted', data: { sessionID: 'ses_1' } });
+  await before('p5');
+  await after('p5');
+  assert.deepEqual(f.pending(), []);
+});
+
+test('markers that cannot be read stop a session with a job, whatever the engine allows, and no other', posix, async (t) => {
+  const f = await start(t, { bound: true });
+  await f.before(...shell('nitm factory transition')); // to another job; its result is lost
+  const pending = path.join(f.config, 'nitm/pending');
+  fs.chmodSync(pending, 0o755);
+  f.session('ses_free');
+  await assert.rejects(f.before(...write('a.go')), /nitm\/pending.*private and writable/);
+  await assert.rejects(f.before(...shell('git push')), /nitm\/pending/);
+  assert.equal(f.requests().length, 0, 'the engine still allows what the earlier job allows');
+  await f.before(...shell('npm test'));
+  await f.before(...write('a.go'), 'ses_free');
+});
+
+test('a switch saved by an earlier version counts before the restart has read it back', posix, async (t) => {
+  const f = await start(t);
+  const scan = f.ctx.storage.scan;
+  f.ctx.storage.scan = (given) => given.prefix === 'bind/' ? new Promise((resolve) => setTimeout(() => resolve(scan(given)), 300)) : scan(given);
+  f.storage.set('bind/ses_1/0-x', { cwd: f.repo, job: '001-demo', incarnation: 'i1', last: 0 });
+  await f.dispose();
+  const again = await (await load('server.js')).createPlugin({ engine: () => ({ file: path.join(f.base, 'engine') }), configDir: f.config, timeoutMs: 5000 }).setup(f.ctx);
+  t.after(again);
+  f.reply({ decision: 'refuse', next: 'Not yet.' });
+  await assert.rejects(f.before(...write('a.go')), /Not yet/);
+});
+
+test('a marker that cannot be written refuses the transition alone', posix, async (t) => {
+  const f = await start(t);
+  fs.mkdirSync(path.join(f.config, 'nitm'), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(f.config, 'nitm/pending'), 'not a directory');
+  await assert.rejects(f.before(...shell('nitm factory transition')), /transition was not run/);
+  await f.before(...write('a.go'));
+  await f.before(...shell('git push'));
+});
+
+test('a failed lookup without a job is mentioned once', posix, async (t) => {
+  const f = await start(t);
+  f.ctx.session.get = async () => { throw new Error('down'); };
+  const said = [];
+  for (let i = 0; i < 3; i++) {
+    await f.before(...write(path.join(f.repo, 'a.go')));
+    said.push(...(await f.after('read', {})).content.map(({ text }) => text));
+  }
+  assert.equal(said.filter((text) => /could not be looked up/.test(text)).length, 1, said.join('\n'));
+});
+
+test('an unreadable checkout stops a session with a job, not one without', posix, async (t) => {
+  for (const bound of [true, false]) {
+    const f = await start(t, { bound });
+    const { wt } = checkouts(f);
+    const common = path.join(f.repo, '.git/worktrees/wt/commondir');
+    fs.unlinkSync(common);
+    fs.mkdirSync(common);
+    const run = f.before(...write(path.join(wt, 'a.go')));
+    if (bound) await assert.rejects(run, /could not be read/);
+    else await run;
+  }
+});
+
+test('a call that cannot be read is refused only in a session with a job', posix, async (t) => {
   const bound = await start(t, { bound: true });
-  withJobs(bound);
   await assert.rejects(bound.before('shell', { command: 'git push', workdir: 5 }), /could not be checked/);
   const unbound = await start(t);
   withJobs(unbound);
   await unbound.before('shell', { command: 'git push', workdir: 5 });
-});
-
-test('stray files in a jobs directory are not jobs', posix, async (t) => {
-  const { hasJobs, repoOf } = await load('opencode-adapter.mjs');
-  const f = await start(t);
-  const jobs = path.join(f.config, 'nitm/factory', require('node:crypto').createHash('sha256').update(path.join(f.repo, '.git')).digest('hex'), 'jobs');
-  fs.mkdirSync(jobs, { recursive: true });
-  for (const name of ['.DS_Store', 'desktop.ini']) fs.writeFileSync(path.join(jobs, name), '');
-  fs.mkdirSync(path.join(jobs, '.Trash'));
-  assert.equal(hasJobs(repoOf(f.repo), f.config), false);
-  fs.mkdirSync(path.join(jobs, '001-demo'));
-  assert.equal(hasJobs(repoOf(f.repo), f.config), true);
 });
 
 test('a relative cd and workdir resolve from the session directory', posix, async (t) => {
@@ -858,23 +1031,12 @@ test('the shared gate wire cases', posix, async (t) => {
   }
 });
 
-test('one failed lookup is retried, and unknown is never remembered as unbound', posix, async (t) => {
+test('the last receipt is only a hint: without it the engine still decides', posix, async (t) => {
   const f = await start(t, { bound: true });
-  withJobs(f);
   f.reply({ decision: 'refuse', next: 'Confirm the Plan.' });
-  const get = f.ctx.storage.get;
-  let failures = 1;
-  f.ctx.storage.get = async (key) => { if (failures-- > 0) throw new Error('once'); return get(key); };
+  f.ctx.storage.get = async () => { throw new Error('down'); };
   await assert.rejects(f.before(...write('a.go')), /Confirm the Plan/);
-
-  const later = await start(t, { bound: true });
-  withJobs(later);
-  later.reply({ decision: 'refuse', next: 'Confirm the Plan.' });
-  const read = later.ctx.storage.get;
-  later.ctx.storage.get = async () => { throw new Error('down'); };
-  await assert.rejects(later.before(...write('a.go')), /could not be checked/);
-  later.ctx.storage.get = read;
-  await assert.rejects(later.before(...write('a.go')), /Confirm the Plan/);
+  assert.equal(f.requests().at(-1).job, undefined);
 });
 
 test('failures outside a recognized gate are silent', posix, async (t) => {
@@ -959,7 +1121,7 @@ test('a relative tool target never falls back to the wrong checkout after a fail
 test('an unreadable preview configuration does not let a custom deploy run unrecognized', posix, async (t) => {
   const f = await start(t, { bound: true });
   const readme = path.join(f.repo, 'factory/README.md');
-  fs.mkdirSync(readme);
+  fs.mkdirSync(readme, { recursive: true });
   await assert.rejects(f.before(...shell('make up')), /preview settings.*could not be read.*try it again/i);
   fs.rmdirSync(readme);
   settings(f, PREVIEW);
@@ -980,6 +1142,7 @@ test('unrelated repositories and plain directories are never gated', posix, asyn
   assert.equal(f.invocations().length, 0);
   // The repository of the target counts: moving the session elsewhere changes nothing.
   f.storage.set('binding/ses_moved', { job: '001-demo', incarnation: 'i1', last: 1 });
+  f.bind('ses_moved');
   f.session('ses_moved', { location: { directory: other } });
   await f.before(...write('a.go'), 'ses_moved');
   assert.equal(f.invocations().length, 0);
@@ -1120,7 +1283,7 @@ test('the engine\'s own record is enough to ask, and one that vanishes is still 
   withJobs(f);
   await f.before(...write('a.go'));
   assert.equal(f.requests().length, 0, 'never bound: the engine is not run');
-  fs.mkdirSync(record, { recursive: true });
+  fs.mkdirSync(record, { recursive: true, mode: 0o700 });
   await f.before(...write('a.go'));
   assert.deepEqual(f.requests(), [{ schemaVersion: 1, sessionID: 'ses_1', action: 'write', paths: ['a.go'] }]);
   fs.rmSync(record, { recursive: true });

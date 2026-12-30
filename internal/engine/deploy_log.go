@@ -100,7 +100,7 @@ func deployOpenError(d *deployEntry) error {
 	if d.Session != "" {
 		owner = "chat " + d.Session
 	}
-	return refuse("deploy_open", d.Environment+" commit "+d.Commit+" is already being deployed by "+owner+
+	return refuse("deploy_open", named(d.Environment, "An environment")+" commit "+d.Commit+" is already being deployed by "+owner+
 		" since "+d.Started.Format(time.RFC3339)+"; wait for its result, record verified or failed from evidence with deploy ID "+
 		d.ID+", or ask the user if the outcome is unknown.")
 }

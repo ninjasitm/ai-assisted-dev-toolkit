@@ -126,7 +126,7 @@ test('roadmap conflicts explain the reason and do not block patch preview or app
         output.length = 0;
         cli.cmdPatch(root, { env: 'codex', expect: preview.token });
         assert.equal(process.exitCode, undefined);
-        assert.match(output.join('\n'), /Upgrade applied.*roadmap decision.*\$nitm-bootstrap/i);
+        assert.match(output.join('\n'), /Upgrade applied\. The roadmap decision is still pending\./);
         assert.ok(fs.existsSync(path.join(root, '.toolkit-version')));
         engine.runEngine = () => ({ status: 1, stdout: '{"status":"error"}' });
         output.length = 0;
@@ -163,7 +163,7 @@ test('a reviewed patch without a roadmap conflict hands off only if it wrote som
       return output.join('\n');
     };
     const applied = apply(), unchanged = apply();
-    assert.match(applied, /Upgrade applied.*\$nitm-bootstrap/);
+    assert.match(applied, /Upgrade applied\.[\s\S]*^Read and follow \.nitm\/BOOTSTRAP\.md/m);
     assert.doesNotMatch(applied, /roadmap decision/);
     assert.match(unchanged, /Nothing to do/);
     assert.doesNotMatch(unchanged, /Upgrade applied|hand off|\$nitm-bootstrap/i);

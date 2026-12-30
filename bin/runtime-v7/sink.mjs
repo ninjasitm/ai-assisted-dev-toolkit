@@ -4,7 +4,7 @@
 
 import { existsSync } from "node:fs"
 import path from "node:path"
-import { damageMessage, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, within, worktreeRoot } from "./opencode-adapter.mjs"
+import { damageMessage, failedTransition, fileTargets, gitCommand, mainOf, questionOf, receipt, repoOf, transitionRepo, shellCommands, storageKeys, SWITCH_WAIT, TWO_JOBS, within, worktreeRoot } from "./opencode-adapter.mjs"
 
 const MAX_POINTER = 200
 const MAX_KEYS = 2048
@@ -117,7 +117,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (!(await sessions.registerQuestion(question))) retry()
       return
     }
-    const said = await sessions.bind(session, binding, mainOf(repo), question, began?.repair)
+    const said = await sessions.bind(session, binding, mainOf(repo), question, began?.repair, began?.marker)
     if (said === "damaged") {
       point(session, "damaged", damageMessage(session))
       return
@@ -129,7 +129,7 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
     if (said === "refused") {
       pending.delete(session)
       again(session, "unclear")
-      point(session, "unclear", "it is unclear which job this session works on. Resume the one you want with `nitm factory transition`; until then steps that need its approval are refused.")
+      point(session, "unclear", TWO_JOBS)
     }
     if (said !== "ok") return
     if (began?.repair) {
@@ -214,6 +214,9 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       if (session) point(session, "damaged", damageMessage(session))
       else unknownDamage = true
     },
+    unsure(session) {
+      point(session, "unsure", "this chat's Factory job could not be looked up, so it was treated as having none.")
+    },
     waiting(session, waiting) {
       if (waiting) point(session, "switch-wait", `Automatic continuation paused. ${SWITCH_WAIT}`)
       else {
@@ -235,9 +238,11 @@ export function createEffects({ ctx, sessions, gateDown = () => false, retry = (
       const session = event.sessionID
       const known = sessions.peek(session)
       const ready = start(session).catch(() => null)
-      if (event.status !== "completed") return
+      if (event.status !== "completed") return void sessions.beganWith(event)
       const done = receipt(event)
       if (done) await record(event, done)
+      else if (failedTransition(event)) sessions.abandoned(event)
+      else if (sessions.beganWith(event)) {} // its result was not seen; its marker stays
       else if (known !== undefined) observe(event, known)
       else void ready.then((found) => observe(event, found)).catch(() => {})
       if (unknownDamage && !event.codemode && event.result) {

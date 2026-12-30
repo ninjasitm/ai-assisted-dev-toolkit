@@ -73,13 +73,16 @@ Automatic setup requires project file access, a terminal, Node.js 18+ with npm/n
 
 The optional setup plugin can be added directly (`opencode plugin add
 nitm-ai-assisted-dev-toolkit@<version>`, or the Claude Code and Codex commands) or with
-`--setup-plugin project|global|none` (`global` adds only a setup skill to all your
-projects; it is not `--mode global`). Bootstrap asks once; do not add it without
-that answer. The plugin adds only that skill unless the project turns on OpenCode
-hooks with `npx nitm-ai-assisted-dev-toolkit hooks on` (off by default). See [Setup plugin](README.md#setup-plugin-opencode-claude-code-codex).
+`--setup-plugin project|global|none` (`global` is for all your projects; it is not
+`--mode global`). It registers the setup skill and runtime hooks. Prefer project
+scope for Claude Code. Guided setup offers the plugin and hooks together, default
+yes. Bootstrap asks only about choices the installer left open. Without a terminal
+nothing is added unless `--setup-plugin` names it. OpenCode and Claude Code share the
+project's hooks switch (`npx nitm-ai-assisted-dev-toolkit hooks on|off`). See [Setup plugin](README.md#setup-plugin-opencode-claude-code-codex).
 
 To undo an install or upgrade, see [undo](README.md#toolkit-v7-engine-and-upgrade). For manual copying instead, see [Usage](README.md#usage). For installer options and existing installations, see [CLI (npx)](README.md#cli-npx).
 
 ## OpenChamber Factory panel (optional)
 
-In an OpenChamber session, ask me whether to add the Factory panel, and say that OpenChamber will ask me to approve full account access. On yes, run `npx nitm-ai-assisted-dev-toolkit factory panel --link` and show me the link it prints. Delete the zip only after I say it is installed.
+In an OpenChamber session, unless the installer already built or was refused the
+Factory panel, ask me whether to add it, and say that OpenChamber will ask me to approve full account access. On yes, run `npx nitm-ai-assisted-dev-toolkit factory panel --link` and show me the link it prints. Delete the zip only after I say it is installed.

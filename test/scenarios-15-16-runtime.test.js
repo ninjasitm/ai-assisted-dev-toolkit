@@ -62,7 +62,7 @@ test('16.1 install scaffolds, then creates the roadmap, and registers no plugin'
   const f = toolkit(t);
   const r = f.cli('install', '--only', 'opencode');
   assert.equal(r.status, 0, r.out);
-  const scaffold = r.out.indexOf('Scaffold complete'), roadmap = r.out.indexOf('Roadmap (');
+  const scaffold = r.out.indexOf('Copied '), roadmap = r.out.indexOf('Roadmap (');
   assert.ok(r.out.includes('Engine verified'), r.out);
   assert.ok(scaffold >= 0 && roadmap > scaffold, r.out);
   noPlugin(read(f.config));
@@ -113,7 +113,7 @@ test('15.2 a failed edit gets nothing from the plugin and a successful one leave
   const file = path.join(dir, 'a.js');
   fs.writeFileSync(file, 'const  a=1\n');
   const info = { location: { directory: dir } };
-  const sessions = { peek: () => null, resolve: async () => ({ binding: { job: 'j' } }), info: async () => info, cached: () => info };
+  const sessions = { peek: () => null, resolve: async () => ({ binding: { job: 'j' } }), info: async () => info, cached: () => info, beganWith: () => undefined };
   const effects = createEffects({ ctx: { options: {}, location: info.location }, sessions });
   // Queues one reminder, so a result the plugin does touch is visibly different.
   await effects.event({ type: 'session.forked', data: { sessionID: 's', parentID: 'p' } });
