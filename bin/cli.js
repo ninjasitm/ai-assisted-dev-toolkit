@@ -1810,7 +1810,6 @@ function cmdInstall(cwd, flags) {
     throw new Error('Unsafe project config. Nothing was written.');
   const type = detectType(cwd, flags);
   if (flags.env && !ENV_DIRS[flags.env]) warn(`Unknown --env "${flags.env}"; scaffolding all environments.`);
-  info(`Detected project type: ${type}` + (flags.env ? `, environment: ${flags.env}` : ''));
   const { selection, explicit } = resolveSelection(cwd, flags);
   const plugin = planSetupPlugin(cwd, flags, selection);
   const plan = planFiles(type, cwd, { mode: 'install', force: flags.force, env: flags.env, selection });
@@ -1822,6 +1821,33 @@ function cmdInstall(cwd, flags) {
   const cf = plan.filter((e) => e.action === 'conflict');
   const existing = cf.filter((e) => e.reason === 'exists');
   const blocked = cf.filter((e) => e.reason !== 'exists');
+  // A stale token is reported before anything the change behind it causes.
+  if (!flags.dryRun && flags.expect !== undefined) assertSetupPluginReviewed(plugin, flags, token);
+  if (existing.length && !blocked.length) {
+    if (!flags.dryRun && guide && !flags.force && from !== null) {
+      const review = buildPatchReview(cwd, flags, type, engineState, plugin);
+      const differs = (e) => ['add', 'update'].includes(e.action) || (e.action === 'review' && e.snap.kind !== 'missing' && e.rel !== FACTORY_README);
+      if (!review.conflicts.length && !review.plan.some(differs)) return cmdPatch(cwd, flags);
+    }
+    const manifest = manifestState.kind === 'file' ? strictJson(manifestState.buf.toString('utf8')) : null;
+    const version = from || (typeof manifest?.toolkit === 'string' && VERSION_RE.test(manifest.toolkit) ? manifest.toolkit : '');
+    const installed = from !== null || configBefore.kind === 'file' || manifestState.kind === 'file'
+      || earlierUpgrade.detect(cwd, pathState, VERSION_KEY, MANIFEST_KEY);
+    if (installed) {
+      console.log(`This project already has toolkit${version ? ` ${version}` : ''}. Nothing was changed.`);
+    } else {
+      if (!plan.some((e) => e.key === 'AGENTS.md' && ['add', 'overwrite', 'update'].includes(e.action)))
+        printKeptAgents(cwd, flags, selection);
+      err(`Install aborted: ${existing.length} file(s) already exist in this project.`);
+      existing.slice(0, 20).forEach((e) => console.log('     - ' + e.rel + (flags.dryRun ? ' (exists)' : '')));
+      if (existing.length > 20) console.log(`     ...and ${existing.length - 20} more.`);
+    }
+    info(`To ${installed ? 'update the toolkit and ' : ''}preserve your edits, run: npx nitm-ai-assisted-dev-toolkit patch`);
+    if (!installed) info('To overwrite your existing files, re-run with --force.');
+    process.exitCode = 1;
+    return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: !!flags.dryRun, planned: counts, token: null };
+  }
+  info(`Detected project type: ${type}` + (flags.env ? `, environment: ${flags.env}` : ''));
   if (!plan.some((e) => e.key === 'AGENTS.md' && ['add', 'overwrite', 'update'].includes(e.action)))
     printKeptAgents(cwd, flags, selection);
 
@@ -1835,31 +1861,10 @@ function cmdInstall(cwd, flags) {
     if (!cf.length && roadmapConflict(done.roadmap)) warn('Preview exit 1: resolve the roadmap conflict above. Nothing was written.');
     return { copied: 0, skipped: 0, conflicts: cf.length, dryRun: true, planned: counts, setup: done, token: cf.length ? null : token };
   }
-  // A stale token is reported before anything the change behind it causes.
-  if (flags.expect !== undefined) assertSetupPluginReviewed(plugin, flags, token);
   if (blocked.length) {
     err(`Install aborted: ${blocked.length} path(s) are blocked by a file or directory of another type.`);
     blocked.slice(0, 20).forEach((e) => console.log(`     - ${e.rel} (${e.reason})`));
     throw new Error('install: path type conflicts block writes');
-  }
-  // Run again on an installed project: with nothing but toolkit content there is nothing to overwrite, and the
-  // remaining steps are the ones a patch offers.
-  if (guide && existing.length && !flags.force && from !== null) {
-    const review = buildPatchReview(cwd, flags, type, engineState, plugin);
-    // A file patch keeps because it differs is a real conflict; a file it merely holds back for relevance is not.
-    const differs = (e) => ['add', 'update'].includes(e.action) || (e.action === 'review' && e.snap.kind !== 'missing' && e.rel !== FACTORY_README);
-    if (!review.conflicts.length && !review.plan.some(differs)) {
-      return cmdPatch(cwd, flags);
-    }
-  }
-  if (existing.length) {
-    err(`Install aborted: ${existing.length} file(s) already exist in this project.`);
-    existing.slice(0, 20).forEach((e) => console.log('     - ' + e.rel));
-    if (existing.length > 20) console.log(`     ...and ${existing.length - 20} more.`);
-    console.log('');
-    info('To overwrite them, re-run with --force.');
-    info('To keep your changes and only add missing files, run: npx nitm-ai-assisted-dev-toolkit patch');
-    throw new Error('install: conflicting files exist (use --force to overwrite)');
   }
   const writes = plan.some((e) => ['add', 'overwrite', 'update'].includes(e.action));
   if (guide) {

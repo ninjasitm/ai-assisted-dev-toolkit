@@ -98,6 +98,51 @@ function promptLines(out) {
 
 const real = (name, fn) => test(name, { skip: !PTY && 'needs a pseudo-terminal' }, fn);
 
+function assertInstalledStop(out, version) {
+  if (version) assert.ok(out.includes(`This project already has toolkit ${version}. Nothing was changed.`), out);
+  else assert.match(out, /This project already has (?:the )?toolkit\. Nothing was changed\./);
+  assert.match(out, /\b(?:keep|preserve)\w* [^\n]*(?:changes|edits)\b/i);
+  assert.match(out.trim(), /\bpatch`?\.?$/);
+  assert.doesNotMatch(out, /AGENTS\.md|CLAUDE\.md|--force|Review token|\[y\/N\]/);
+}
+
+for (const [evidence, version, record, content] of [
+  ['version marker', '5.2.0', '.toolkit-version', '5.2.0\n'],
+  ['project config', null, '.nitm/toolkit.json', '{"exclude":[],"only":[]}\n'],
+  ['manifest', null, '.nitm/manifest.json', '{"files":{}}\n'],
+  ['earlier templates'],
+  ['no toolkit evidence'],
+]) {
+  for (const args of [[], ['--dry-run']]) {
+    test(`install stops with ${evidence}${args.length ? ' in a dry run' : ''}`, (t) => {
+      const f = fixture(t);
+      if (record) {
+        const file = path.join(f.project, record);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, content);
+      }
+      if (evidence === 'earlier templates') {
+        f.sixProject({ 'CLAUDE.md': '# Earlier toolkit instructions\n' });
+        fs.unlinkSync(path.join(f.project, '.toolkit-version'));
+      }
+      fs.writeFileSync(path.join(f.project, 'AGENTS.md'), 'My project notes\n');
+      const before = f.snapshot();
+      const r = f.cli(['install', ...args]);
+      assert.equal(r.status, 1, r.out);
+      assert.deepEqual(f.snapshot(), before);
+      if (evidence !== 'no toolkit evidence') assertInstalledStop(r.out, version);
+      else {
+        const lines = r.out.trim().split(/\r?\n/);
+        assert.match(r.out, /^\s+- AGENTS\.md\b/m);
+        assert.doesNotMatch(r.out, /This project already has/);
+        assert.match(lines.slice(0, -1).join('\n'), /\bpatch`?\.?$/m);
+        assert.match(lines.at(-1), /--force/);
+        assert.match(lines.at(-1), /overwrit\w* (?:your|existing|local) (?:existing )?(?:files|versions|changes|edits)/i);
+      }
+    });
+  }
+}
+
 real('terminal: preview, one question, no writes nothing anywhere', (t) => {
   for (const command of ['install', 'patch']) {
     for (const answer of ['n\n', '\n', '\x04', 'yess\n']) {
@@ -167,9 +212,11 @@ real('terminal: install over files you changed still refuses and points to patch
   const f = fixture(t);
   assert.equal(f.cli(['install']).status, 0);
   fs.appendFileSync(path.join(f.project, 'AGENTS.md'), '\nmine\n');
+  const before = f.snapshot(f.project);
   const r = inPty(f, ['install'], []);
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /already exist[\s\S]*patch/);
+  assert.deepEqual(f.snapshot(f.project), before);
+  assertInstalledStop(r.out, VERSION);
   assert.ok(!r.out.includes(PROMPT), r.out);
 });
 
