@@ -237,7 +237,7 @@
         },
         {
           "id": "P-3",
-          "title": "The original files stay as they are, a job is never imported twice, and an import can be undone. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
+          "title": "Once a job is imported and checked, its old files are deleted. The preview lists them, a backup on this computer lets the import be undone, and if anything fails or can't be read the old files stay. A job is never imported twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
           "dependsOn": [
             "P-1"
           ],
