@@ -1079,8 +1079,7 @@ function npmState(cwd) {
 
 // After a yes to the plugin: when this version may not be on npm, what each tool can still load. Returns the
 // tools to register the usual way and those that get this package's own folder instead.
-function chooseSource(state, tools) {
-  if (state === 'published') return { published: tools, folder: [] };
+function sourceWarning(state, tools) {
   const spec = setupPluginSpec();
   info(state === 'missing' ? `${spec} is not on npm, so it can't be downloaded.`
     : `Could not check npm for ${spec} (offline?), so it may or may not be published.`);
@@ -1089,6 +1088,12 @@ function chooseSource(state, tools) {
   const files = { opencode: 'your OpenCode config', claude: '.claude/settings.local.json' };
   info(`This works only on this computer, for this project. Changes ${tools.map((t) => files[t.id]).join(' and ')}.${tools.some((t) => t.id === 'opencode') ? ' Don\'t commit the OpenCode entry.' : ''}`);
   info(`Undo: npx ${PKG_NAME} patch --setup-plugin none.`);
+}
+
+function chooseSource(state, tools) {
+  if (state === 'published') return { published: tools, folder: [] };
+  sourceWarning(state, tools);
+  const names = tools.map((t) => t.name).join(' and ');
   if (state === 'missing') {
     return { published: [], folder: guided.yes(`Use the local folder for ${names}?`) ? tools : [] };
   }
@@ -1143,7 +1148,7 @@ function pluginStep(cwd, flags, selection, out) {
       const added = [];
       const register = (tools, scope, spec) => attempt(out, 'setup plugin', `${run} patch --setup-plugin ${scope}`, () => {
         if (!tools.length) return;
-        const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: scope }, { exclude: selection.exclude, only: tools.map((t) => t.id) }, spec);
+        const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: scope }, { exclude: selection.exclude, only: tools.map((t) => t.id) }, spec || setupPluginSpec());
         const registered = applySetupPlugin(cwd, planned, new Map());
         added.push(...registered.results.filter((r) => r.ok && !r.skipped).map((r) => r.id));
         if (registered.results.some((r) => !r.ok)) throw new Error('see above');
@@ -1178,7 +1183,7 @@ function pluginStep(cwd, flags, selection, out) {
     if (!guided.yes('Add the NITM setup plugin to all your Codex projects?')) out.declined.add('plugin');
     else {
       attempt(out, 'Codex setup plugin', `${run} patch --setup-plugin global --env codex`, () => {
-        const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: 'global' }, { exclude: selection.exclude, only: ['codex'] });
+        const planned = planSetupPlugin(cwd, { ...flags, setupPlugin: 'global' }, { exclude: selection.exclude, only: ['codex'] }, setupPluginSpec());
         if (applySetupPlugin(cwd, planned, new Map()).results.some((r) => !r.ok)) throw new Error('see above');
         out.settled.add('plugin');
       });
@@ -1452,8 +1457,24 @@ function cmdHooks(cwd, flags) {
 }
 
 // Read-only. Null without --setup-plugin, so nothing is inspected or changed unless it was asked for.
-function planSetupPlugin(cwd, flags, selection, spec = setupPluginSpec()) {
+function planSetupPlugin(cwd, flags, selection, spec) {
   if (!flags.setupPlugin) return null;
+  let fallback;
+  if (spec === undefined && flags.setupPlugin !== 'none') {
+    const state = npmState(cwd);
+    if (state !== 'published') {
+      if (state === 'missing' && flags.setupPlugin === 'project') {
+        fallback = state;
+        spec = PKG_ROOT;
+      } else {
+        const reason = state === 'missing' ? `${setupPluginSpec()} is not on npm.`
+          : `Could not check npm for ${setupPluginSpec()}.`;
+        return { choice: flags.setupPlugin, spec: setupPluginSpec(), hosts: [], needsReview: false, reason,
+          token: sha256(JSON.stringify({ choice: flags.setupPlugin, spec: setupPluginSpec(), state, cwd: fs.realpathSync(cwd) })) };
+      }
+    }
+  }
+  spec ||= setupPluginSpec();
   const planned = setupPlugin.plan({ cwd, spec, pathState, saved: readConfigOrThrow(cwd) }, flags.setupPlugin, pluginHosts(flags, selection));
   // A retired file is never written again. Removing an entry from one that is still there is allowed.
   const retired = relevance.readRetired(cwd).entries;
@@ -1461,7 +1482,7 @@ function planSetupPlugin(cwd, flags, selection, spec = setupPluginSpec()) {
   if (listed) {
     throw new Error(`${listed} is listed in .nitm/retired.json, but --setup-plugin ${flags.setupPlugin} would write it. Remove that entry or choose another option. Nothing was written.`);
   }
-  return planned;
+  return { ...planned, fallback };
 }
 
 const pluginHosts = (flags, selection) => Object.keys(setupPlugin.HOSTS).filter((id) => (!flags.env || flags.env === id)
@@ -1478,14 +1499,23 @@ function assertSetupPluginReviewed(planned, flags, token = planned && planned.to
   throw new Error('--setup-plugin changes tool or project configuration: run the same command with --dry-run, review it, then add --expect <token>, or run it in a terminal and confirm. Nothing was written.');
 }
 
-// Whether the steps add the plugin to a tool where hooks work; `results` narrows it to the tools that succeeded.
-const addsHooks = (planned, results) => planned.hosts.some((host) => guided.PLUGIN_TOOLS[host.id]?.hooks
+// The tools where hooks work that the steps add the plugin to; `results` narrows it to the ones that succeeded.
+const hookHosts = (planned, results) => planned.hosts.filter((host) => guided.PLUGIN_TOOLS[host.id]?.hooks
   && host.steps.some((step) => step.action === 'add') && (!results || results.some((r) => r.id === host.id && r.ok)));
+const addsHooks = (planned, results) => hookHosts(planned, results).length > 0;
 
 // `none` only removes this project's registration; one for all projects is undone with each tool's own command.
 const undoForAll = (ids) => ids.map((id) => setupPlugin.removeOwn(id, { global: { entry: setupPluginSpec() } })).join('; ');
 
 function describePlugin(cwd, planned) {
+  if (planned.reason) {
+    info(`Setup plugin: ${planned.reason} Retry: npx ${PKG_NAME} patch --setup-plugin ${planned.choice}.`);
+    return;
+  }
+  if (planned.fallback) {
+    const tools = planned.hosts.filter((h) => guided.PLUGIN_TOOLS[h.id]);
+    if (tools.length) sourceWarning(planned.fallback, tools);
+  }
   setupPlugin.describe(planned, info);
   if (planned.hosts.some((h) => h.steps.some((s) => s.action === 'add'))) {
     const adding = planned.hosts.filter((h) => h.steps.some((s) => s.action === 'add'));
@@ -1500,6 +1530,11 @@ function describePlugin(cwd, planned) {
 // Runs after setup has written its files. A failure here is reported per tool and never undoes setup.
 function applySetupPlugin(cwd, planned, wrote, globalWrote) {
   if (!planned) return null;
+  if (planned.reason) {
+    err(`Project setup is complete; setup plugin registration is not: ${planned.reason} Retry: npx ${PKG_NAME} patch --setup-plugin ${planned.choice}.`);
+    process.exitCode = 1;
+    return { results: [], changed: false, hooksOn: false };
+  }
   const write = (key, content, reviewed) => applyPatchReview(cwd, { writes: [{ path: key, kind: 'config', content, mode: null, reviewed }], guards: [] });
   let results = [];
   let changed = planned.needsReview;
@@ -1519,7 +1554,10 @@ function applySetupPlugin(cwd, planned, wrote, globalWrote) {
         write(CONFIG_KEY, content, st);
         changed = true;
         hooksOn = addHooks;
-        if (hooksOn) info('Hooks: on for this project.');
+        if (hooksOn) {
+          const ids = hookHosts(planned, results).map((h) => h.id);
+          info(`Hooks: on for this project (${results.filter((r) => !r.skipped && ids.includes(r.id)).map((r) => r.name).join(' and ')}).`);
+        }
       }
     }
     if (results.some((r) => !r.ok)) {

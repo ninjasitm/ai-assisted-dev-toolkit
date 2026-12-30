@@ -14,6 +14,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const setupPlugin = require('../bin/setup-plugin.js');
 const toolStub = require('./helpers/tool-stub.js');
+const { npmStub } = require('./helpers/guided-fixture.js');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = require('../package.json').version;
@@ -84,10 +85,11 @@ function fixture(t, hosts = ['opencode', 'claude', 'codex']) {
   // Keep real hosts out of PATH even when one shares Node's install directory.
   if (process.platform !== 'win32') fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   for (const host of hosts) toolStub(bin, host, STUB);
+  toolStub(bin, 'npm', npmStub);
   const env = {
     ...process.env,
     HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), CODEX_HOME: path.join(home, '.codex'),
-    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub,
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: bin, STUB: stub, STUB_NPM_QUIET: '1',
   };
   const cli = (args, extra = {}) => {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), ...args], { cwd: project, encoding: 'utf8', env: { ...env, ...extra } });

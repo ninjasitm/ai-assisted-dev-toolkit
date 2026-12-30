@@ -27,7 +27,7 @@ if (args[1] === 'add') config.plugins.push(args[2]);
 fs.mkdirSync(path.dirname(cfg), { recursive: true });
 fs.writeFileSync(cfg, JSON.stringify(config));`,
   npm: `const fs = require('fs'), path = require('path'), args = process.argv.slice(2);
-fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
+if (!process.env.STUB_NPM_QUIET) fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
 if (process.env.STUB_NPM === 'offline') { console.error('npm error code ENOTFOUND'); process.exit(1); }
 if (process.env.STUB_NPM === 'missing') { console.error('npm error code E404\\nnpm error 404 No match found for version ' + args[1].split('@').pop()); process.exit(1); }
 for (const [mode, host] of [['never', 'registry.npmjs.org'], ['mirror', 'npm.example.com']]) {
@@ -122,4 +122,4 @@ function inPty(f, args, steps, extra = {}, command) {
   return { ...r, out: r.stdout + r.stderr };
 }
 
-module.exports = { fixture, inTerminal, inPty, PTY, ROOT, CLI, VERSION, SPEC };
+module.exports = { fixture, inTerminal, inPty, PTY, ROOT, CLI, VERSION, SPEC, npmStub: HOSTS.npm };
