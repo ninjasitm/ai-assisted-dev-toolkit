@@ -1562,7 +1562,10 @@ func (c *setupCheck) installedFolder() string {
 		return ""
 	}
 	folder := record[c.root].OpenCode
-	if info, err := os.Stat(filepath.Join(folder, "package.json")); folder == "" || err != nil || !info.Mode().IsRegular() {
+	if !filepath.IsAbs(folder) { // also when nothing is recorded for this project
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(folder, "package.json")); err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
 	return folder
