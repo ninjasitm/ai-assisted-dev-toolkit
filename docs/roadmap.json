@@ -778,13 +778,13 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Try the ways that exist and pick one with the user: the Factory app in the Browser pane of the Code tab, a mod in our Claude Code plugin that draws its own pane there, or an MCP App that shows our screens beside a normal Claude chat. Check each on Windows, Mac, over SSH and in WSL",
+          "title": "Built as a mod: a pane of its own in the Code tab, shipped in the Claude Code plugin we already have. First a small trial on Windows and Mac and over SSH, which also confirms that Claude can't press the pane's buttons itself. Mods don't run in WSL sessions, so the docs say what to use there",
           "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-2",
-          "title": "Build the chosen one: jobs, questions that need the user, and answers that reach the agent, as in OpenChamber. Only the user can answer or approve; Claude can't press those buttons itself",
+          "title": "The pane shows the jobs and the questions that need the user, and answers reach the agent, as in OpenChamber. Only the user can answer or approve",
           "dependsOn": [
             "P-1"
           ],
@@ -792,7 +792,7 @@
         },
         {
           "id": "P-3",
-          "title": "Offer it in the installer when Claude Desktop is found",
+          "title": "Offer it in the installer when Claude Code is among the chosen tools",
           "dependsOn": [
             "P-2"
           ],
