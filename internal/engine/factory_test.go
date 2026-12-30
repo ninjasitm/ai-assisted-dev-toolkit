@@ -852,10 +852,26 @@ func TestIssueURLDoesNotShowCredentialParameters(t *testing.T) {
 
 func TestUnknownTransitionFieldDoesNotEchoItsName(t *testing.T) {
 	r := newFactory(t)
-	marker := "ghp_" + strings.Repeat("x", 33)
-	out, exit := r.as(r.main, map[string]any{"op": "resume", marker: true})
-	if exit == contract.ExitOK || !strings.Contains(out.Error, "unknown field") || strings.Contains(out.Error, marker) {
-		t.Fatalf("invalid request did not hide its field name: %d %s", exit, out.Code)
+	for _, tc := range []struct{ name, field string }{
+		{"credential", "ghp_" + strings.Repeat("x", 33)},
+		{"near match", "revisionExtra"},
+		{"control character", "revision\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, exit := r.as(r.main, map[string]any{"op": "resume", tc.field: true})
+			if exit != contract.ExitFailure || out.Code != "invalid_request" || out.Error != "request does not match the schema: unknown field" {
+				t.Fatalf("want a generic invalid_request error, got exit %d and code %q", exit, out.Code)
+			}
+		})
+	}
+}
+
+func TestResumeReportsMisplacedRevision(t *testing.T) {
+	r := newFactory(t)
+	out, exit := r.as(r.main, map[string]any{"op": "resume", "revision": 1})
+	const want = `request does not match the schema: unknown field "revision"`
+	if exit != contract.ExitFailure || out.Code != "invalid_request" || out.Error != want {
+		t.Fatalf("want invalid_request with %q, got exit %d, code %q, error %q", want, exit, out.Code, out.Error)
 	}
 }
 
