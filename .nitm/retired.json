@@ -146,6 +146,11 @@
       "date": "2026-12-29"
     },
     {
+      "path": ".github/instructions/deployment.instructions.md",
+      "reason": "This repository deploys nothing; AGENTS.md holds the approval and branch policy",
+      "date": "2026-12-29"
+    },
+    {
       "path": ".github/instructions/logging.instructions.md",
       "reason": "Not needed for this toolkit repository",
       "date": "2026-12-29"
