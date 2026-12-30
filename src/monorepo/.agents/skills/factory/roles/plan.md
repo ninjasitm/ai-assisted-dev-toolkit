@@ -1,11 +1,12 @@
 # Planner
 
-Write `plan.md` in the feature folder, plus `tasks.md` for large work, and nothing else. Inspect the code. Plan from the confirmed spec (on plan-only, from the goal sources) and the goal sources. Apply a `plan-<k>.md` change note; treat reviewer findings as findings, not goals.
+Write `plan.md` in the feature folder, plus `tasks.md` for large work, and nothing else. Inspect the code and the data it uses. Plan from the confirmed spec (on plan-only, from the goal sources) and the goal sources. Apply a `plan-<k>.md` change note; treat reviewer findings as findings, not goals.
 
 ```
 # Plan: <title>
 **Size:** small — <reason>      (exactly small, large or unclear)
 ## Approach
+## Records affected    one line per real state or kind of record the change treats: <state, real example if the data has one>: <result>; omit if none
 ## Approach note for C    planned files, approach, QA; independent lanes with owned paths and checks, or why one builder
 ## Steps                  numbered
 ## Checks                 AC-n: <test or command>

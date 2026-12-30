@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.0] - Unreleased
 
+- Factory plans show affected record outcomes for review and confirmation.
+
 - Factory and `/nitm:plan` ask clearly about real record outcomes; Factory uses one approval verdict format.
 
 - Factory intake shows consequential choices for confirmation; reviewers check that plans reflect them and return readable verdicts.

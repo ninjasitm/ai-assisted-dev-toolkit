@@ -8,7 +8,7 @@ Trace both ways: every goal is covered; every requirement, step or changed file 
 
 **A** also compares the PRD with `intake.md`: anything in the PRD that intake did not confirm (outcome, scope, what's out, users or success measures; supporting detail is fine) is a finding that requires a user decision, and its question goes to the user. Name the PRD path under Reviewed inputs.
 
-**B** also lists under Notes, from code and data, not `intake.md`, each real state or kind of record the change treats, with its result. Each result must follow from the request, a documented rule or a confirmed decision (what the user confirmed at the intake gate counts when it was named there); a generic exclusion or unanswered question is not confirmation. Any other unresolved choice users would notice, records or not, or an unshown `Derived:` criterion requires a user decision.
+**B** also lists under Notes, from code and data, not `intake.md`, each real state or kind of record the change treats, with its result. In the plan's `## Records affected`, a missing line, a left-out example the data has or a different result is a blocking finding for the planner, not by itself a user decision. Each result must follow from the request, a documented rule or a confirmed decision (what the user confirmed at the intake gate counts when it was named there); a generic exclusion or unanswered question is not confirmation. Any other unresolved choice users would notice, records or not, or an unshown `Derived:` criterion requires a user decision.
 
 Reply without the code fence, writing no files:
 

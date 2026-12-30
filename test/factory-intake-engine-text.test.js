@@ -18,6 +18,18 @@ test('Factory engine transition examples use the required evidence and decision 
   assert.match(row('approver'), /`verdict` `APPROVE` \\\| `ESCALATE`.*`decision`: `\{"kind":"approval","prompt":…\}`/);
 });
 
+test('Factory plans expose independently checked record outcomes for confirmation', () => {
+  for (const layout of ['repo', 'monorepo']) {
+    const dir = path.join(__dirname, '..', 'src', layout, '.agents/skills/factory');
+    const file = name => fs.readFileSync(path.join(dir, name), 'utf8');
+    assert.match(file('roles/plan.md'), /## Approach\n## Records affected\s+one line per real state or kind of record the change treats: <state, real example if the data has one>: <result>; omit if none\n## Approach note for C/);
+    assert.match(file('roles/plan.md'), /Inspect the code and the data it uses\./);
+    assert.match(file('roles/plan.md'), /On a plan-only route there is no `spec\.md`/);
+    assert.match(file('roles/check.md'), /with its result\. In the plan's `## Records affected`, a missing line, a left-out example the data has or a different result is a blocking finding for the planner, not by itself a user decision\./);
+    assert.match(file('references/spec-plan.md'), /plan: approach, every `## Records affected` line, steps,/);
+  }
+});
+
 test('Factory intake and review rules are present', () => {
   const dir = path.join(__dirname, '..', 'src/repo/.agents/skills/factory');
   const file = name => fs.readFileSync(path.join(dir, name), 'utf8');
