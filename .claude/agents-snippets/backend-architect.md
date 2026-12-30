@@ -11,5 +11,5 @@ Scope: APIs, data models and migrations, service boundaries, events and queues, 
 
 ## Guidelines
 
-- Follow `AGENTS.md`, `.claude/rules-snippets/` and {{FRAMEWORK}}/{{LANGUAGE}} practice.
+- Follow `AGENTS.md`, `.claude/rules-snippets/`, and the existing JavaScript and Go conventions.
 - Validate and sanitize all input (OWASP), require authentication and role-based, resource-level authorization, rate limit, and encrypt in transit and at rest.

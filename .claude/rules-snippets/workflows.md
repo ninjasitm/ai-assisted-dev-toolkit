@@ -18,9 +18,4 @@
 2. Use find-and-replace to substitute placeholders.
 3. Verify the resulting configuration works correctly.
 
-## Placeholder conventions
-
-- `{{PROJECT_NAME}}` - Project name (kebab-case).
-- `{{FRAMEWORK}}` - Primary framework.
-- `{{PACKAGE_MANAGER}}` - npm, pnpm, yarn, or bun.
-- `{{DEV_PORT}}` - Development server port.
+For placeholder names and the complete reference, see [template conventions](patterns.md#placeholder-syntax) and the root `README.md`.

@@ -2,4 +2,4 @@
 applyTo: "**/*"
 ---
 
-Read and follow [DEPLOY.md](../../DEPLOY.md) when deploying, merging a pull request or changing CI.
+This repository has no deployment environment. Before merging, releasing, publishing or changing CI, read and follow [AGENTS.md](../../AGENTS.md), including its approval and branch policy.

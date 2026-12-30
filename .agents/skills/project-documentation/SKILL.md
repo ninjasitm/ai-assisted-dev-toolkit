@@ -2,7 +2,7 @@
 name: project-documentation
 description: Standards for creating and maintaining project documentation including README files, inline comments, API documentation, and architectural decision records
 version: 1.0.0
-author: "{{PROJECT_NAME}} Team"
+author: "AI-Assisted Development Toolkit contributors"
 applies_to:
   - "**/*.md"
   - "**/README*"
@@ -14,11 +14,11 @@ applies_to:
 
 ## Where docs live
 
-Required at the root: `README.md`, `AGENTS.md` (agent context), `CHANGELOG.md`, `docs/`. Optional `CONTRIBUTING.md`. In `docs/`: `architecture/` (`overview.md`, `decisions/`), `api/`, `guides/`, `specs/`, `fixes/`.
+See `AGENTS.md` for the repository structure and maintainer change loop. Keep `README.md`, `AGENTS.md`, `CHANGELOG.md` and relevant `docs/` accurate.
 
 ## README content
 
-One-line description; quick start with copy-paste commands (`{{PACKAGE_MANAGER}} install`, `run dev`, `run test`), at most five; features; links to `docs/`, API reference and contributing; license ({{LICENSE_TYPE}}). Badges and UI screenshots help. Link to details instead of repeating them; no implementation detail, exhaustive configuration, unexplained jargon or assumed stack knowledge.
+Keep setup and verification commands consistent with `AGENTS.md`, link to relevant documentation, and state the MIT license. This repository has no dev server.
 
 ## Comments
 
@@ -26,14 +26,6 @@ One-line description; quick start with copy-paste commands (`{{PACKAGE_MANAGER}}
 - Public functions get JSDoc/docstrings: purpose, `@param`, `@returns` (including null cases), `@throws`, `@example`, `@see`.
 - File headers state purpose, key dependencies and the design doc.
 - Tags: `TODO(username)` (with ticket), `FIXME`, `HACK` (with removal condition), `NOTE`, `IMPORTANT` (e.g. ordering requirements), `DEPRECATED`, `SECURITY`.
-
-## API endpoints
-
-Document method and path, request body, each status with its response body, authentication and rate limits.
-
-## ADRs
-
-`docs/architecture/decisions/ADR-NNN-title.md`, with `# ADR-NNN: Title`, then `## Status` (Proposed, Accepted, Deprecated, Superseded by ADR-XXX), `## Context`, `## Decision`, `## Consequences` (positive, negative), `## References`. Write one for technology choices, architecture patterns, breaking changes, security decisions, significant dependency or performance approaches.
 
 ## Changelog and commits
 

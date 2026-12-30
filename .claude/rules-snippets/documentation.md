@@ -12,7 +12,7 @@
 
 ## Features
 
-Write feature docs for new user-facing features, APIs or major services, reusable modules, significant architectural changes and ticketed work ({{ISSUE_TRACKER}}).
+Follow the maintainer change loop in `AGENTS.md` for feature documentation and GitHub Issues.
 
 The [requirement-only planning exception](#requirement-only-planning-exception) takes precedence over the spec-first sequence below for `/nitm:plan`, `/nitm:tasks` and `/nitm:assign-tasks` without a specification.
 

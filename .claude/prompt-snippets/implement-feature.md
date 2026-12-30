@@ -27,7 +27,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    ```bash
    git checkout -b feature/{{FEATURE_NAME}}
-   git pull origin {{DEFAULT_BRANCH}}
+   git pull origin dev
    ```
 
 4. **Task Implementation.** For each dependent task, in dependency order (independent ready lanes run as a batch per step 2; their loops continue while integration writes run one at a time):
@@ -50,7 +50,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
    - Restore the saved full-feature text, acceptance criteria, and real checks as inputs.
    - **Implementation review D** (only with an accepted spec or plan; before aggregate verification and review): follow [fit-review](../rules-snippets/fit-review.md) for D, including decisions, repairs, reuse and expansion: a finding that needs a user decision is asked, not repaired. Give the reviewer the feature text and amendments, summary and goals, the spec and plan, and the changed files against the merge-base, including uncommitted and new ones. Only the explicit `VERDICT: PASS` releases aggregate verification and review. With no fresh independent reviewer, aggregate acceptance is `BLOCKED`.
    - Run implement.md steps 3, 4 and 5 for the **whole feature**, against every requirement from step 1, not only the last task.
-   - Review scope: `git diff $(git merge-base {{DEFAULT_BRANCH}} HEAD)` plus untracked files, read directly (never only `{{DEFAULT_BRANCH}}...HEAD`, which misses them). Compare preexisting files with the baseline copies.
+   - Review scope: `git diff $(git merge-base dev HEAD)` plus untracked files, read directly (never only `dev...HEAD`, which misses them). Compare preexisting files with the baseline copies.
    - Route each ordinary repair finding once, to one root-cause owner, not the builder that owns each file. If it spans scopes, first stop the prior writers (each confirmed done or stopped), reconcile their paths, then give one owner the whole root cause. Repairs stay uncommitted; D (if it ran), steps 3–5 and review repeat.
    - Exits are implement.md's, with no round limit; only acceptance succeeds. In autonomous mode, start this only once every mandatory task is accepted; a parked one means the feature is not accepted.
 
@@ -67,7 +67,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
    git push -u origin feature/{{FEATURE_NAME}}   # only if authorized
    ```
 
-   If PR creation is authorized, create a PR targeting `{{DEFAULT_BRANCH}}` with feature summary, AC evidence and testing notes.
+   If PR creation is authorized, create a PR targeting `dev` with feature summary, AC evidence and testing notes.
 
 7. **Report Status**: tasks accepted, blocked or awaiting decision; feature verdict `ACCEPTED`, `BLOCKED` or `NOT ACCEPTED` with open items; PR URL only when accepted.
 

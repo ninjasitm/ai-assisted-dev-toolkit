@@ -2,7 +2,7 @@
 
 Help the user create a compliant skill (agentskills.io / VS Code Agent Skills).
 
-Project: {{PROJECT_DESCRIPTION}}. Language {{LANGUAGE}}, architecture {{ARCHITECTURE}}, UI {{UI_LIBRARY}}, database {{DATABASE}}. Key features: {{KEY_FEATURES}}.
+Project: AI-assisted development instruction templates, a Node installer, Go engine, setup plugin and OpenChamber extension. See `AGENTS.md` for architecture and commands.
 
 Skill locations: `.agents/skills/` (universal, primary), `.github/skills/` (Copilot), `~/.copilot/skills/` (personal).
 

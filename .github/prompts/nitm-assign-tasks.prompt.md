@@ -1,6 +1,6 @@
 ---
 name: "nitm:assign-tasks"
-description: Create {{ISSUE_TRACKER}} tickets from requirements or task files
+description: Create GitHub Issues from requirements or task files
 tools: ["read", "search", "edit"]
 argument-hint: "path to requirements or task file"
 ---

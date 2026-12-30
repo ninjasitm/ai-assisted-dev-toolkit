@@ -59,17 +59,10 @@ Plan the supplied feature or requirement. `/nitm:plan` never executes the work; 
 [Planned files, approach, QA, lanes and checks or one-builder reason; goal and spec input revisions]
 
 ## Tech Stack
-- {{FRAMEWORK}}: [usage]
-- {{DATABASE}}: [usage]
+- Node.js installer, Go engine and relevant plugin or extension components: [usage]
 
 ## File Structure
-- `{{SRC_DIR}}/{{FEATURE_NAME}}/index.{{FILE_EXTENSION}}` - Entry point
-
-## API Design
-[Endpoints, inputs, outputs]
-
-## Database Changes
-[Schema modifications]
+- [Exact paths in the installer, engine, plugin, extension or templates]
 
 ## Testing Strategy
 [Unit, integration, E2E]

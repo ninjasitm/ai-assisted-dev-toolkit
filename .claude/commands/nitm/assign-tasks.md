@@ -1,5 +1,5 @@
 ---
-description: Create {{ISSUE_TRACKER}} tickets from requirements or task files
+description: Create GitHub Issues from requirements or task files
 allowed-tools: "Read, Write, Edit, Bash(*)"
 argument-hint: "requirements or task file path"
 ---

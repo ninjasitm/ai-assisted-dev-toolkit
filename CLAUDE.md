@@ -2,6 +2,10 @@
 
 > **This file redirects to [AGENTS.md](AGENTS.md)** — the industry-standard agent context file read by both Claude Code and GitHub Copilot.
 
+@AGENTS.md
+
+For shared skills, read `.agents/skills/<skill>/SKILL.md` when the task matches its description.
+
 ## Quick Reference
 
 - **Full context**: [AGENTS.md](AGENTS.md)

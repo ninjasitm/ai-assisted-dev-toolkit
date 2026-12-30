@@ -1,8 +1,5 @@
-# Anti-Patterns (What to Avoid)
+# What to avoid
 
-- No deprecated {{FRAMEWORK}} features.
-- No global CSS outside {{STYLING}} configuration.
-- No direct DOM manipulation; use framework reactivity.
-- No custom solutions for problems solved by core libraries.
-- No inconsistent naming for events or handlers.
-- No mixing server and client code inappropriately.
+- Avoid duplicate implementations; prefer existing project and standard-library patterns.
+- Preserve project and operator configuration and validate inputs at trust boundaries.
+- Follow [template conventions](patterns.md) when editing shipped templates.

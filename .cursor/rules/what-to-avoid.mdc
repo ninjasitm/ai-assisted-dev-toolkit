@@ -4,4 +4,4 @@ globs:
 alwaysApply: agent
 ---
 
-Read and follow [template conventions](../../.claude/rules-snippets/patterns.md).
+Read and follow [what to avoid](../../.claude/rules-snippets/what-to-avoid.md).

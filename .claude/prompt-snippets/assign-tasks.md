@@ -1,6 +1,6 @@
 # Create Tickets from Requirements
 
-Turn a requirement document or task list into tickets in {{ISSUE_TRACKER}}.
+Turn a requirement document or task list into GitHub Issues.
 
 ## Usage
 
@@ -22,14 +22,14 @@ Group by deliverable (model + migration + seeder, a resource's CRUD endpoints, a
 
 ## Tracker access
 
-Use the `issue-tracker` skill (MCP tools first, else the CLI skill `acli`, `gh-cli` or `linear-cli`). Read and follow [outcome planning](../rules-snippets/outcome-planning.md) for feature disposition, pending reconciliation, tracker ownership and authorization. Match stable identities, not names; preserve unresolved associations. Pending reconciliation alone never blocks otherwise authorized publication.
+Use the `issue-tracker` skill (MCP tools first, else `gh-cli`). Read and follow [outcome planning](../rules-snippets/outcome-planning.md) for feature disposition, pending reconciliation, tracker ownership and authorization. Match stable identities, not names; preserve unresolved associations. Pending reconciliation alone never blocks otherwise authorized publication.
 
 ## Process
 
 1. **Parse Document**:
    - For `tasks.md`, load sibling `spec.md` when applicable and confirmed; ignore stale Specs on plan-only routes. Otherwise load sibling `plan.md` under **Requirements Source** and **Acceptance Criteria** as the requirements source. For a requirement document supplied directly, use its requirements and acceptance criteria. If the source or criteria are missing or unclear, ask the user before creating tickets; do not require creating a specification.
-   - Detect the `tasks.md` format. Keys are `{{PROJECT_KEY}}-<digits>` (Jira, Linear) or `#<number>` (GitHub, GitLab); nothing else is a key.
-     - **Slim** (`- [ ] T<n>` / `- [x] T<n>` lines): one line is one task, text after the ID is the summary, sub-bullets are subtasks. It already has a ticket only when it ends ` — {{PROJECT_KEY}}-<digits>` or ` — #<number>` (skip it); any other ` — ` suffix is a note.
+   - Detect the `tasks.md` format. GitHub issue keys are `#<number>`; nothing else is a key.
+     - **Slim** (`- [ ] T<n>` / `- [x] T<n>` lines): one line is one task, text after the ID is the summary, sub-bullets are subtasks. It already has a ticket only when it ends ` — #<number>` (skip it); any other ` — ` suffix is a note.
      - **Legacy** (only `#{2,4} T<n>` headings): one heading is one task; its checkboxes are subtasks in the description, never tickets. Skip a heading containing a key.
      - **Mixed**: treat as slim and report the headings were ignored.
      - **Neither**, or other documents: extract Epic → Story → Task → Subtask. "depends on", "after", "requires", "blocks" mark dependencies.
@@ -45,7 +45,7 @@ Use the `issue-tracker` skill (MCP tools first, else the CLI skill `acli`, `gh-c
 5. **Preview and Approve** (before any tracker write):
    - Numbered list: title, type, points, parent, `Blocked by: <numbers/titles>` or "None (can start immediately)"; for legacy, heading → ticket; plus consolidation counts.
    - Ask the user to approve or adjust, and iterate. When Factory already showed this exact preview and captured a distinct explicit create decision at its Plan gate, reuse that decision without asking again; rebuild and ask if any input changed.
-   - Create nothing in {{ISSUE_TRACKER}} until the user approves that exact breakdown; any change needs a new preview. This is the single approval point for tracker writes.
+   - Create nothing in GitHub Issues until the user approves that exact breakdown; any change needs a new preview.
    - _Attribution: the preview-and-approve step is adapted from mattpocock/skills (MIT), `skills/engineering/to-tickets/SKILL.md` at commit `d65391149dbb5fe76478e76fa8d5122b2aa5a70e`. No text is copied._
 
 6. **Create Tickets**:
@@ -61,4 +61,4 @@ Create in groups of at most 5, waiting at least 2 s between groups (3-5 s for 15
 
 ## Configuration
 
-Project key `{{PROJECT_KEY}}`; default assignee `{{DEFAULT_ASSIGNEE}}`; labels by content category.
+No separate project key or default assignee is configured; ask before assigning. Use labels by content category.

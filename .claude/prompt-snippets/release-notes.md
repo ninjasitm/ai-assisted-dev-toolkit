@@ -21,7 +21,7 @@ Generate release notes from git commits.
    Web:
 
    ```markdown
-   # What's New in {{PROJECT_NAME}} [Version]
+   # What's New in AI-Assisted Development Toolkit [Version]
    **Released [Date]**
    [Overview]
    ## Highlights
@@ -56,4 +56,4 @@ Generate release notes from git commits.
 
    Docs categories: 🚀 Performance, 🎨 UI, 🔒 Security, 🐛 Fixes, ✨ Features, 🔧 Config/Deploy, 📚 Docs.
 
-Include {{ISSUE_TRACKER}} references. Call out breaking changes, check version and date, and include no credentials or internal URLs.
+Include GitHub issue references. Call out breaking changes, check version and date, and include no credentials or internal URLs.

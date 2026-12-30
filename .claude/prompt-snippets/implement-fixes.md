@@ -19,9 +19,9 @@ Fix bugs with validation and documentation.
 2. **Branch, then baseline**, before any reproduction or build:
 
    ```bash
-   git checkout {{DEFAULT_BRANCH}}
-   git pull origin {{DEFAULT_BRANCH}}
-   git checkout -b fix/{{FIX_DESCRIPTION}}
+   git checkout dev
+   git pull origin dev
+   git checkout -b fix/my-fix   # replace with a descriptive branch name
    ```
 
 3. **Reproduce and Build** (step 2): C and D apply only with an accepted spec or plan ([fit-review Applicability](../rules-snippets/fit-review.md#applicability)). Pass the approach note to the builder only where C ran. Dispatch one builder with the bug report, the AC list, the discovered checks, the base commit, the baseline, for this root cause. It finds the root cause and writes a **failing test that reproduces the bug** first, fixes only that and keeps backward compatibility.
@@ -34,11 +34,11 @@ Fix bugs with validation and documentation.
 5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
 
    ```bash
-   git commit -m "fix({{SCOPE}}): {{FIX_DESCRIPTION}}"
-   git push -u origin fix/{{FIX_DESCRIPTION}}   # only if authorized
+   git commit -m "fix(root): describe the fix"
+   git push -u origin fix/my-fix   # only if authorized
    ```
 
-6. **Create Pull Request** (only if authorized) to `{{DEFAULT_BRANCH}}`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
+6. **Create Pull Request** (only if authorized) to `dev`: root cause, approach, testing (with the reproducing test's fail-then-pass output), potential impact.
 
 7. **Report Status**: root cause, verdict (`ACCEPTED`, or `BLOCKED` / `NOT ACCEPTED: needs decision` with open items), evidence per AC, and one row per file+issue pair, covering every fix:
 
@@ -49,4 +49,4 @@ Fix bugs with validation and documentation.
    | ---- | ----- | --- |
    ```
 
-For significant fixes, add to `CHANGELOG.md`: `### Fixed` / `- {{FIX_DESCRIPTION}} ({{ISSUE_KEY}})` with root cause and solution. No unrelated refactoring.
+For significant fixes, add to `CHANGELOG.md`: `### Fixed` with the issue, root cause and solution. No unrelated refactoring.

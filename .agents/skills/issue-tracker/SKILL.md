@@ -12,18 +12,14 @@ description: Strategy and tool resolution for interacting with issue trackers (J
 
 | Tracker | MCP prefix and key tools | CLI skill | Sign in |
 | --- | --- | --- | --- |
-| Jira | `mcp_atlassian_atl_*`: `searchJiraIssuesUsingJql`, `createJiraIssue`, `getJiraIssue`, `editJiraIssue`, `getVisibleJiraProjects` | `acli` | `acli jira auth login --web`, or `--site "{{PM_URL}}" --email <email> --token < token.txt` |
 | GitHub Issues | `mcp_github_*`: `list_issues`, `search_issues`, `issue_read`, `issue_write` | `gh-cli` | `gh auth login` |
-| Linear | `mcp_linear_*`: `searchIssues`, `createIssue`, `listTeams`, `listProjects` | `linear-cli` | `linear auth login` or `LINEAR_API_KEY` |
 
 ## Tracker Configuration
 
 Repository host, issue tracker and CI provider are independent roles. Also consult applicable `AGENTS.md` and `devops-config` or equivalent files; if sources disagree, ask rather than choosing silently.
 
-- Tracker: `{{ISSUE_TRACKER}}`
-- Tracker URL: `{{PM_URL}}`
-- Project/team key: `{{PROJECT_KEY}}`
-- Issue key format: `{{PM_ISSUE_KEY}}`
+- Tracker: GitHub Issues, https://github.com/ninjasitm/ai-assisted-dev-toolkit/issues
+- Issue key format: `#<number>`; no separate project key.
 
 ## Epic Discovery
 

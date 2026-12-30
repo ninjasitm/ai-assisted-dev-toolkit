@@ -5,4 +5,4 @@ description: "Coding standards and template conventions for the AI-Assisted Deve
 
 # Coding Standards
 
-Follow the coding standards defined in [.claude/rules-snippets/patterns.md](../../.claude/rules-snippets/patterns.md).
+Read and follow [coding standards](../../.claude/rules-snippets/coding-standards.md) and [template conventions](../../.claude/rules-snippets/patterns.md).
