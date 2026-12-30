@@ -181,14 +181,23 @@ test('the private folder is used only while it is private', posix, async (t) => 
 });
 
 test('running out of time refuses with a job and allows without one', posix, (t) => {
-  for (const bound of [true, false]) {
-    const f = setup(t);
-    // Slow after the job was found: a deadline that ends while the hook still loads would say nothing about it.
-    if (bound) { f.bind(); fs.rmSync(path.join(f.home, '.nitm'), { recursive: true }); f.install(f.script('sleep 20')); }
-    const r = f.before('Write', write(f), {}, { deadlineMs: bound ? 2500 : 0 });
-    assert.equal(Boolean(r.denied), bound);
+  const f = setup(t);
+  f.bind();
+  // A hanging engine whose own child keeps its output open costs the hook two seconds by itself.
+  fs.rmSync(path.join(f.home, '.nitm'), { recursive: true });
+  f.install(f.script('sleep 20'));
+  const timed = (options) => {
+    const began = Date.now();
+    const r = f.before('Write', write(f), {}, options);
+    assert.match(r.denied, /could not be checked/);
     assert.equal(r.status, 0);
-  }
+    return Date.now() - began;
+  };
+  const engine = timed({});
+  const deadline = timed({ deadlineMs: 900 });
+  assert.ok(deadline < engine - 500, `the deadline ends it first: ${deadline} and ${engine} ms`);
+  const free = setup(t).before('Write', { file_path: '/x', content: '' }, {}, { deadlineMs: 0 });
+  assert.deepEqual([free.denied, free.status], [undefined, 0]);
 });
 
 test('private records and user-only commands are refused without a job', (t) => {
