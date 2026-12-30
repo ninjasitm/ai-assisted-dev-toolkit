@@ -151,8 +151,17 @@ test('install: identical files are a no-op and edited files still conflict witho
   const d = tmp();
   cli.cmdInstall(d, {});
   assert.equal(cli.cmdInstall(d, {}).copied, 0);
-  fs.appendFileSync(path.join(d, 'AGENTS.md'), '\nlocal addition\n');
-  assert.throws(() => cli.cmdInstall(d, {}), /conflicting files/);
+  const file = path.join(d, 'AGENTS.md');
+  const edited = fs.readFileSync(file, 'utf8') + '\nlocal addition\n';
+  fs.writeFileSync(file, edited);
+  const exitCode = process.exitCode;
+  try {
+    assert.ok(cli.cmdInstall(d, {}).conflicts > 0);
+    assert.equal(process.exitCode, 1);
+    assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  } finally {
+    process.exitCode = exitCode;
+  }
 });
 
 test('conflicts: reports existing scaffold files', () => {

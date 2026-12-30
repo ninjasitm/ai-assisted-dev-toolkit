@@ -312,6 +312,25 @@ const sourceLine = (out) => promptOf(out).split('\n').find((line) => line.starts
 const fallbackSource = `Toolkit source: if npm can't supply version ${VERSION}, ${namedSource}`;
 const npmCalls = (f) => f.calls().filter((line) => line.startsWith('npm '));
 const entries = (f) => JSON.parse(f.read('.opencode/opencode.jsonc').replace(/^\s*\/\/.*$/gm, '')).plugins || [];
+const folderOffer = (out) => out.split('\n').find((line) => line.includes("can load this package's own folder instead:"));
+const folderChanges = (out) => out.split('\n').find((line) => line.includes('only on this computer, for this project'));
+
+for (const mode of ['guided', '-y']) {
+  test(`${mode}: an OpenCode registration from the npx cache warns what happens if the folder is removed`, (t) => {
+    const f = fixture(t);
+    const pkg = f.packageAt(path.join('_npx', 'fixture-id', 'node_modules', SPEC.split('@')[0]));
+    const engine = path.join(pkg, 'test', 'helpers', 'stub-engine.js');
+    fs.cpSync(ENGINE, engine);
+    const extra = { NODE_OPTIONS: `--require=${JSON.stringify(engine)}`, STUB_NPM: 'missing' };
+    const r = mode === 'guided' ? run(f, 'y\n\ny\n', ['patch'], extra)
+      : f.cli(['patch', '--setup-plugin', 'project', '-y'], extra);
+    assert.equal(r.status, 0, r.out);
+    assert.deepEqual(entries(f), [pkg]);
+    assert.match(r.out, /(?:npx|npm)[^\n]*cache/i);
+    assert.match(r.out, /(?:if|when)[^\n]*(?:folder|cache)[^\n]*(?:removed|deleted|cleared)/i);
+    assert.match(r.out, /install[^\n]*globally or from[^\n]*file[^\n]*(?:repeat|run[^\n]*again)/i);
+  });
+}
 
 test('explicit setup keeps the published plugin sources and hooks', (t) => {
   const f = fixture(t);
@@ -368,6 +387,9 @@ test('explicit setup review binds the plugin source before writing any install f
   assert.deepEqual(f.snapshot(), before);
   assert.ok(preview.out.includes(ROOT), 'the dry-run must identify the approved folder');
   assert.match(preview.out, /only on this computer/);
+  assert.match(folderOffer(preview.out), /^.*OpenCode can load/, preview.out);
+  assert.doesNotMatch(folderOffer(preview.out), /Claude Code/);
+  assert.doesNotMatch(folderChanges(preview.out), /settings\.local\.json/);
 
   const agreed = f.cli(apply, missing);
   assert.equal(agreed.status, 0, agreed.out);
@@ -408,6 +430,10 @@ test('explicit local setup keeps a differing user OpenCode entry while registeri
   assert.match(r.out, /OpenCode[^\n]*entry with options/);
   assert.ok(claudeCalls(f).includes('claude plugin install nitm-setup@nitm-tools --scope local'), r.out);
   assert.deepEqual(f.config().setupPluginHosts, ['claude']);
+  assert.match(folderOffer(r.out), /^.*Claude Code can load/, r.out);
+  assert.doesNotMatch(folderOffer(r.out), /OpenCode/);
+  assert.match(folderChanges(r.out), /Changes \.claude\/settings\.local\.json/, r.out);
+  assert.doesNotMatch(folderChanges(r.out), /OpenCode/);
 });
 
 test('npm is asked only after a yes to the plugin', (t) => {

@@ -580,7 +580,10 @@ function describe(planned, log) {
       const real = step.target.real;
       const target = real && real !== step.affects ? `${step.affects} -> ${real}` : step.affects;
       if (step.commands) for (const args of step.commands) log(`  ${host.name}: run ${[host.bin, ...args].join(' ')}  (changes ${target}${wide})`);
-      else log(`  ${host.name}: ${step.action} ${planned.spec} in ${step.affects}${isFolder(planned.spec) ? '.' : '; teammates load it too if the file is committed.'}`);
+      else {
+        const old = step.action === 'add' && host.id === 'opencode' && host.state[step.scope].present && host.state[step.scope].entry;
+        log(`  ${host.name}: ${old ? `replace ${old} with` : step.action} ${planned.spec} in ${step.affects}${isFolder(planned.spec) ? '.' : '; teammates load it too if the file is committed.'}`);
+      }
       if (step.action === 'add') log(`  ${host.name}: ${HOSTS[host.id].note(planned.spec)}`);
     }
     host.notes.forEach((note) => log(`  ${host.name}: ${note}`));

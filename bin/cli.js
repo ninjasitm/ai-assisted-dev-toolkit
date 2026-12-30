@@ -1085,6 +1085,7 @@ function sourceWarning(state, tools) {
     : `Could not check npm for ${spec} (offline?), so it may or may not be published.`);
   const names = tools.map((t) => t.name).join(' and ');
   info(`${names} can load this package's own folder instead: ${PKG_ROOT}`);
+  if (PKG_ROOT.split(path.sep).includes('_npx')) info('This is an npm cache folder; if the folder is removed, the plugin stops working. Install globally or from a file and repeat.');
   const files = { opencode: 'your OpenCode config', claude: '.claude/settings.local.json' };
   info(`This works only on this computer, for this project. Changes ${tools.map((t) => files[t.id]).join(' and ')}.${tools.some((t) => t.id === 'opencode') ? ' Don\'t commit the OpenCode entry.' : ''}`);
   info(`Undo: npx ${PKG_NAME} patch --setup-plugin none.`);
@@ -1513,7 +1514,7 @@ function describePlugin(cwd, planned) {
     return;
   }
   if (planned.fallback) {
-    const tools = planned.hosts.filter((h) => guided.PLUGIN_TOOLS[h.id]);
+    const tools = planned.hosts.filter((h) => guided.PLUGIN_TOOLS[h.id] && h.steps.some((s) => s.action === 'add'));
     if (tools.length) sourceWarning(planned.fallback, tools);
   }
   setupPlugin.describe(planned, info);

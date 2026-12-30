@@ -60,10 +60,15 @@ function fixture(t, hosts = ['opencode']) {
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: [bin, gitDir].filter(Boolean).join(path.delimiter), STUB: stub };
   for (const key of ['OPENCODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[key];
   let cli = CLI;
+  const packageAt = (rel) => {
+    const pkg = path.join(root, rel);
+    for (const name of ['bin', 'src', 'package.json', 'scripts/v7-dist.js']) fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
+    cli = path.join(pkg, 'bin', 'cli.js');
+    return pkg;
+  };
   // A copy of this package that knows the given 6.0.0 files, and a project that holds them.
   const sixProject = (files) => {
-    const pkg = path.join(root, 'pkg');
-    for (const name of ['bin', 'src', 'package.json', 'scripts/v7-dist.js']) fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
+    const pkg = packageAt('pkg');
     const sha = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
     const history = { versions: ['6.0.0'], files: {}, origins: {} };
     for (const [key, text] of Object.entries(files)) {
@@ -73,7 +78,6 @@ function fixture(t, hosts = ['opencode']) {
     }
     fs.writeFileSync(path.join(pkg, 'bin', 'earlier-template-history.json.gz'), require('node:zlib').gzipSync(JSON.stringify(history)));
     fs.writeFileSync(path.join(project, '.toolkit-version'), '6.0.0\n');
-    cli = path.join(pkg, 'bin', 'cli.js');
     return cli;
   };
   const run = (args, extra = {}, options = {}, node = []) => {
@@ -100,7 +104,7 @@ function fixture(t, hosts = ['opencode']) {
     walk(dir);
     return found.sort();
   };
-  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot, sixProject, cliPath: () => cli };
+  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot, packageAt, sixProject, cliPath: () => cli };
 }
 
 // The injected terminal: both ends report a TTY and the answers arrive on stdin. Works on Windows too.

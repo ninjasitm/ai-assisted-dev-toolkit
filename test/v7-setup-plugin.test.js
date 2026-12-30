@@ -746,11 +746,14 @@ test("review: moving a user's own pin does not make it this project's", (t) => {
   const f = fixture(t, ['opencode']);
   const file = path.join(f.project, 'opencode.json');
   fs.writeFileSync(file, `{ "plugins": ["${OLD}"] }`);
-  assert.equal(f.reviewed(patch('project')).status, 0);
+  const r = f.reviewed(patch('project'));
+  assert.equal(r.status, 0, r.out);
   assert.ok(f.read('opencode.json').includes(SPEC));
   assert.equal(f.config().setupPluginHosts, undefined);
   assert.equal(f.cli(patch('none')).status, 0);
   assert.ok(f.read('opencode.json').includes(SPEC));
+  assert.ok(r.preview.includes(OLD), r.preview);
+  assert.ok(r.preview.includes(SPEC), r.preview);
 });
 
 test('review: plain patch moves the recorded pin only when it was confirmed', (t) => {
