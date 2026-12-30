@@ -41,11 +41,17 @@ const pairsOf = (node, key) => node.pairs.filter(([name]) => name === key).map((
 // never in the project: a local path means nothing elsewhere and the project's record may be committed.
 // One entry per project and host: OpenCode's folder entry, or what was added to Claude Code.
 const localRecord = () => path.join(os.homedir(), '.local', 'state', PACKAGE, 'local-plugin.json');
+// A record that can't be understood is refused and kept: treating it as empty would overwrite it.
+const plain = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 function localRecords() {
+  let value;
   try {
-    const value = JSON.parse(fs.readFileSync(localRecord(), 'utf8'));
-    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-  } catch (_) { return {}; }
+    value = JSON.parse(fs.readFileSync(localRecord(), 'utf8'));
+  } catch (ex) {
+    if (ex.code === 'ENOENT') return {};
+  }
+  if (plain(value) && Object.values(value).every(plain)) return value;
+  throw new Error(`${localRecord()} can't be read; it records what this installer added. Fix or move it, then run again`);
 }
 const readLocal = (cwd, host) => localRecords()[realpath(cwd)]?.[host];
 function recordLocal(cwd, host, entry) {
@@ -318,6 +324,10 @@ const sameRepo = (source) => String(source || '').toLowerCase()
 
 const resolveReal = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const realpath = (p) => { try { return resolveReal(p); } catch (_) { return null; } };
+const sameFolder = (a, b) => Boolean(a && b) && (realpath(a) || path.resolve(a)) === (realpath(b) || path.resolve(b));
+// The one test of whether Claude Code's marketplace is what this installer added: its source now is the folder
+// that was recorded. A record alone, or a matching name, proves nothing.
+const ourFolderMarket = (record, market) => Boolean(record) && market?.source === 'directory' && sameFolder(market.path, record.folder);
 
 function inspectClaude(ctx) {
   const markets = runJson(ctx.bin, ['plugin', 'marketplace', 'list', '--json'], ctx.cwd);
@@ -334,19 +344,20 @@ function inspectClaude(ctx) {
   };
   const state = { global: scope(mine.filter((p) => p.scope === 'user')), project: scope(mine.filter((p) => ['project', 'local'].includes(p.scope) && here(p))) };
   state.global.removable = state.global.present;
-  // A local-scope install is the user's own unless this installer recorded adding it from its folder.
+  // A local-scope install is the user's own unless it comes from the folder this installer recorded adding.
   const record = readLocal(ctx.cwd, 'claude');
-  const fromFolder = (folder) => market?.source === 'directory' && realpath(market.path) === realpath(folder);
-  const local = Boolean(record) && mine.some((p) => p.scope === 'local' && here(p));
+  const added = ourFolderMarket(record, market);
+  const ourInstall = (p) => p.id === PLUGIN && p.scope === 'local' && here(p);
+  const local = added && plugins.some(ourInstall);
   state.project.removable = local || mine.some((p) => p.scope === 'project' && here(p));
   if (state.project.present) state.project.current = local === isFolder(ctx.spec);
   if (local) {
     state.project.local = true;
     // The marketplace goes too only if this installer added it and nothing else was installed from it.
-    state.project.dropMarket = record.market && mine.every((p) => p.scope === 'local' && here(p));
+    state.project.dropMarket = record.market && plugins.every((p) => !String(p.id).endsWith(`@${MARKET}`) || ourInstall(p));
   }
-  const ours = market && (record && fromFolder(record.folder) ? true : isFolder(ctx.spec) ? fromFolder(ctx.spec)
-    : market.source === 'github' && sameRepo(market.repo));
+  const ours = added || (isFolder(ctx.spec) ? market?.source === 'directory' && sameFolder(market.path, ctx.spec)
+    : market?.source === 'github' && sameRepo(market.repo));
   if (market && !ours) state.blocked = `a different marketplace named ${MARKET} is already configured`;
   state.market = Boolean(market);
   return state;
@@ -643,6 +654,10 @@ function apply(ctx, planned) {
           throw new Error('the configuration changed after review; preview again');
         }
         assertProjectUnchanged(ctx, host.state.project, now.project);
+        // Claude Code keeps no files here to compare: who owns what must still be as shown.
+        if (host.id === 'claude' && (now.blocked || JSON.stringify(now.project) !== JSON.stringify(host.state.project))) {
+          throw new Error('the configuration changed after review; preview again');
+        }
         // After the inspection: it runs the host's own CLI, which takes time and may touch these files.
         host.steps.forEach(assertTarget);
       }

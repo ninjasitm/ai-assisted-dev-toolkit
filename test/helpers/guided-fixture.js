@@ -29,7 +29,9 @@ fs.writeFileSync(cfg, JSON.stringify(config));`,
   npm: `const fs = require('fs'), path = require('path'), args = process.argv.slice(2);
 fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
 if (process.env.STUB_NPM === 'offline') { console.error('npm error code ENOTFOUND'); process.exit(1); }
-if (process.env.STUB_NPM === 'missing') { console.error('npm error code E404'); process.exit(1); }
+if (process.env.STUB_NPM === 'missing') { console.error('npm error code E404\\nnpm error 404 No match found for version ' + args[1].split('@').pop()); process.exit(1); }
+if (process.env.STUB_NPM === 'private') { console.error('npm error code E404\\nnpm error 404 is not in this registry'); process.exit(1); }
+if (process.env.STUB_NPM === 'empty') process.exit(0);
 console.log(args[1].split('@').pop());`,
 };
 

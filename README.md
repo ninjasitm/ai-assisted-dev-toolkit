@@ -262,7 +262,7 @@ npx nitm-ai-assisted-dev-toolkit omo-slim-starter install
 - **Install handoff:** install generates or refreshes `.nitm/BOOTSTRAP.md`; if an existing handoff differs, install backs up that handoff under `.nitm/backups/` before replacing it. This is not a general backup of forced template writes. `upgrade --force` uses `install --force`, so it overwrites existing files; only the existing handoff has the handoff-specific backup behavior.
 - **Project backups** under `.nitm/backups/` are ignored by Git using a `.gitignore` inside that directory. If older backups were already tracked, the ignore file does not untrack them. Upgrade review notes use `~` for paths in your home directory.
 
-Every applied run ends with a prompt to paste into your AI agent; it asks the agent to read and follow `.nitm/BOOTSTRAP.md`. Each harness can also run the toolkit bootstrap command: `/nitm:bootstrap` in Claude Code, OpenCode and Copilot, `/nitm-bootstrap` in Cursor, `$nitm-bootstrap` in Codex. Use `doctor` to verify the result.
+Project installs end with a bootstrap prompt; it asks the agent to read and follow `.nitm/BOOTSTRAP.md`. Each harness can also run the toolkit bootstrap command: `/nitm:bootstrap` in Claude Code, OpenCode and Copilot, `/nitm-bootstrap` in Cursor, `$nitm-bootstrap` in Codex. Use `doctor` to verify the result.
 
 ### Guided setup
 
@@ -278,7 +278,7 @@ In a terminal, `install`, `patch` and `upgrade` guide you:
 | Retro reports (Factory) | no | sets `RETRO` to `on` in `factory/README.md` |
 | Factory panel (when OpenChamber is installed) | no | writes the panel zip; you add it under Settings > Extensions |
 
-3. They list what is left for you and end with the prompt to paste into your AI agent.
+3. They list what is left for you. Project installs end with a bootstrap prompt.
 
 In a terminal the engine and backup lines are short; `--verbose` adds paths, digests and restore steps. Runs without a terminal print them as before.
 
@@ -339,7 +339,7 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 
 **Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
 
-**Hooks** (OpenCode only) are on once the guided installer or `--setup-plugin` adds the plugin, and off otherwise. `npx nitm-ai-assisted-dev-toolkit hooks on` sets `"hooks": true` in this project's `.nitm/toolkit.json`; `hooks off` sets it to `false` and `hooks status` shows it. When on, they check workflow steps, deliver app answers at once, show notices and context advice, and record local usage only if analytics is on. The setup plugin must be registered for them, project or global; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart OpenCode after a change. The installer never asks; bootstrap does.
+**Hooks** (OpenCode only) are on once the guided installer or `--setup-plugin` adds the plugin, and off otherwise. `npx nitm-ai-assisted-dev-toolkit hooks on` sets `"hooks": true` in this project's `.nitm/toolkit.json`; `hooks off` sets it to `false` and `hooks status` shows it. When on, they check workflow steps, deliver app answers at once, show notices and context advice, and record local usage only if analytics is on. The setup plugin must be registered for them, project or global; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart OpenCode after a change. Guided setup offers the plugin and hooks together, default yes. Bootstrap asks only about choices the installer left open.
 - If a tool's second command fails, the report lists what completed, what did not, and how to retry or undo it.
 - OpenCode downloads the whole package (about 22 MB), runs only the plugin entry and never updates an exact version by itself. Claude Code and Codex install from the GitHub default branch, so their plugin version can differ from the installer's.
 - Before OpenCode rewrites its global config, a private copy is kept under `~/.local/state/nitm-ai-assisted-dev-toolkit/plugin-backups/`.

@@ -30,8 +30,8 @@ function ask(question) {
     const more = io.read();
     if (!more) {
       io.write('\n');
-      if (!rest) return null;
-      break;
+      rest = '';
+      return null;
     }
     rest += more;
   }

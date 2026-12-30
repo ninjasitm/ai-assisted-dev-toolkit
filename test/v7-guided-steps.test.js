@@ -385,7 +385,7 @@ test('the default output is short: no engine path or digest, a pointer for resto
   assert.equal(short.status, 0, short.out);
   assert.equal(count(short.out, 'Engine '), 1, short.out);
   assert.ok(!/Engine [^\n]*sha256|\.nitm\/engines\/7/.test(short.out), short.out);
-  assert.match(short.out, /Paste this into a new chat with your AI agent in this project:/);
+  assert.equal(count(short.out, 'Paste this into a new chat with your AI agent:'), 1, short.out);
   assert.match(engine(['--verbose']).out, /Engine available: [^\n]*sha256/);
   // Without a terminal an agent or a script still reads the path and digest.
   assert.match(fixture(t).cli(['patch'], ENV).out, /Engine installation: [^\n]*sha256 [0-9a-f]{64}/);
@@ -399,4 +399,87 @@ test('the default output is short: no engine path or digest, a pointer for resto
   assert.match(backup.out, /Restorable backup: [^\n]+\n[^\n]*Undoing an upgrade/);
   assert.ok(!backup.out.includes('With no installer running'), backup.out);
   assert.match(upgrade(['--verbose']).out, /With no installer running/);
+});
+
+test('a marketplace the user replaced, or one with other plugins, is never removed', (t) => {
+  const installed = () => {
+    const f = fixture(t);
+    claude(f);
+    run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+    return f;
+  };
+  const write = (f, state) => fs.writeFileSync(path.join(f.stub, 'claude.json'), JSON.stringify(state));
+  const remove = (f) => f.cli(['patch', '--setup-plugin', 'none', '-y'], ENV);
+  const replaced = installed();
+  const theirs = { ...claudeState(replaced), markets: [{ name: 'nitm-tools', source: 'directory', path: replaced.home }] };
+  write(replaced, theirs);
+  const r = remove(replaced);
+  assert.deepEqual(claudeState(replaced), theirs, r.out);
+  assert.match(r.out, /Claude Code[^\n]*(Left in place|different marketplace)/);
+  const shared = installed();
+  const state = claudeState(shared);
+  state.plugins.push({ id: 'other@nitm-tools', version: '1.0.0', scope: 'user', projectPath: shared.home });
+  write(shared, state);
+  remove(shared);
+  assert.equal(claudeState(shared).markets.length, 1);
+  assert.deepEqual(claudeState(shared).plugins.map((p) => p.id), ['other@nitm-tools']);
+});
+
+test('an unreadable ownership record is refused and kept', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const record = path.join(f.home, '.local', 'state', 'nitm-ai-assisted-dev-toolkit', 'local-plugin.json');
+  fs.mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 });
+  for (const bad of ['{', '[]', '{"/x":"y"}']) {
+    fs.writeFileSync(record, bad);
+    const r = run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+    assert.equal(fs.readFileSync(record, 'utf8'), bad, r.out);
+    assert.match(r.out, /local-plugin\.json[^\n]*(Fix|move)/);
+    assert.deepEqual(claudeCalls(f), []);
+  }
+});
+
+test('an unexpected npm reply proves nothing: the user is offered both', (t) => {
+  for (const mode of ['private', 'empty']) {
+    const f = fixture(t);
+    const r = run(f, 'y\n\n\n', ['patch'], { STUB_NPM: mode });
+    assert.match(r.out, /Could not check npm/, mode);
+    assert.ok(r.out.includes(EITHER), r.out);
+  }
+});
+
+test('input that ends before a newline is never an answer', (t) => {
+  const f = fixture(t);
+  const cut = run(f, 'y', ['patch']);
+  assert.match(cut.out, /Nothing was changed\./);
+  assert.ok(!fs.existsSync(path.join(f.project, 'AGENTS.md')), cut.out);
+  const blank = run(f, 'y\n  ', ['patch']);
+  assert.ok(!registered(f), blank.out);
+  assert.equal(hooks(f), undefined);
+});
+
+test('each question says first what runs, what changes and how to undo it', (t) => {
+  const f = fixture(t);
+  claude(f);
+  repo(f);
+  fs.mkdirSync(path.join(f.home, '.config', 'openchamber'), { recursive: true });
+  const { out } = run(f, 'y\nn\nn\nn\nn\n');
+  const before = (question) => out.slice(out.indexOf(APPLY), out.indexOf(question));
+  assert.match(before(PLUGIN), /runs its code in OpenCode and Claude Code[\s\S]*\.claude\/settings\.json[\s\S]*Undo:[\s\S]*Undo: hooks off/);
+  assert.match(before(PR), /factory\/README\.md[\s\S]*Undo: [^\n]*auto-pr off/);
+  assert.match(before(RETRO), /Retro reports:[^\n]*factory\/README\.md\. Undo:/);
+  assert.match(before(PANEL), /full account access\. Undo:/);
+});
+
+test('without a terminal only what applies and is not set is suggested', (t) => {
+  const none = fixture(t).cli(['patch'], ENV);
+  assert.match(none.out, /Factory's retro reports: /);
+  assert.ok(!none.out.includes('automatic pull requests and'), none.out);
+  assert.equal(count(none.out, 'Paste this'), 1, none.out);
+  assert.ok(!none.out.includes('Paste the prompt below'), none.out);
+  const f = fixture(t);
+  f.cli(['patch'], ENV);
+  const file = path.join(f.project, 'factory', 'README.md');
+  fs.writeFileSync(file, f.read('factory/README.md').replace('| RETRO | off |', '| RETRO | on |'));
+  assert.ok(!f.cli(['patch'], ENV).out.includes('retro reports'));
 });

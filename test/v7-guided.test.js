@@ -309,3 +309,28 @@ test('upgrade: an older release keeps the closing line from the installed one; a
   assert.doesNotMatch(run('7.0.0'), /Upgrade scaffold applied/);
   assert.match(run('7.0.0', { dryRun: true }), /Dry run complete; nothing was written\./);
 });
+
+// The whole review is rebuilt after the yes, not only the files already planned.
+real('a retirement added while waiting refuses and writes nothing, in project and global mode', (t) => {
+  for (const args of [['install'], ['patch'], ['install', ...GLOBAL], ['patch', ...GLOBAL]]) {
+    const f = fixture(t);
+    fs.mkdirSync(path.join(f.project, '.nitm'));
+    const r = inPty(f, args, [[APPLY, 'y\n', [path.join(f.project, '.nitm', 'retired.json'), '{"retired":[{"path":"AGENTS.md","reason":"not wanted","date":"2026-01-01"}]}\n']]],
+      { NODE_OPTIONS: `--require=${JSON.stringify(ENGINE)}` });
+    assert.equal(r.status, 1, `${args}: ${r.out}`);
+    assert.match(r.out, /Files changed while waiting for your answer\. Nothing was written; run it again\./, `${args}`);
+    assert.deepEqual(fs.readdirSync(f.project), ['.nitm'], `${args}`);
+    assert.deepEqual(fs.readdirSync(path.join(f.project, '.nitm')), ['retired.json'], `${args}`);
+    assert.ok(!fs.existsSync(path.join(f.home, '.nitm', 'engines')), `${args}`);
+  }
+});
+
+test('metadata that would be written is in the preview and behind the yes', (t) => {
+  const f = fixture(t);
+  assert.equal(stubbed(f, ['install'], 'y\nn\nn\n').status, 0);
+  fs.rmSync(path.join(f.project, '.nitm', 'manifest.json'));
+  const r = stubbed(f, ['install'], 'n\n');
+  assert.equal(r.status, 0, r.out);
+  assert.ok(r.out.includes(APPLY), r.out);
+  assert.ok(!fs.existsSync(path.join(f.project, '.nitm', 'manifest.json')), r.out);
+});
