@@ -126,6 +126,12 @@
             "P-13"
           ],
           "stories": []
+        },
+        {
+          "id": "P-15",
+          "title": "Defaults for all projects: one place on this computer for the settings a person wants everywhere, such as theme, list or board, hooks, retro and job notifications. A project's own setting always wins. The Settings page shows for each setting whether it comes from the project or from the defaults, with Use for all projects and Back to default. Settings that let the agent push, open pull requests, merge or deploy are only ever set per project",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
