@@ -390,48 +390,38 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "The agent works out what can run side by side: tasks in a job, and separate jobs. It checks which files each one changes, what depends on what, and what they share, such as ports, databases and heavy test runs",
+          "title": "Each plan names the files a job changes, what it shares with other jobs and what it needs first. The engine works out which jobs can run together, which wait and why, and warns before two open jobs change the same files",
           "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-2",
-          "title": "What can safely run in parallel does so automatically, without a question. When the user has to decide, the agent recommends what to run together, what has to wait and why, and the user accepts it in one step",
-          "dependsOn": [
-            "P-1"
-          ],
+          "title": "One chat can have several jobs under way: each change is checked against the job whose worktree it lands in, and answers reach the chat that asked, whichever job it is on",
+          "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-3",
-          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. A large plan comes with a recommended split into several jobs",
+          "title": "What can safely run in parallel does so automatically. When the user has to decide, the agent recommends what to run together, what waits and why, in one step. Comes with a short guide",
           "dependsOn": [
-            "P-1"
+            "P-1",
+            "P-2"
           ],
           "stories": []
         },
         {
           "id": "P-4",
-          "title": "A warning when open jobs plan to change the same files, before the second one starts building",
+          "title": "Autonomous runs work on several independent jobs at once and still merge them one at a time",
           "dependsOn": [
-            "P-1"
+            "P-3"
           ],
           "stories": []
         },
         {
           "id": "P-5",
-          "title": "Autonomous runs work on several independent jobs at once and still merge them one at a time",
+          "title": "When a plan made with the plan command is accepted, the agent offers to create the job. A large plan comes with a recommended split into several jobs",
           "dependsOn": [
-            "P-2",
-            "P-4"
-          ],
-          "stories": []
-        },
-        {
-          "id": "P-6",
-          "title": "A short guide to working on several jobs at once",
-          "dependsOn": [
-            "P-2"
+            "P-1"
           ],
           "stories": []
         }
@@ -443,7 +433,9 @@
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "I-11"
+      ],
       "phases": [
         {
           "id": "P-1",
