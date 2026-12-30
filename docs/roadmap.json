@@ -3,7 +3,7 @@
   "initiatives": [
     {
       "id": "I-1",
-      "title": "Recommend skill improvements and new skills for each project from its own history and performance",
+      "title": "Learn from each project's own work and recommend improvements (planned for 7.2)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -18,6 +18,24 @@
         {
           "id": "P-2",
           "title": "Identify new skills that could help the project",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Use the reflect skill from oh-my-opencode-slim as it is, for every supported AI tool. Setup installs it from its own source at a checked version, only when it isn't there yet. No copy and no changes of our own to maintain; improvements are offered to that project",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Make it feel like part of the work with a few lines in our instructions: when the person corrects the agent or repeats an instruction, the agent finishes what it's doing and at the next natural pause runs reflect on that point and adds one short proposal. It never interrupts, changes nothing without a yes, and stays silent when there's nothing to say. A dismissed proposal is noted in the project so it doesn't come back. Safeguards are never loosened",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "At the end of a Factory job use the same skill. Retire retro and learn, their options and settings, and any other skill or command it makes unneeded. First check that reflect covers what they do; upgrades remove the retired files, keep the person's own edits and existing reports, and old settings are ignored without an error",
           "dependsOn": [],
           "stories": []
         }
@@ -770,6 +788,12 @@
           "dependsOn": [
             "P-1"
           ],
+          "stories": []
+        },
+        {
+          "id": "P-7",
+          "title": "Mention the NITM OpenCode starter where it helps: when the project uses OpenCode and no model or agent setup is found, offer it as an optional extra with one line on what it does. Never for other AI tools or over an existing setup. The starter must first be checked against the OpenCode version this toolkit requires",
+          "dependsOn": [],
           "stories": []
         }
       ]
