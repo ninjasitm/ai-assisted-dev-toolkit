@@ -86,6 +86,29 @@
           "title": "Manage what's installed: AI tools, features, skills that don't fit the project, unneeded files, and the plugins and app panel on this computer",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-10",
+          "title": "Install or update button on the dashboard, shown only when the project doesn't have the toolkit yet or can be updated to the current version. It previews the changes, applies them once the user confirms, then offers the resulting bootstrap prompt to send to the chat, or to copy in the browser app",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        },
+        {
+          "id": "P-11",
+          "title": "Save a summary of each install, patch and upgrade in the project, as a summary.md per version change under .nitm, instead of only in a private folder on one computer. It gives the date, the old and new version, what was added, updated or kept, and what was decided. Drafts, diffs and file contents stay private, and existing summaries are brought in where they can be matched to the project",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-12",
+          "title": "Version history on the dashboard: every toolkit version this project has had, newest first, each opening its summary.md in a modal",
+          "dependsOn": [
+            "P-1",
+            "P-11"
+          ],
+          "stories": []
         }
       ]
     },

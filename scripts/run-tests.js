@@ -9,7 +9,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 // These suites repeatedly install or scan full template trees. Windows runners take several times as long
 // as Linux, and a busy Linux runner has needed 267 of the usual 300 seconds.
-const slowFiles = /^(?:cli|cli-workflow|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
+const slowFiles = /^(?:cli|cli-workflow-(?:global|project|switch)|doctor-facts|earlier-upgrade|relevance-patch|setup-statistics|patch-skip-review|remove-unneeded|v7-guided|v7-guided-steps|v7-setup-plugin)\.test\.js$/;
 // Evals start real OpenCode several times per file; their own tests carry tighter limits.
 const fileTimeout = file =>
   /^evals-/.test(path.basename(file)) || slowFiles.test(path.basename(file)) ? 1_200_000 : 300_000;
@@ -28,7 +28,9 @@ async function runFiles(files, { args = [], timeoutMs, concurrency = 4, write = 
         delete env.GITHUB_STEP_SUMMARY;
         delete env.NITM_TEST_ROOT;
         env.TMPDIR = env.TEMP = env.TMP = temporary;
+        env.NITM_TEST_PROGRESS = path.join(temporary, 'progress');
         const child = spawn(process.execPath, ['--require', './test/helpers/tmp-clean.js', '--test',
+          '--require', path.join(__dirname, 'test-progress.cjs'),
           '--test-reporter=tap', ...args, file], { detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], env });
         let output = '', timedOut = false, error = '';
         child.stdout.on('data', chunk => { output += chunk; });
@@ -44,15 +46,24 @@ async function runFiles(files, { args = [], timeoutMs, concurrency = 4, write = 
         }, deadline);
         child.on('close', code => {
           clearTimeout(timer);
+          let lastRunning;
+          if (timedOut) try {
+            const lines = fs.readFileSync(env.NITM_TEST_PROGRESS, 'utf8').split('\n');
+            lines.pop();
+            for (const line of lines) try {
+              const name = JSON.parse(line);
+              if (typeof name === 'string') lastRunning = name;
+            } catch (_) {}
+          } catch (_) {}
           try { fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); }
           catch (err) { error ||= `Could not clean ${temporary}: ${err.message}`; }
-          resolve({ code, output, error, timedOut });
+          resolve({ code, output, error, timedOut, lastRunning });
         });
       });
       write(`\n--- ${file} ---\n${result.output}`);
       if (result.code !== 0 || result.error || result.timedOut) {
         const detail = result.output.match(/^\s*error:\s*(?:\|[-+]?\s*\r?\n\s*([^\r\n]+)|([^\r\n]+))/m);
-        const first = result.timedOut ? `Timed out after ${deadline} ms`
+        const first = result.timedOut ? `Timed out after ${deadline} ms${result.lastRunning ? ` (last running: ${result.lastRunning})` : ''}`
           : result.error || detail?.[1] || detail?.[2]
           || result.output.match(/^not ok .+$/m)?.[0] || `Exit ${result.code}`;
         failures.push({ file, error: first.replace(/[\r\n]+/g, ' ').slice(0, 500) });

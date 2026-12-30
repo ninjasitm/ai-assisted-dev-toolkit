@@ -10,7 +10,8 @@ const { spawnSync } = require('node:child_process');
 const { runFiles, summary, fileTimeout } = require('../scripts/run-tests.js');
 
 test('slow full-template suites and evals get the larger file budget, others the usual one', () => {
-  for (const slow of ['cli-workflow', 'earlier-upgrade', 'patch-skip-review', 'setup-statistics', 'v7-guided-steps', 'v7-setup-plugin', 'evals-adversarial']) {
+  for (const slow of ['cli-workflow-global', 'cli-workflow-project', 'cli-workflow-switch',
+    'earlier-upgrade', 'patch-skip-review', 'setup-statistics', 'v7-guided-steps', 'v7-setup-plugin', 'evals-adversarial']) {
     assert.equal(fileTimeout(`test/${slow}.test.js`), 1200000, slow);
   }
   assert.equal(fileTimeout('test/relevance.test.js'), 300000);
@@ -25,7 +26,11 @@ test('runs later files after failures, bounds hangs and reports their first erro
     return result;
   };
   const bad = file('a.test.js', "require('node:test')('bad',()=>{throw Error('deliberate failure\\nsecond line')});");
-  const hang = file('b.test.js', "require('node:test')('hang',()=>new Promise(()=>{}));setInterval(()=>{},1000);");
+  const hang = file('b.test.js', `
+    const test = require('node:test');
+    test('completed first test', () => {});
+    test('stuck second test', () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0));
+  `);
   const good = file('c.test.js', "require('node:test')('good',()=>{});");
   const before = fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('nitm-test-file-'));
   let output = '';
@@ -35,9 +40,12 @@ test('runs later files after failures, bounds hangs and reports their first erro
   assert.match(failures[0].error, /deliberate failure/);
   assert.equal(failures[1].file, hang);
   assert.match(failures[1].error, /Timed out/);
-  assert.ok(output.includes(`--- ${good} ---`));
+  const goodOutput = output.split(`--- ${good} ---\n`)[1];
+  assert.match(goodOutput, /^ok \d+ - good\r?$/m);
+  assert.equal(goodOutput.match(/\bTAP version \d+\b/g)?.length, 1);
   assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith('nitm-test-file-')), before);
   assert.match(summary(failures, 3), /1\/3 files passed/);
+  assert.match(summary(failures, 3), /b\.test\.js.*Timed out.*running.*stuck second test/i);
 });
 
 test('npm test selection excludes evals and writes failing files to the job summary', t => {

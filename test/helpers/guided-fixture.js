@@ -27,7 +27,7 @@ if (args[1] === 'add') config.plugins.push(args[2]);
 fs.mkdirSync(path.dirname(cfg), { recursive: true });
 fs.writeFileSync(cfg, JSON.stringify(config));`,
   npm: `const fs = require('fs'), path = require('path'), args = process.argv.slice(2);
-fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
+if (!process.env.STUB_NPM_QUIET) fs.appendFileSync(path.join(process.env.STUB, 'calls.log'), 'npm ' + args.join(' ') + '\\n');
 if (process.env.STUB_NPM === 'offline') { console.error('npm error code ENOTFOUND'); process.exit(1); }
 if (process.env.STUB_NPM === 'missing') { console.error('npm error code E404\\nnpm error 404 No match found for version ' + args[1].split('@').pop()); process.exit(1); }
 for (const [mode, host] of [['never', 'registry.npmjs.org'], ['mirror', 'npm.example.com']]) {
@@ -60,10 +60,15 @@ function fixture(t, hosts = ['opencode']) {
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PATH: [bin, gitDir].filter(Boolean).join(path.delimiter), STUB: stub };
   for (const key of ['OPENCODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[key];
   let cli = CLI;
+  const packageAt = (rel) => {
+    const pkg = path.join(root, rel);
+    for (const name of ['bin', 'src', 'package.json', 'scripts/v7-dist.js']) fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
+    cli = path.join(pkg, 'bin', 'cli.js');
+    return pkg;
+  };
   // A copy of this package that knows the given 6.0.0 files, and a project that holds them.
   const sixProject = (files) => {
-    const pkg = path.join(root, 'pkg');
-    for (const name of ['bin', 'src', 'package.json', 'scripts/v7-dist.js']) fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
+    const pkg = packageAt('pkg');
     const sha = (text) => require('node:crypto').createHash('sha256').update(text).digest('hex');
     const history = { versions: ['6.0.0'], files: {}, origins: {} };
     for (const [key, text] of Object.entries(files)) {
@@ -73,7 +78,6 @@ function fixture(t, hosts = ['opencode']) {
     }
     fs.writeFileSync(path.join(pkg, 'bin', 'earlier-template-history.json.gz'), require('node:zlib').gzipSync(JSON.stringify(history)));
     fs.writeFileSync(path.join(project, '.toolkit-version'), '6.0.0\n');
-    cli = path.join(pkg, 'bin', 'cli.js');
     return cli;
   };
   const run = (args, extra = {}, options = {}, node = []) => {
@@ -100,7 +104,7 @@ function fixture(t, hosts = ['opencode']) {
     walk(dir);
     return found.sort();
   };
-  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot, sixProject, cliPath: () => cli };
+  return { root, home, project, bin, stub, env, cli: run, read, config, calls, snapshot, packageAt, sixProject, cliPath: () => cli };
 }
 
 // The injected terminal: both ends report a TTY and the answers arrive on stdin. Works on Windows too.
@@ -122,4 +126,4 @@ function inPty(f, args, steps, extra = {}, command) {
   return { ...r, out: r.stdout + r.stderr };
 }
 
-module.exports = { fixture, inTerminal, inPty, PTY, ROOT, CLI, VERSION, SPEC };
+module.exports = { fixture, inTerminal, inPty, PTY, ROOT, CLI, VERSION, SPEC, npmStub: HOSTS.npm };
