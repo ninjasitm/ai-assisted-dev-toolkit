@@ -1,5 +1,6 @@
 'use strict';
 
+require('./helpers/tmp-clean.js');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
 const { join } = require('node:path');
