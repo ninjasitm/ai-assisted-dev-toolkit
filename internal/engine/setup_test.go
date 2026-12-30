@@ -574,6 +574,100 @@ func TestSetupCommands(t *testing.T) {
 	}
 }
 
+func TestSetupCommandScriptCertainty(t *testing.T) {
+	for _, tt := range []struct {
+		command, want string
+	}{
+		{"npm run check", "pass"},
+		{"npm run gone", "gone"},
+		{"npm run gone --workspaces", "unchecked"},
+		{"npm run gone --prefix apps/observatory", "unchecked"},
+		{"npm run gone -- --prefix apps/observatory", "gone"},
+		{"npm run run", "run"},
+		{"pnpm run gone", "gone"},
+		{"pnpm -w run gone", "gone"},
+		{"npm test", "test"},
+		{"pnpm test", "test"},
+		{"npm start", "pass"},
+		{"pnpm start", "pass"},
+		{"npm -w @moon-kite/observatory run check", "check"},
+		{"pnpm --filter @moon-kite/observatory run check", "check"},
+		{"pnpm --filter @moon-kite/observatory --filter @moon-kite/control run verify", "unchecked"},
+		{"npm --workspace @moon-kite/unknown run gone", "unchecked"},
+		{"npm --filter @moon-kite/observatory run gone", "unchecked"},
+		{"pnpm --workspace @moon-kite/observatory run gone", "unchecked"},
+		{"npm --unknown-flag run gone", "unchecked"},
+		{"npm run", "unchecked"},
+		{"npm exec -- vitest run", "ignore"},
+		{"npm install", "ignore"},
+		{"npm ci", "ignore"},
+		{"npm-cache run gone", "ignore"},
+		{"pnpm exec vitest run", "unchecked"},
+		{"pnpm dlx vitest run", "unchecked"},
+		{"pnpm add start", "unchecked"},
+		{"pnpm -r run check", "unchecked"},
+		{"yarn workspaces foreach run check", "unchecked"},
+		{"yarn add start", "unchecked"},
+		{"yarn exec vitest run", "unchecked"},
+		{"yarn dlx vitest run", "unchecked"},
+		{"yarn install", "unchecked"},
+		{"yarn-extra run gone", "ignore"},
+		{"bun x vitest run", "unchecked"},
+		{"bun add start", "unchecked"},
+		{"bun install", "unchecked"},
+		{"bun test", "unchecked"},
+		{"pnpm check", "pass"},
+		{"yarn check", "pass"},
+		{"bun check", "pass"},
+		{"yarn run check", "pass"},
+		{"bun run check", "pass"},
+		{"pnpm vitest run", "unchecked"},
+		{"yarn vitest", "unchecked"},
+		{"bun vitest", "unchecked"},
+		{"yarn run vitest", "unchecked"},
+		{"bun run gone", "unchecked"},
+		{"bun run tooling/check.ts", "unchecked"},
+		{"yarn --filter @moon-kite/observatory run verify", "unchecked"},
+		{"yarn workspace @moon-kite/observatory run verify", "pass"},
+		{"yarn workspace @moon-kite/observatory run verify --filter @moon-kite/control", "pass"},
+		{"yarn workspace ./apps/observatory verify", "pass"},
+		{"yarn workspace @moon-kite/observatory check", "unchecked"},
+		{"yarn workspace @moon-kite/observatory gone", "unchecked"},
+		{"yarn workspace @moon-kite/observatory test", "unchecked"},
+		{"yarn workspace apps/observatory run check", "unchecked"},
+		{"yarn workspace @moon-kite/observatory exec vitest run", "unchecked"},
+		{"yarn workspace @moon-kite/observatory upgrade-interactive", "unchecked"},
+		{"yarn workspace @moon-kite/observatory autoclean", "unchecked"},
+		{"yarn workspace @moon-kite/unknown run gone", "unchecked"},
+		{"yarn workspace {{WORKSPACE_NAME}} run gone", "unchecked"},
+		{"yarn workspace @moon-kite/observatory run {{SCRIPT_NAME}}", "unchecked"},
+		{"yarn workspace @moon-kite/observatory <script>", "unchecked"},
+	} {
+		t.Run(tt.command, func(t *testing.T) {
+			s := newSetup(t, "claude")
+			s.put("package.json", `{"workspaces":["apps/*"],"scripts":{"check":"true","start":"true"}}`)
+			s.put("apps/observatory/package.json", `{"name":"@moon-kite/observatory","scripts":{"verify":"true"}}`)
+			s.put("apps/control/package.json", `{"name":"@moon-kite/control"}`)
+			s.put(".claude/prompt-snippets/plan.md", "Run `"+tt.command+"`.\n")
+			r := s.check()
+			const id = "commands.script"
+			i := slices.Index(gapIDs(r), id)
+			unchecked := slices.Contains(uncheckedIDs(r), "commands.unsupported")
+			switch tt.want {
+			case "pass", "ignore", "unchecked":
+				if i >= 0 || unchecked != (tt.want == "unchecked") ||
+					tt.want == "pass" && !passed(r, id) || tt.want == "unchecked" && passed(r, id) {
+					t.Fatalf("want %s, got script pass=%t, gaps %+v, unchecked %v", tt.want, passed(r, id), r.Setup.Gaps, uncheckedIDs(r))
+				}
+			default:
+				if i < 0 || r.Setup.Gaps[i].Level != "blocker" || r.Setup.Gaps[i].Detail != "No such script: "+tt.want+"." {
+					t.Fatalf("want blocker naming script %q, got gaps %+v, unchecked %v", tt.want, r.Setup.Gaps, uncheckedIDs(r))
+				}
+			}
+		})
+	}
+}
+
 func TestSetupFactory(t *testing.T) {
 	s := newSetup(t, "codex")
 	s.set("factory.requested", true)

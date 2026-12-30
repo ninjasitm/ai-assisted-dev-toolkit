@@ -1212,7 +1212,6 @@ func wildcard(pattern, s string) bool {
 var (
 	markdownLink = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	followLine   = regexp.MustCompile("^Read and follow `([^`]+)`")
-	scriptCall   = regexp.MustCompile(`^(npm|pnpm|yarn|bun)\b(.*)$`)
 	scriptName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$`)
 )
 
@@ -1296,13 +1295,7 @@ func (c *setupCheck) commands() {
 	}
 	var scripts *setupScripts
 	for _, code := range texts.run {
-		if !runsScript(code) {
-			continue
-		}
-		if scripts == nil {
-			scripts = c.readScripts()
-		}
-		c.script(scripts, code)
+		c.script(&scripts, code)
 	}
 	c.checked("commands.missing", "commands.empty", "commands.link")
 	if slices.ContainsFunc(c.out.Unchecked, func(f setupFinding) bool { return f.ID == "commands.unsupported" }) {
@@ -1424,61 +1417,100 @@ func (c *setupCheck) readScripts() *setupScripts {
 	return s
 }
 
-func scriptStep(step string) bool {
-	m := scriptCall.FindStringSubmatch(strings.TrimSpace(step))
-	return m != nil && slices.ContainsFunc(strings.Fields(m[2]), func(w string) bool { return oneOf(w, "run", "test", "start") })
-}
-
-func runsScript(code string) bool {
-	return slices.ContainsFunc(strings.Split(code, "&&"), scriptStep)
+func scriptFlag(manager, flag string) string {
+	switch {
+	case manager == "npm" && oneOf(flag, "-w", "--workspace"),
+		manager == "pnpm" && oneOf(flag, "--filter", "-F"):
+		return "workspace"
+	case manager == "pnpm" && oneOf(flag, "-w", "--workspace-root"):
+		return "root"
+	case oneOf(manager, "npm", "pnpm", "bun") && flag == "--if-present":
+		return "optional"
+	case oneOf(flag, "-s", "--silent"):
+		return "silent"
+	}
+	return ""
 }
 
 // script checks one shell line that runs a package script.
-func (c *setupCheck) script(s *setupScripts, code string) {
+func (c *setupCheck) script(s **setupScripts, code string) {
 	steps := strings.Split(code, "&&")
 	moved := slices.ContainsFunc(steps, func(step string) bool { return strings.HasPrefix(strings.TrimSpace(step), "cd ") })
-	if moved || strings.ContainsAny(code, "|;$<>()\\*") || strings.Contains(strings.ReplaceAll(code, "&&", ""), "&") {
-		c.open("commands.unsupported")
-		return
-	}
 	for _, step := range steps {
-		if !scriptStep(step) {
+		parts := strings.Fields(step)
+		if len(parts) == 0 || !oneOf(parts[0], "npm", "pnpm", "yarn", "bun") {
 			continue
 		}
-		words := strings.Fields(step)[1:]
-		names, script := s.root, ""
+		manager, words := parts[0], parts[1:]
+		script, selector := "", ""
+		explicit, optional, unsupported := false, false, false
+		selectors := 0
 		for i := 0; i < len(words) && words[i] != "--"; i++ {
 			flag, value, joined := strings.Cut(words[i], "=")
+			kind := scriptFlag(manager, flag)
 			switch {
-			case oneOf(flag, "-w", "--workspace", "--filter", "-F"):
-				if !joined && i+1 < len(words) {
+			case script != "" && manager != "npm":
+				i = len(words)
+			case manager == "yarn" && words[i] == "workspace" && script == "" && !explicit && selector == "":
+				if i+1 >= len(words) {
+					unsupported = true
+					break
+				}
+				i++
+				selector = words[i]
+			case kind == "workspace" && (script == "" || manager == "npm"):
+				selectors++
+				if !joined && i+1 < len(words) && words[i+1] != "--" {
 					i++
 					value = words[i]
 				}
-				names = s.by[strings.TrimPrefix(value, "./")]
-				if names == nil {
-					c.open("commands.unsupported")
-					return
+				selector = value
+				unsupported = unsupported || value == ""
+			case kind != "" && (script == "" || manager == "npm"):
+				if kind == "optional" {
+					optional = true
 				}
-			case oneOf(flag, "-s", "--silent", "--if-present"):
-				if flag == "--if-present" {
-					return
+				if kind == "root" {
+					selectors++
+					selector = ""
 				}
 			case strings.HasPrefix(flag, "-"):
-				if script == "" {
-					c.open("commands.unsupported")
-					return
-				}
-			case words[i] == "run" || script != "":
+				unsupported = true
+			case words[i] == "run" && script == "" && !explicit:
+				explicit = true
+			case script != "":
 			default:
 				script = words[i]
+				if manager == "npm" && !explicit && !oneOf(script, "test", "start") {
+					i = len(words)
+				}
 			}
 		}
+		if manager == "npm" && !explicit && script != "" && !oneOf(script, "test", "start") && !unsupported {
+			continue
+		}
 		switch {
+		case moved || strings.ContainsAny(code, "|;$<>()\\*") || strings.Contains(strings.ReplaceAll(code, "&&", ""), "&"), unsupported || selectors > 1:
+			c.open("commands.unsupported")
+		case optional:
+			continue
 		case !scriptName.MatchString(script):
 			c.open("commands.unsupported")
-		case !names[script]:
-			c.gap("commands.script", script)
+		default:
+			if *s == nil {
+				*s = c.readScripts()
+			}
+			names := (*s).root
+			if selector != "" {
+				names = (*s).by[strings.TrimPrefix(selector, "./")]
+			}
+			if names == nil {
+				c.open("commands.unsupported")
+			} else if !names[script] && (manager == "npm" || manager == "pnpm" && (explicit || oneOf(script, "test", "start"))) {
+				c.gap("commands.script", script)
+			} else if !names[script] {
+				c.open("commands.unsupported")
+			}
 		}
 	}
 }
