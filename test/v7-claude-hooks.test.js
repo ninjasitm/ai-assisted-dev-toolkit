@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync, spawn } = require('node:child_process');
-const { setup, PLUGIN, VERSION } = require('./helpers/claude-hook.js');
+const { setup, PLUGIN, VERSION, sha, target } = require('./helpers/claude-hook.js');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const posix = { skip: process.platform === 'win32' && 'the stand-in engine is a POSIX shell script' };
@@ -230,8 +230,7 @@ test('hooks end without process.exit, which can hang in Node (nodejs/node#64274)
 
 test('private records and user-only commands are refused without a job', (t) => {
   const f = setup(t, { engine: false });
-  const own = process.platform === 'win32' ? f.env.APPDATA : f.config;
-  assert.match(f.before('Write', { file_path: path.join(own, 'nitm/factory/x'), content: '' }).denied, /written only by/);
+  assert.match(f.before('Write', { file_path: path.join(f.config, 'nitm/factory/x'), content: '' }).denied, /written only by/);
   assert.match(f.before('Bash', { command: 'nitm factory ui' }).denied, /for the user only/);
 });
 
@@ -606,28 +605,34 @@ test('one waiter per chat: a newer one, the end of the chat or of Claude Code st
 test('the engine is chosen by version, system and digest, from the global install where the project uses it', async (t) => {
   const { findEngine } = await import('../plugins/nitm-setup/lib/engine.mjs');
   const f = setup(t, { engine: false });
-  const sum = require('./helpers/claude-hook.js').sha;
-  const add = (root, version, target, name, bytes) => {
-    const file = path.join(f.home, root, version, target, sum(bytes), name);
+  const name = process.platform === 'win32' ? 'nitm.exe' : 'nitm';
+  const add = (root, version, system, executable, bytes) => {
+    const file = path.join(f.home, root, version, system, sha(bytes), executable);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     fs.writeFileSync(file, bytes, { mode: 0o700 });
     return file;
   };
-  const find = (platform = 'linux', arch = 'x64') => findEngine({ directory: f.repo, home: f.home, platform, arch });
-  assert.equal(find(), undefined);
-  const old = add('.nitm/engines', VERSION, 'linux-amd64', 'nitm', 'old');
+  const find = (platform, arch) => findEngine({ directory: f.repo, home: f.home, platform, arch });
+  if (process.platform === 'win32') {
+    add('.nitm/engines', VERSION, 'linux-amd64', 'nitm', 'other OS');
+  } else {
+    const windows = add('.nitm/engines', VERSION, 'windows-arm64', 'nitm.exe', 'other OS');
+    assert.equal(find('win32', 'arm64'), windows);
+  }
+  const [system, arch] = target.split('-');
+  add('.nitm/engines', VERSION, `${system}-${arch === 'amd64' ? 'arm64' : 'amd64'}`, name, 'other architecture');
+  assert.equal(find(), undefined, 'another OS or architecture is not selected');
+  const old = add('.nitm/engines', VERSION, target, name, 'old');
   fs.utimesSync(old, 1, 1);
-  const now = add('.nitm/engines', VERSION, 'linux-amd64', 'nitm', 'new');
+  const now = add('.nitm/engines', VERSION, target, name, 'new');
   assert.equal(find(), now);
-  const windows = add('.nitm/engines', VERSION, 'windows-arm64', 'nitm.exe', 'win');
-  assert.equal(find('win32', 'arm64'), windows);
   assert.equal(find('sunos', 'x64'), undefined);
   fs.writeFileSync(now, 'tampered');
   assert.equal(find(), old, 'one whose bytes do not match its name is never used');
 
   fs.mkdirSync(path.join(f.home, '.config'), { recursive: true });
   fs.chmodSync(path.join(f.home, '.config'), 0o700);
-  const shared = add('.config/opencode/nitm/engines', '7.1.0', 'linux-amd64', 'nitm', 'shared');
+  const shared = add('.config/opencode/nitm/engines', '7.1.0', target, name, 'shared');
   f.put(path.join(f.home, '.local/state/nitm-ai-assisted-dev-toolkit/state.json'), '{"version":"7.1.0"}');
   assert.equal(find(), old);
   fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"mode":"global","hooks":true}');

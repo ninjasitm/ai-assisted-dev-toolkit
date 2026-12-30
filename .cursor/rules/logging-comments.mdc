@@ -1,0 +1,6 @@
+---
+description: Code documentation and logging standards
+globs:
+alwaysApply: agent
+---
+Read and follow [logging-comments](../../.claude/rules-snippets/logging-comments.md).

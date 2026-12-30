@@ -20,8 +20,10 @@ function setup(t, { hooks = true, engine = true } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-claude-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
   const home = path.join(base, 'home'), repo = path.join(base, 'repo');
-  // Where the engine keeps its records on this system (Windows gets it from APPDATA below).
-  const config = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, '.config');
+  // Where the engine keeps its records on this system.
+  const appdata = path.join(home, 'AppData', 'Roaming');
+  const config = process.platform === 'win32' ? appdata
+    : process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : path.join(home, '.config');
   const put = (file, text, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode }); };
   put(path.join(repo, '.git/HEAD'), 'ref: refs/heads/main\n');
   put(path.join(repo, '.git/refs/heads/main'), `${'a'.repeat(40)}\n`);
@@ -70,7 +72,7 @@ cat "${base}/reply-$f"; [ -f "${base}/code-$f" ] && exit $(cat "${base}/code-$f"
     });
   };
 
-  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: config, APPDATA: path.join(home, 'AppData/Roaming'), CLAUDE_PROJECT_DIR: repo };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: config, APPDATA: appdata, CLAUDE_PROJECT_DIR: repo };
   for (const name of ['OPENCODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) delete env[name];
   const code = (mode, options) => ['--input-type=module', '-e',
     `import { main } from ${JSON.stringify(pathToFileURL(path.join(PLUGIN, 'lib/claude.mjs')).href)}; await main(${JSON.stringify(mode)}, ${JSON.stringify({ home, ...options })})`];

@@ -1,0 +1,6 @@
+---
+description: Testing and code quality guidelines
+globs:
+alwaysApply: agent
+---
+Read and follow [testing-quality](../../.claude/rules-snippets/testing-quality.md).

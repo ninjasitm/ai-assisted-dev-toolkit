@@ -1,0 +1,6 @@
+---
+description: Orchestrator-first subagent workflow for multi-step development tasks
+globs:
+alwaysApply: agent
+---
+Read and follow [subagent-workflow](../../.claude/rules-snippets/subagent-workflow.md).

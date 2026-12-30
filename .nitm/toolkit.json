@@ -1,0 +1,17 @@
+{
+  "mode": "project",
+  "exclude": [
+    "acli",
+    "antigravity",
+    "bkt-cli",
+    "glab-cli",
+    "linear-cli",
+    "prisma"
+  ],
+  "only": [],
+  "hooks": true,
+  "notNeeded": [
+    "deploy.guide",
+    "design.guide"
+  ]
+}

@@ -1,0 +1,6 @@
+---
+description: Development environment and tooling standards
+globs:
+alwaysApply: agent
+---
+Read and follow [environment-tooling](../../.claude/rules-snippets/environment-tooling.md).
