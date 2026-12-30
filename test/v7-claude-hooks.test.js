@@ -433,11 +433,11 @@ test('an answer from the app wakes the chat once, without taking it', posix, asy
   assert.equal(status, 2);
   assert.match(stderr, /^nitm: The user answered job 001-demo.*nitm factory wait 001-demo --decision d1/);
   assert.ok(f.calls().every((c) => c.op === 'look' && c.session === 'main'), 'nothing is claimed or confirmed');
-  assert.deepEqual(await f.watch().done, { status: 0, stderr: '' });
+  assert.deepEqual(await f.watch('Stop', { watchMs: 300 }).done, { status: 0, stderr: '' }, 'named once');
   f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd2' });
   assert.equal((await f.watch().done).status, 2, 'another question');
   assert.match(f.start('resume').said, /--decision d2/);
-  assert.equal((await f.watch('SessionStart', { startMs: 20 }).done).status, 0, 'the session start said it');
+  assert.equal((await f.watch('SessionStart', { startMs: 20, watchMs: 300 }).done).status, 0, 'the session start said it');
 });
 
 test('a question whose owner could not be told is told while waiting, and its answer still wakes the chat', posix, async (t) => {
@@ -472,6 +472,32 @@ test('a waiter settles a switch and its question that both could not be told', p
   assert.equal((await f.watch().done).status, 2);
   assert.deepEqual(f.calls().slice(from).map((c) => c.op), ['bind', 'own', 'look']);
   assert.deepEqual(f.pending(), []);
+});
+
+test('a waiter does not look or end while a switch cannot be told, nor for an answer it already named', posix, async (t) => {
+  const f = setup(t);
+  const id = { tool_use_id: 'b' };
+  const ready = (decisionID, job) => f.reply('look', { outcome: 'ok', status: 'ready', job, incarnation: 'i1', decisionID });
+  f.bind();
+  ready('a1', '001-demo');
+  assert.equal((await f.watch().done).status, 2, 'the answer for A is named');
+  f.reply('bind', { outcome: 'failure', code: 'unavailable' }, 1);
+  f.before('Bash', TRANSITION, id);
+  f.after('Bash', TRANSITION, ok({ job: { id: '002-next', incarnation: 'i1' } }), id);
+  const count = (op) => f.calls().filter((c) => c.op === op).length;
+  const looks = count('look'), binds = count('bind'), began = Date.now();
+  const waiting = f.watch('Stop', { pollMs: 100 });
+  while (count('bind') < binds + 7) await sleep(20); // past the failures that end other waits
+  assert.ok(Date.now() - began >= 600, 'one try each interval');
+  assert.equal(waiting.child.exitCode, null);
+  assert.equal(count('look'), looks);
+  f.reply('bind', { outcome: 'ok', status: 'bound' });
+  while (count('look') < looks + 3) await sleep(20);
+  assert.equal(waiting.child.exitCode, null, 'A is still ready and already named');
+  ready('b1', '002-next');
+  const { status, stderr } = await waiting.done;
+  assert.equal(status, 2);
+  assert.match(stderr, /wait 002-next --decision b1/);
 });
 
 test('a waiter stops using an engine that was changed', posix, async (t) => {

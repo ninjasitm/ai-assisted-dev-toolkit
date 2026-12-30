@@ -448,12 +448,19 @@ async function watch(chat) {
   keep(chat, "watch", token)
   if (input.hook_event_name === "SessionStart") await sleep(options.startMs ?? START_MS)
   const goesOn = () => Date.now() < until && readKept(chat, "watch") === token && alive(parent) && hooksState(directory).enabled
-  for (let failures = 0; goesOn(); await sleep((options.pollMs ?? POLL_MS) * (failures < MAX_FAILURES ? 1 : 12))) {
-    // A switch or a question the engine has not heard of is none it would tell of.
-    if (know(chat, main, repo).why === "untold") await settle(chat, main, repo)
+  let failures = 0
+  for (; goesOn(); await sleep((options.pollMs ?? POLL_MS) * (failures < MAX_FAILURES ? 1 : 12))) {
+    // Until a finished switch is told, the engine would answer for the job before it.
+    if (know(chat, main, repo).why === "untold" && !(await settle(chat, main, repo))) continue
+    // Nor does it tell of a question it has no owner for.
     await ownQuestions(chat)
-    const asked = unowned() || know(chat, main, repo).why === "untold", reply = await look(chat)
-    if (isReady(chat, reply)) return once(chat, answered(reply)) ? takeAnswer(reply) : undefined
+    const asked = unowned(), reply = await look(chat)
+    if (isReady(chat, reply)) {
+      if (once(chat, answered(reply))) return takeAnswer(reply)
+      // Named before and not taken yet: another question may still be answered.
+      failures = 0
+      continue
+    }
     failures = reply?.outcome === "ok" && !asked ? 0 : failures + 1
     if (!asked && (failures ? failures >= MAX_FAILURES : reply.status !== "pending")) return
   }
