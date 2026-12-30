@@ -1,5 +1,7 @@
 # AI-Assisted Development Toolkit
 
+[![jsDelivr downloads](https://data.jsdelivr.com/v1/package/npm/nitm-ai-assisted-dev-toolkit/badge)](https://www.jsdelivr.com/package/npm/nitm-ai-assisted-dev-toolkit)
+
 A comprehensive template repository providing AI instruction files, prompts, and rules for AI-assisted development workflows. This toolkit helps teams establish consistent AI coding practices across projects.
 
 ## Purpose
