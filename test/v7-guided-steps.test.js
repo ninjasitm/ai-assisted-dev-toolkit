@@ -562,3 +562,13 @@ test('an answer the source question does not know is asked again, not taken as n
   assert.match(r.out, /Type local or published, or press Enter for neither/);
   assert.equal(entries(f).length, 1, r.out);
 });
+
+test('doctor says the plugin loads from this folder, not that it differs', (t) => {
+  const f = fixture(t);
+  run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'missing' });
+  assert.deepEqual(entries(f), [ROOT]);
+  const { out } = f.cli(['doctor'], ENV);
+  const line = out.split('\n').find((l) => l.includes('Setup plugin: saved'));
+  assert.match(line, /project loads this package's own folder, on this computer only/, out);
+  assert.doesNotMatch(line, /differs/);
+});

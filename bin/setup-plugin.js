@@ -777,6 +777,7 @@ function status(ctx, selected) {
     if (id === 'opencode') {
       for (const scope of ['project', 'global']) {
         if (state[scope].blocked) notes.push(state[scope].blocked);
+        else if (state[scope].ours && isFolder(state[scope].entry) && sameFolder(state[scope].entry, path.join(__dirname, '..'))) notes.push(`${scope} loads this package's own folder, on this computer only`);
         else if (state[scope].present && !state[scope].current) notes.push(`${scope} differs from toolkit ${ctx.spec}`);
       }
     } else if (state.blocked) notes.push(state.blocked);

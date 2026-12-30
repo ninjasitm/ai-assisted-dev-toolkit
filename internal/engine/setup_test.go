@@ -499,6 +499,35 @@ func TestSetupHooks(t *testing.T) {
 	s.wantUnchecked("hooks.config")
 }
 
+// The installer registers its own folder when this version is not on npm.
+func TestSetupHooksFromTheInstalledFolder(t *testing.T) {
+	s := newSetup(t, "opencode")
+	s.set("hooks.requested", true)
+	s.set("hooks.opencode", "2.6.7")
+	base := t.TempDir()
+	folder, gone, other := filepath.Join(base, "nitm-ai-assisted-dev-toolkit"), filepath.Join(base, "gone", "nitm-ai-assisted-dev-toolkit"), filepath.Join(base, "other")
+	for _, dir := range []string{folder, other} {
+		write(t, filepath.Join(dir, "package.json"), "{}\n")
+	}
+	for _, c := range []struct {
+		plugins []string
+		ok      bool
+	}{
+		{[]string{folder}, true},
+		{[]string{folder, "-" + folder}, false},
+		{[]string{gone}, false},
+		{[]string{other}, false},
+		{[]string{"./nitm-ai-assisted-dev-toolkit"}, false},
+		{[]string{"//host/share/nitm-ai-assisted-dev-toolkit"}, false},
+	} {
+		text, _ := json.Marshal(map[string]any{"plugins": c.plugins})
+		s.put("opencode.json", string(text))
+		if r := s.check(); (r.Setup.Status == "passed") != c.ok {
+			t.Fatalf("%s: %+v", text, r.Setup)
+		}
+	}
+}
+
 func TestSetupCommands(t *testing.T) {
 	const wrapper, snippet = ".claude/commands/plan.md", ".claude/prompt-snippets/plan.md"
 	s := newSetup(t, "claude")

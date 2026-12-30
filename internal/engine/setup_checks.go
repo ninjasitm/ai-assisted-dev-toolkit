@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -1541,7 +1543,7 @@ func (c *setupCheck) hooks() {
 				spec = entry.Package
 			}
 			name, off := strings.CutPrefix(spec, "-")
-			if name, _, _ = strings.Cut(name, "@"); name == setupToolkit {
+			if registry, _, _ := strings.Cut(name, "@"); registry == setupToolkit || installedFolder(name) {
 				on = !off
 			}
 		}
@@ -1549,6 +1551,17 @@ func (c *setupCheck) hooks() {
 	if !on {
 		c.gap("hooks.registration")
 	}
+}
+
+// installedFolder reports whether spec is this package's own folder on this
+// computer, which the installer registers when the version is not on npm. A
+// network path is not looked at.
+func installedFolder(spec string) bool {
+	if !filepath.IsAbs(spec) || strings.HasPrefix(filepath.ToSlash(spec), "//") || filepath.Base(spec) != setupToolkit {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(spec, "package.json"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // global checks the toolkit's own record of what it shares between projects
