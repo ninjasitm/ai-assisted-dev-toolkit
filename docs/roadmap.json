@@ -3,7 +3,7 @@
   "initiatives": [
     {
       "id": "I-1",
-      "title": "Recommend skill improvements and new skills for each project from its own history and performance",
+      "title": "Learn from each project's own work and recommend improvements (planned for 7.2)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -35,7 +35,7 @@
         },
         {
           "id": "P-5",
-          "title": "At the end of a Factory job use the same skill, and retire retro and learn if it covers what they do",
+          "title": "At the end of a Factory job use the same skill. Retire retro and learn, their options and settings, and any other skill or command it makes unneeded. First check that reflect covers what they do; upgrades remove the retired files, keep the person's own edits and existing reports, and old settings are ignored without an error",
           "dependsOn": [],
           "stories": []
         }
