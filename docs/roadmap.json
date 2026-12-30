@@ -757,6 +757,14 @@
             "P-1"
           ],
           "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Every question explains itself: what the choice does for you in one plain line, what it changes and how to undo it, without internal names such as setup plugin. Every list to choose from has Select all as its first item and its defaults already ticked",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
         }
       ]
     }
