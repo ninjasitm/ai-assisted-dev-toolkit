@@ -267,9 +267,11 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retry-signer-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const previous = 'paid-20260101000000000-000001', rerun = 'paid-20260101000000000-000002', third = 'paid-20260101000000000-000005';
+  const sibling = 'paid-20260101000000000-000006';
   const commit = 'c'.repeat(40), tree = 'd'.repeat(40), kit = 'b'.repeat(64);
   const identity = { toolkit: kit, harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
-  const digest = sha256(JSON.stringify([...Object.values(identity), 'anthropic', 'opus']));
+  const cellDigest = (value, provider = 'anthropic') => sha256(JSON.stringify([...Object.values(value), provider, 'opus']));
+  const digest = cellDigest(identity);
   const attempts = [previous, rerun].map((run, i) => ({
     identity, digest, replaces: i ? previous : null, retry: i ? 'review_timeout' : null,
     cost: { usd: i ? 0.2 : 0.1, tokens: i ? 20 : 10, calls: 1 }, uncertain: 0, latched: null,
@@ -279,7 +281,10 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
     missing: [{ code: 'driver_error' }, { code: 'missing_required:thing' }], reliability: [{ code: 'final:state' }],
     cost: { calls: 1, inputTokens: 5, outputTokens: 5, costUsd: 0.1, complete: false } },
   observed: { fail: [], missing: [] } };
+  const passScore = { verdict: 'PASS', scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [],
+    cost: { calls: 1, inputTokens: 10, outputTokens: 10, costUsd: 0.2, complete: true } }, observed: { fail: [], missing: [] } };
   const model = 'claude-opus-5-6';
+  const routedModel = 'anthropic/claude-opus-5.6', routedReturn = 'anthropic/claude-opus-5.6-20261221';
   const jsonl = entries => entries.map(JSON.stringify).join('\n') + '\n';
   const trace = (old, modelName = model) => {
     const input = old ? 5 : 10, output = old ? 5 : 10, usd = old ? 0.1 : 0.2;
@@ -295,14 +300,13 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
       { kind: 'model.response', ...data, ingress: 'entry', status: 200, outcome: 'ok',
         reservation: 'settled', returnedModel, inputTokens: input, outputTokens: output, costUsd: usd }];
   };
-  function seal(run, attempt, extra = {}, omit = []) {
+  function seal(run, attempt, extra = {}, omit = [], toolkit = { version: '7.0.0', commit, digest: kit }) {
     const old = run === previous;
     const files = {
       'private/identity.json': JSON.stringify({ schema: 1, run, mode: 'paid', case: 'case-one', tier: 'opus',
-        repeat: 1, toolkit: { version: '7.0.0', commit, digest: kit } }),
+        repeat: 1, toolkit }),
       'private/attempt.json': JSON.stringify(attempt),
-      'private/score.json': JSON.stringify(old ? score : { verdict: 'PASS', scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [],
-        cost: { calls: 1, inputTokens: 10, outputTokens: 10, costUsd: 0.2, complete: true } }, observed: { fail: [], missing: [] } }),
+      'private/score.json': JSON.stringify(old ? score : passScore),
       'private/observer-gaps.json': old ? '["review_timeout"]' : '[]',
       'private/trace.jsonl': jsonl(trace(old)),
       'private/trace.sidecar.json': JSON.stringify({ schema: 1, run, cell: { id: run, case: 'case-one', tier: 'opus', repeat: 1 },
@@ -319,7 +323,9 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
     write(path.join(root, 'runs', run, 'evidence.json'), manifest);
     return sha256(manifest);
   }
-  function run({ edit = text => text, extra = {}, omit = [], freshExtra = {}, freshOmit = [], second = false, chain } = {}) {
+  function run({ edit = text => text, extra = {}, omit = [], freshExtra = {}, freshOmit = [], second = false, chain,
+    extraAttempt, log } = {}) {
+    fs.rmSync(path.join(root, 'runs'), { recursive: true, force: true });
     const before = seal(previous, attempts[0], extra, omit), after = seal(rerun, attempts[1], freshExtra, freshOmit);
     let report = `PASS: 0 FAIL, 0 NOT_RUN, 1 PASS, 0 suite problems; no action
 Evidence digest ${'a'.repeat(64)}.
@@ -387,12 +393,15 @@ Approval rule: test
         .replace('| calls | 5 | 2 |', '| calls | 5 | 4 |');
     }
     if (chain) {
-      const currentIdentity = chain === 'unchanged' ? identity : { ...identity, inputs: '1'.repeat(64) };
-      const currentDigest = sha256(JSON.stringify([...Object.values(currentIdentity), 'anthropic', 'opus']));
-      const events = trace(false);
+      const { changed, routed, forged } = chain;
+      const currentIdentity = changed ? { ...identity, inputs: '1'.repeat(64) } : identity;
+      const currentDigest = cellDigest(currentIdentity, routed ? 'openrouter' : 'anthropic');
+      const events = trace(false, routed ? routedModel : model);
       events[0].data.suiteDigest = currentDigest;
-      const present = seal(third, { ...attempts[1], identity: currentIdentity, digest: currentDigest, replaces: rerun, retry: null },
-        { 'private/trace.jsonl': jsonl(events) });
+      const traffic = { 'private/trace.jsonl': jsonl(events) };
+      if (routed) traffic['private/proxy.jsonl'] = jsonl(proxy(false, routedModel, routedReturn));
+      const present = seal(third, { ...attempts[1], identity: currentIdentity, digest: forged ? 'a'.repeat(64) : currentDigest,
+        replaces: rerun, retry: null }, traffic);
       report = report
         .replace(`[page](${rerun}.md)`, `[page](${third}.md)`)
         .replace(`${Object.values(identity).join(' | ')} | ${commit} | ${rerun} | ${previous} | - | - | ${after}`,
@@ -403,13 +412,24 @@ Approval rule: test
         .replace('| tokens | 100 | 30 |', '| tokens | 100 | 50 |')
         .replace('| calls | 5 | 2 |', '| calls | 5 | 3 |');
     }
+    if (extraAttempt) {
+      const { history, ...provenance } = extraAttempt;
+      const toolkit = { version: '7.0.0', commit, digest: kit, ...provenance };
+      const siblingIdentity = { ...identity, toolkit: toolkit.digest };
+      const siblingDigest = cellDigest(siblingIdentity);
+      const events = trace(false);
+      events[0].data.suiteDigest = siblingDigest;
+      const present = seal(sibling, { ...attempts[1], identity: siblingIdentity, digest: siblingDigest, replaces: null, retry: null },
+        { 'private/trace.jsonl': jsonl(events) }, [], toolkit);
+      if (history) report = report.replace('## Review timeout retries',
+        `- case-one opus #1: PASS, run ${sibling}, inputs ${identity.inputs}, matcher ${identity.matcher}, evidence ${present}\n## Review timeout retries`);
+    }
     const file = path.join(root, 'suite.md');
     write(file, edit(report));
-    return suiteRuns(file, 'paid', '7.0.0', commit, tree, root);
+    return suiteRuns(file, 'paid', '7.0.0', commit, tree, root, log);
   }
   assert.doesNotThrow(run);
   assert.doesNotThrow(() => run({ second: true }));
-  assert.doesNotThrow(() => run({ chain: 'changed' }));
   assert.doesNotThrow(() => run({ edit: s => s.replace('| usd | 5 | 0.3 |', '| usd | 5 | 3e-1 |') }));
   const ordinary = s => s.replace('case-one opus #1: NOT_RUN', 'case-one opus #1: PASS')
     .replace(/## Review timeout retries\n[\s\S]*?(?=## Approval audit)/, '');
@@ -456,7 +476,28 @@ Approval rule: test
   ];
   for (const [label, edit] of edits) assert.throws(() => run({ edit }), undefined, label);
   await t.test('a second unchanged rerun of the cell is refused', () => {
-    assert.throws(() => run({ chain: 'unchanged' }), /unchanged|already ran/i);
+    assert.throws(() => run({ chain: {} }), /Unchanged cell already ran for case-one opus #1/);
+  });
+  await t.test('changing only the declared third-attempt digest is refused as a digest mismatch', () => {
+    assert.doesNotThrow(() => run({ chain: { changed: true } }));
+    assert.throws(() => run({ chain: { changed: true, forged: true } }), new RegExp(`Invalid attempt digest for ${third}`));
+  });
+  await t.test('a recomputed digest for a different provider does not make an unchanged rerun new', () => {
+    assert.doesNotThrow(() => run({ chain: { changed: true, routed: true } }));
+    assert.throws(() => run({ chain: { routed: true } }), /Unchanged cell already ran for case-one opus #1/);
+  });
+  await t.test('an unaccounted sealed paid attempt of the same commit and package is named and refused', () => {
+    assert.throws(() => run({ extraAttempt: {} }), new RegExp(`Unaccounted paid attempt.*${sibling}`, 'i'));
+  });
+  for (const [scope, extraAttempt] of [['commit', { commit: '1'.repeat(40) }], ['package', { digest: '1'.repeat(64) }]]) {
+    await t.test(`an excluded paid attempt of another ${scope} is counted with its cost`, () => {
+      const lines = [];
+      assert.doesNotThrow(() => run({ extraAttempt, log: line => lines.push(line) }));
+      assert.match(lines.join('\n'), /Excluded paid attempts: 1\b[^\n]*\b0\.2(?:0)?\b/i);
+    });
+  }
+  await t.test('extra sealed evidence listed in history but not in the chain is refused', () => {
+    assert.throws(() => run({ extraAttempt: { history: true } }), new RegExp(`Unexpected replaced attempt ${sibling} outside the report chain`));
   });
   await t.test('a PASS predecessor cannot conceal its timeout or spend', () => {
     const omitOldest = s => s.replace(new RegExp(`^- .*run ${previous},.*\\n`, 'm'), '')
@@ -465,7 +506,7 @@ Approval rule: test
       .replace('| usd | 5 | 0.5 |', '| usd | 5 | 0.4 |')
       .replace('| tokens | 100 | 50 |', '| tokens | 100 | 40 |')
       .replace('| calls | 5 | 3 |', '| calls | 5 | 2 |');
-    assert.throws(() => run({ chain: 'changed', edit: omitOldest }), /missing.*(?:predecessor|history|replaced attempt)|chain/i);
+    assert.throws(() => run({ chain: { changed: true }, edit: omitOldest }), /missing.*(?:predecessor|history|replaced attempt)|chain/i);
   });
   const traces = [
     { type: 'tests.finished', data: { outcome: 'fail' } },
@@ -500,34 +541,38 @@ Approval rule: test
     assert.throws(() => run({ freshExtra: { 'private/trace.sidecar.json': JSON.stringify(sidecar) } }), refusal);
   });
   assert.throws(() => run({ extra: { 'private/observer-gaps.json': '["review_timeout","tool_unfinished"]' } }));
-  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"kill"}\n' } }));
-  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"refused"}\n' } }));
-  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"model.received","ingress":1}\n' } }));
+  for (const kind of ['kill', 'refused']) {
+    const events = proxy(true);
+    events.splice(1, 0, { kind });
+    assert.throws(() => run({ extra: { 'private/proxy.jsonl': jsonl(events) } }), /Unsafe proxy event/, kind);
+  }
+  const invalidArrival = proxy(true);
+  invalidArrival[0].ingress = null;
+  assert.throws(() => run({ extra: { 'private/proxy.jsonl': jsonl(invalidArrival) } }), /Invalid proxy arrival/);
   assert.throws(() => run({ extra: { 'private/score.json': '{}' } }));
   await t.test('hidden sealed replacement history is refused', () => {
-    const conceal = s => s.replace(`| ${rerun} | ${previous} |`, `| ${rerun} | - |`)
-      .replace(/## Replaced attempts\n[\s\S]*?(?=## Approval audit)/, '## Replaced attempts\n- none\n')
-      .replace(`| ${previous} | 0 | 0 | - |\n`, '');
-    assert.throws(() => run({ edit: conceal }));
-    assert.throws(() => run({ edit: conceal, freshOmit: ['private/attempt.json'] }));
+    const empty = s => s.replace(/## Replaced attempts\n[\s\S]*?(?=## Review timeout retries)/, '## Replaced attempts\n- none\n');
+    assert.throws(() => run({ edit: empty }), /Missing or cyclic replaced attempt for case-one opus #1/);
+    const conceal = s => empty(s).replace(`| ${rerun} | ${previous} |`, `| ${rerun} | - |`);
+    assert.throws(() => run({ edit: conceal }), /Sealed attempt history conflicts for case-one opus #1/);
+    assert.throws(() => run({ edit: conceal, freshOmit: ['private/attempt.json'] }), /Missing sealed attempt\.json/);
   });
   await t.test('retry run costs table is required', () => {
     assert.throws(() => run({ edit: s => s.replace(/## Retry run costs\n[\s\S]*?(?=## Approval audit)/, '') }));
   });
   await t.test('the same routed model and matching digest are accepted', () => {
-    const routedDigest = sha256(JSON.stringify([...Object.values(identity), 'openrouter', 'opus']));
-    const routed = 'anthropic/claude-opus-5.6';
-    const oldTrace = trace(true, routed), newTrace = trace(false, routed);
+    const routedDigest = cellDigest(identity, 'openrouter');
+    const oldTrace = trace(true, routedModel), newTrace = trace(false, routedModel);
     oldTrace[0].data.suiteDigest = routedDigest; newTrace[0].data.suiteDigest = routedDigest;
     attempts[0].digest = attempts[1].digest = routedDigest;
     try {
       assert.doesNotThrow(() => run({
-        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routed, 'anthropic/claude-opus-5.6-20261221')) },
-        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routed, 'anthropic/claude-opus-5.6-20261221')) },
+        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routedModel, routedReturn)) },
+        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routedModel, routedReturn)) },
       }));
       assert.throws(() => run({
-        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routed, 'anthropic/claude-opus-5.6-20261221')) },
-        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routed, 'anthropic/claude-opus-5.6-20261222')) },
+        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routedModel, routedReturn)) },
+        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routedModel, 'anthropic/claude-opus-5.6-20261222')) },
       }));
     } finally { attempts[0].digest = attempts[1].digest = digest; }
   });
@@ -545,7 +590,8 @@ Approval rule: test
     for (const freshOmit of [['private/score.json'], ['private/trace.jsonl'], ['private/proxy.jsonl']]) {
       assert.throws(() => run({ freshOmit }));
     }
-    assert.throws(() => run({ freshExtra: { 'private/score.json': '{"verdict":"FAIL"}' } }));
+    assert.throws(() => run({ freshExtra: { 'private/score.json': JSON.stringify({ ...passScore, verdict: 'FAIL' }) } }),
+      /Sealed score is not a clean PASS for case-one opus #1/);
     assert.throws(() => run({ freshExtra: { 'private/trace.jsonl': '' } }));
     assert.throws(() => run({ freshExtra: { 'private/proxy.jsonl': '' } }));
     const wrongModel = 'claude-other';
