@@ -3016,6 +3016,18 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     assert.doesNotMatch(await text('#said'), /wasn’t saved/);
   });
 
+  it('wraps a long older job name without widening the notice on a phone', async () => {
+    const id = 'x'.repeat(64);
+    world.unadopted = [{ id, toolkit7: false }];
+    await device(320, 740, false, async () => {
+      await visit('/panel.html');
+      await go('jobs');
+      await see('main .notice', /From an older version/);
+      assert.equal(await text('main .notice code'), id);
+      assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    });
+  });
+
   for (const kind of ['unpublished', 'blocked', 'saved', 'followup', 'file']) {
     it(`confirms the ${kind} text before sending it from the panel`, async () => {
       Object.assign(world.job, { pending: [], history: [], blocked: [] });

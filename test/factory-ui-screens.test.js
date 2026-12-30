@@ -141,12 +141,33 @@ describe('lists', () => {
     }
   });
 
-  it('distinguishes older job files from jobs that can be brought in', () => {
-    const html = jobs.jobs({ ...viewOf(), unadopted: [{ id: 'old', toolkit7: false }, { id: 'new', toolkit7: true }] },
-      new URLSearchParams(), PREFS, new Map());
-    assert.match(html, /From an older version[\s\S]*?<code>old<\/code>/);
-    assert.equal((html.match(/Not listed yet/g) ?? []).length, 1);
-    assert.match(html, /Not listed yet[\s\S]*?\/nitm:factory start new/);
+  it('groups older job files in one notice and keeps a separate adoption notice for each v7 job file', () => {
+    const unadopted = [
+      { id: 'legacy-one', toolkit7: false },
+      { id: 'file-one', toolkit7: true },
+      { id: 'legacy-<sample&>', toolkit7: false },
+      { id: 'file-two', toolkit7: true },
+      { id: 'legacy-two', toolkit7: false },
+    ];
+    const html = jobs.jobs({ ...viewOf(), unadopted }, new URLSearchParams(), PREFS, new Map());
+    const notices = html.split('<div class="notice">').slice(1);
+    const older = notices.filter((notice) => notice.includes('From an older version'));
+    assert.equal(older.length, 1, 'all older jobs share one notice');
+    const [summary] = older;
+    for (const name of ['legacy-one', 'legacy-two', 'legacy-&lt;sample&amp;&gt;']) assert.ok(summary.includes(name), name);
+    assert.doesNotMatch(html, /<sample&>/);
+    assert.match(summary, /older Factory workflow/i);
+    assert.match(summary, /(?:can[’']t|cannot) open\b[^.]*\banswer\b/i);
+    assert.match(summary, /new jobs\b[^.]*\bappear\b[^.]*\bproject\b[^.]*\bversion 7 Factory\b/i);
+    assert.match(summary, /if new jobs (?:keep (?:appearing|showing up)|still (?:appear|show up))\b[^.]*\b(?:here|this list)\b[^.]*\bask your agent\b[^.]*\bswitch\b/i);
+    assert.doesNotMatch(summary, /file-one|file-two|data-open=|data-copy=|data-action="send"/);
+    const adoptable = notices.filter((notice) => notice.includes('Not listed yet'));
+    assert.equal(adoptable.length, 2);
+    for (const id of ['file-one', 'file-two']) {
+      const own = adoptable.find((notice) => notice.includes(`data-copy="copy-adopt-${id}"`));
+      assert.ok(own?.includes(`/nitm:factory start ${id}`), `${id} can still be brought in`);
+      assert.ok(own.includes(`${id} exists only as a file in this project`));
+    }
   });
 
   it('lays Needs you out as a board of the page’s own groups, leaving empty ones out', () => {

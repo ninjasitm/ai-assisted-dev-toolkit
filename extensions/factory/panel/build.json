@@ -27,7 +27,7 @@
     "internal/factoryui/web/app/views/charts.js": "a154cdca5abbaeea8a166445e061351649669ccb701319dcc94e8a0d5aa0bc3b",
     "internal/factoryui/web/app/views/evals.js": "48f1fec3bb18b9e7124671ba5ab50c9b80da439e0b32fb608f425583406a5f6c",
     "internal/factoryui/web/app/views/job-time.js": "25539b1fca465d87395d3c55c5c22e270117ff63c211f5d3178f43bf028f7b40",
-    "internal/factoryui/web/app/views/jobs.js": "717c46b31e7b4feb59f035cc5971e3b35cd4b994bbfbef3915ef1204c18e640c",
+    "internal/factoryui/web/app/views/jobs.js": "5ec0d97c0bbf36a08f63a3167a4e8813c8f9c06b9ae3dc5cc1ee7a8c0238b2c5",
     "internal/factoryui/web/app/views/needs.js": "d9c1a87284b0ea0eb78a8d8833a7f735f980e420a8618ad20080339608fb90b1",
     "internal/factoryui/web/app/views/pairing.js": "a6540c3b7ac0560e906b9eecd94d1433bbee9d3d173a857f7da345469855c2d2",
     "internal/factoryui/web/app/views/report.js": "85766ba95dcae36756c6bccc17e44cd266239c78ceea796c46856389f26fe914",
@@ -35,7 +35,7 @@
     "scripts/build-factory-panel.js": "ce12370734c830c9125528d58aa8fbbc75c9d260a6fcc08b07990703d5436c4a"
   },
   "outputs": {
-    "main.js": "495d9850b4e9376571777cf60032a38a8b97b60414978618618d975c48aba153",
+    "main.js": "821431612cbea700e6c89b68352c698a8e69b44131ec9f2b422a400d84a5e65a",
     "app.css": "8ed2752f7667e562518ba0e348f5dce7ef8cdd904ccfd163e75c728aba544564",
     "index.html": "bd9eaa7eb4ef95b7f4808a583c8792542c6dbbb22a8d51e31c2179d9d2c6b25f"
   }

@@ -93,9 +93,9 @@ const note = (label, body) => `<div class="notice">${icon('info')}<div><p>${chip
 
 export function jobs(view, query, prefs, hidden, menu, narrow) {
   const problems = (view.problems ?? []).map((problem) => note('Can’t be read', `<p>${esc(problem)}</p><p>Ask your agent to repair it. The other jobs are unaffected.</p>`)).join('');
-  const filesOnly = (view.unadopted ?? []).map((job) => note(job.toolkit7 ? 'Not listed yet' : 'From an older version', job.toolkit7
-    ? copyBlock(`adopt-${job.id}`, `/nitm:factory start ${job.id}`, `${job.id} exists only as a file in this project. Check the file, then run this in your agent to bring it in. Nothing is brought in by itself.`)
-    : `<p><code>${esc(job.id)}</code> was made by an older version. It is left as it is.</p>`)).join('');
+  const older = (view.unadopted ?? []).filter((job) => !job.toolkit7);
+  const filesOnly = (older.length ? note('From an older version', `<p>An older Factory workflow made these jobs, so you can’t open or answer them here.</p><ul class="paths">${older.map((job) => `<li><code>${esc(job.id)}</code></li>`).join('')}</ul><p>New jobs appear when this project uses version 7 Factory. If new jobs keep appearing in this list, ask your agent to switch.</p>`) : '')
+    + (view.unadopted ?? []).filter((job) => job.toolkit7).map((job) => note('Not listed yet', copyBlock(`adopt-${job.id}`, `/nitm:factory start ${job.id}`, `${job.id} exists only as a file in this project. Check the file, then run this in your agent to bring it in. Nothing is brought in by itself.`))).join('');
   const closed = prefs.showClosed;
   return `<header class="view-head"><div class="title-row page-title"><h1 tabindex="-1" id="view-title">Jobs</h1>${actionsMenu(menu)}</div></header>${problems}${filesOnly}
     <div class="filters stick" role="search"><div class="filter"><input type="search" aria-label="Search title or job name" placeholder="${narrow ? 'Search jobs' : 'Search title or job name'}" data-filter="q" data-focus="filter-q" value="${esc(query.get('q') ?? '')}" autocomplete="off"></div>
