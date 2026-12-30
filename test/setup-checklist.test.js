@@ -189,7 +189,7 @@ test('a mark stays saved when the helper cannot refresh facts', async (t) => {
     child.stdout = new EventEmitter();
     let hear;
     child.stdin = { write: (text) => { if (hear) hear(JSON.parse(text)); } };
-    const link = setupFactsLink(child, { root, facts, onLine() {}, onError() {}, timeout: 350 });
+    const link = setupFactsLink(child, { root, facts, onLine() {}, onError() {}, timeout: 3000 }); // a cold worker needs time to save on Windows
     t.after(() => link.close());
     link.hello();
     const reply = await new Promise((resolve) => {
