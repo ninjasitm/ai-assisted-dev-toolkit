@@ -27,7 +27,8 @@ const version = '7.0.0';
 const proofFile = `release/qualification/${version}.evals.json`;
 const recordFile = `release/qualification/${version}.json`;
 
-const runner = [path.join(root, 'evals/live'), path.resolve(root, '../ai-assisted-dev-toolkit-worktrees/v7-evals/evals/live')]
+const runner = [path.join(root, 'evals/live'), path.resolve(root, '../v7-evals/evals/live'),
+  path.resolve(root, '../ai-assisted-dev-toolkit-worktrees/v7-evals/evals/live')]
   .find(dir => fs.existsSync(path.join(dir, 'report.js')));
 test('the release fixtures match current runner output', { skip: !runner && 'runner has not been merged into this checkout' }, t => {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-eval-report-'));
@@ -53,7 +54,7 @@ function priorAttempt(f, prior, mode, verdict) {
   const manifestFile = path.join(dir, 'evidence.json'), manifest = JSON.parse(fs.readFileSync(manifestFile));
   manifest.run = prior;
   const json = name => JSON.parse(fs.readFileSync(path.join(dir, `private/${name}.json`)));
-  sealJson(dir, manifest, 'identity', { ...json('identity'), run: prior, mode });
+  sealJson(dir, manifest, 'identity', { ...json('identity'), run: prior, mode, audit: null });
   const sidecar = json('trace.sidecar');
   sealJson(dir, manifest, 'trace.sidecar', { ...sidecar, run: prior, cell: { ...sidecar.cell, id: prior } });
   const score = json('score');

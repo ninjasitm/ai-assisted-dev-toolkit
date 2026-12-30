@@ -331,6 +331,7 @@ jobs:
           {
             echo '### Promotion verified'
             jq -r '"- version: \(.version)\n- candidateRevision: \(.candidateRevision)\n- tarballSha256: \(.sha256)"' "$facts/result.json"
+            jq -r 'select(.qualification != null) | "\n<pre>" + (.qualification | @html) + "</pre>\n"' "$facts/result.json"
             echo "- promotion commit (named by npm provenance): $GITHUB_SHA"
             echo 'Publication blocked: the publish job is switched off.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
