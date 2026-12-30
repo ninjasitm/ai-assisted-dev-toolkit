@@ -29,11 +29,13 @@
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "I-8"
+      ],
       "phases": [
         {
           "id": "P-1",
-          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages; first in the menu, on phones too",
+          "title": "Dashboard page with the setup checks moved from Evals, a summary of the installed toolkit, and cards that explain and link to the other pages. The project name at the top, with an icon, is its link; there is no separate Dashboard entry in the menu. It works like the other navigation links, on phones too, and shows when the dashboard is open",
           "dependsOn": [],
           "stories": []
         },
@@ -112,10 +114,8 @@
         },
         {
           "id": "P-13",
-          "title": "Settings panel on the dashboard with every toolkit setting for the project: what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
-          "dependsOn": [
-            "P-1"
-          ],
+          "title": "Toolkit settings, as further sections of the Settings page from I-8: every toolkit setting for the project, with what it does, whether it's on, off or not working and why, and where the value comes from. Settings can be switched there, such as hooks, automatic pull requests, retro reports, Analytics and the setup plugin. A switch that lets agents do more, or changes files or other tools on the computer, first says what will change and asks. Settings the app can't change show how to change them",
+          "dependsOn": [],
           "stories": []
         }
       ]
@@ -254,7 +254,7 @@
     },
     {
       "id": "I-7",
-      "title": "Import jobs made by older toolkit versions, so they show up in Jobs with their history (planned for 7.1)",
+      "title": "Bring jobs made by older toolkit versions into the new format automatically, so they show up in Jobs with their history (planned for 7.1)",
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
@@ -262,13 +262,13 @@
       "phases": [
         {
           "id": "P-1",
-          "title": "Import an older job, one at a time or all at once, from the Jobs page or with a command, after a preview of what will come over: title, stage, dates, review results, branch and documents, and anything that is missing or unclear",
+          "title": "Older jobs are converted automatically when the project moves to the new version, with no import step for each job. The upgrade preview says how many there are, and title, stage, dates, review results, branch and documents come over. Projects already on version 7 get the same with the next patch",
           "dependsOn": [],
           "stories": []
         },
         {
           "id": "P-2",
-          "title": "Finished older jobs come in as closed. Unfinished ones wait until the user chooses to continue, close or leave them; old approvals are shown as history but never allow a push, merge or deployment",
+          "title": "Finished older jobs come in as closed. Unfinished ones keep their stage and history but never continue by themselves: the user continues or closes them from the job. Old approvals are shown as history but never allow a push, merge or deployment",
           "dependsOn": [
             "P-1"
           ],
@@ -276,10 +276,46 @@
         },
         {
           "id": "P-3",
-          "title": "Once a job is imported and checked, its old files are deleted. The preview lists them, a backup on this computer lets the import be undone, and if anything fails or can't be read the old files stay. A job is never imported twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
+          "title": "Once a job is converted and checked, its old files are deleted. The upgrade preview says so, and a backup on this computer lets it be undone. If anything fails or can't be read, the old files stay. A job is never converted twice. Dates and results that the old version didn't record stay empty in Analytics instead of being guessed",
           "dependsOn": [
             "P-1"
           ],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "The Jobs page lists only older jobs that couldn't be converted, each with the reason and what to do, such as a folder without a job record or a stage the new version doesn't know",
+          "dependsOn": [
+            "P-1"
+          ],
+          "stories": []
+        }
+      ]
+    },
+    {
+      "id": "I-8",
+      "title": "Make the panel tidier and adjustable: settings, spacing, corners and navigation (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "Older jobs on the Jobs page in one collapsible list, closed at first, with their number in its heading, so 100 of them take one line instead of 100 boxes",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Settings page, opened with a settings icon that replaces the light and dark switch at the top. Its first section, Appearance, holds light, dark or system, spacing (compact, normal or comfortable; normal is today's) and corner radius (small, normal or large; large is today's). Changes show at once and are remembered on this computer",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "The views move into the hamburger menu at 768px and below instead of 1024px. The phone layout, which now starts at 832px, starts at the same width",
+          "dependsOn": [],
           "stories": []
         }
       ]
