@@ -42,7 +42,7 @@ Automatic installation requires hard links so setup can publish a verified execu
 
 `nitm-ai-assisted-dev-toolkit engine verify` reports the packaged artifact and digest. Use `engine run -- roadmap validate` for a single invocation or `engine extract --dest /absolute/operator/bin` for an additional standalone copy. Choose an existing operator-controlled directory outside the project. Extraction refuses to overwrite files. Verify the reported digest before reuse.
 
-One upgrade command: preview `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --dry-run`, then apply with `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --expect '<review-token>'` (`--expect` needs the exact version). It works from any release before 7.0.0 and never takes a project back to an older one.
+In a terminal, `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0` is all you need: it previews, asks, and then offers the optional steps (see [Guided setup](#guided-setup)). To review without a terminal, preview `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --dry-run`, then apply with `npx nitm-ai-assisted-dev-toolkit upgrade 7.0.0 --expect '<review-token>'` (`--expect` needs the exact version). It works from any release before 7.0.0 and never takes a project back to an older one.
 
 To upgrade a project from any release before 7.0.0, or a global OpenCode install (global installs exist from 6.0.0), back up custom settings and run `npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --dry-run` from the project root (or from a clean directory for a global-only upgrade). Read the plan, then run the same command with `--expect <token>` in place of `--dry-run`. It updates or removes exact copies from published releases before 7.0.0, keeps customized files, and leaves `~/.local/state/nitm-ai-dev-toolkit` untouched. If interrupted, use the same flags to get a fresh recovery token. Earlier releases upgrade directly.
 
@@ -262,7 +262,45 @@ npx nitm-ai-assisted-dev-toolkit omo-slim-starter install
 - **Install handoff:** install generates or refreshes `.nitm/BOOTSTRAP.md`; if an existing handoff differs, install backs up that handoff under `.nitm/backups/` before replacing it. This is not a general backup of forced template writes. `upgrade --force` uses `install --force`, so it overwrites existing files; only the existing handoff has the handoff-specific backup behavior.
 - **Project backups** under `.nitm/backups/` are ignored by Git using a `.gitignore` inside that directory. If older backups were already tracked, the ignore file does not untrack them. Upgrade review notes use `~` for paths in your home directory.
 
-After `install`, ask your AI agent to read and follow `.nitm/BOOTSTRAP.md`. Each harness can also run the toolkit bootstrap command: `/nitm:bootstrap` in Claude Code, OpenCode and Copilot, `/nitm-bootstrap` in Cursor, `$nitm-bootstrap` in Codex. Use `doctor` to verify the result.
+Project installs end with a bootstrap prompt; it asks the agent to read and follow `.nitm/BOOTSTRAP.md`. Each harness can also run the toolkit bootstrap command: `/nitm:bootstrap` in Claude Code, OpenCode and Copilot, `/nitm-bootstrap` in Cursor, `$nitm-bootstrap` in Codex. Use `doctor` to verify the result.
+
+### Guided setup
+
+In a terminal, `install`, `patch` and `upgrade` guide you:
+
+1. They show what would change and ask `Apply these changes? [y/N]`. A no writes nothing. If files change while you decide, nothing is written.
+2. They offer the steps that aren't set up yet, one question each:
+
+| Question | Default | Yes does |
+| --- | --- | --- |
+| Setup plugin, and hooks where they work (OpenCode) | yes | registers the plugin for OpenCode and Claude Code in this project (answer `all` for all your projects) and sets `"hooks": true`; `hooks off` turns them off. Saved `"hooks": false` stays off. Codex has no project scope and is asked separately (default no) |
+| Automatic pull requests (Factory, with a GitHub, GitLab or Bitbucket Cloud remote) | no | sets `MERGE_MODE` to `push-mr` and records your `factory auto-pr on` consent, or says what is still missing. Nothing is pushed or merged |
+| Retro reports (Factory) | no | sets `RETRO` to `on` in `factory/README.md` |
+| Factory panel (when OpenChamber is installed) | no | writes the panel zip; you add it under Settings > Extensions |
+
+3. They list what is left for you. Project installs end with a bootstrap prompt.
+
+In a terminal the engine and backup lines are short; `--verbose` adds paths, digests and restore steps. Runs without a terminal print them as before.
+
+A no is never saved: run the command again to apply any step. Closed input or Ctrl+C is never a yes, and a failed step does not undo the others.
+
+`--apply` (or `-y`) applies at once without preview or questions; so does a run without a terminal. Neither adds an optional step unless you name it with its flag. `--dry-run` and `--expect <token>` work as before.
+
+If the version you are running is not on npm (a package installed from a local file), the installer offers that folder instead: as the project's OpenCode plugin entry (don't commit it), and to Claude Code as a marketplace at `local` scope (`.claude/settings.local.json`), loaded straight from the folder. Both work only on your computer while the folder stays; `patch --setup-plugin none` removes what the installer added.
+
+### Undoing an upgrade
+
+An upgrade prints the path of its restorable backup. The backup is kept until you delete it. With `--verbose`, the upgrade prints these steps too.
+
+With no installer running, use `restore.json` in the backup folder:
+
+- For entries with `"commands"`, run `npx nitm-ai-assisted-dev-toolkit undo-config <backup-directory>` to preview, then repeat it with `--expect <token>`. Do not copy over an edited config.
+- For other files and `state.json`, leave entries already matching `"before"` alone.
+- For entries matching `"after"`, copy the saved `project/`, `global/` or `state.json` bytes to the recorded destination. Remove an addition only if `"before"` is null.
+- For every restored or already matching file, restore its recorded `beforeMode` (ignored on Windows).
+- Stop if anything matches neither hash.
+
+Originals of files replaced by a later review or skill shortening are in the project's `.nitm/backups/`.
 
 ### Setup plugin (OpenCode, Claude Code, Codex)
 
@@ -278,7 +316,7 @@ codex plugin marketplace add ninjasitm/ai-assisted-dev-toolkit
 codex plugin add nitm-setup@nitm-tools
 ```
 
-Or let the installer do it: `install`, `patch` and `upgrade` take `--setup-plugin project|global|none`. `global` registers it for all your projects; it is not `--mode global`, which installs the workflow content globally. In a terminal the command shows the preview and asks once. Elsewhere, preview first and apply with the token. The token covers the whole run (release, layout, flags, target and reviewed files), not only the plugin step:
+Or let the installer do it: `install`, `patch` and `upgrade` take `--setup-plugin project|global|none`. `global` registers it for all your projects; it is not `--mode global`, which installs the workflow content globally. In a terminal the choice is part of the preview and the one confirmation. Elsewhere, preview first and apply with the token, or add `--apply`. Adding the plugin also turns hooks on, unless the project saved them off. The token covers the whole run (release, layout, flags, target and reviewed files), not only the plugin step:
 
 ```bash
 npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --dry-run
@@ -301,7 +339,7 @@ npx nitm-ai-assisted-dev-toolkit@7.0.0 patch --setup-plugin global --expect '<re
 
 **Not needed:** `npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide` or `design.guide` (undo with `--undo`), or the button on the Evals page, stops that setup suggestion for the project; it is saved in `.nitm/toolkit.json`.
 
-**Hooks** (OpenCode and Claude Code) act only in a project whose `.nitm/toolkit.json` says `"hooks": true`; an explicit `false` stays off. `npx nitm-ai-assisted-dev-toolkit hooks on` and `hooks off` set it. `hooks status` shows it and, when hooks are on, whether the plugin is registered in Claude Code and its installed copy has the hooks; when they are off it doesn't look. To see that Claude Code really loaded them, restart it and open `/hooks`. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change.
+**Hooks** (OpenCode and Claude Code) act only in a project whose `.nitm/toolkit.json` says `"hooks": true`; an explicit `false` stays off. The guided installer offers them with the plugin (default yes), and `--setup-plugin` turns them on too. `npx nitm-ai-assisted-dev-toolkit hooks on` and `hooks off` set it. `hooks status` shows it and, when hooks are on, whether the plugin is registered in Claude Code and its installed copy has the hooks; when they are off it doesn't look. To see that Claude Code really loaded them, restart it and open `/hooks`. One switch covers both tools, and both can be open on the same project. The setup plugin must be registered for them; `hooks on` prints the command if it is not. Teammates get them if `.nitm/toolkit.json` is committed. Restart the tool after a change.
 
 | With hooks on | OpenCode | Claude Code |
 | --- | --- | --- |

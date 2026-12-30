@@ -201,7 +201,7 @@ Every acceptance criterion gets every feasible automated check. A process that s
 
 `doctor` reports effective status separately from your saved preferences. No platform is qualified yet. The first target is Linux amd64. The proposed isolated profile has its own home directory, so Git settings and provider logins may be unavailable. Only use it with trusted workspaces and reviewed plugins. Leave existing settings intact if setup reports a conflict.
 
-- Runtime hooks (workflow checks, app answers at once, notices, allowlisted shell environment, local skill counts and context advice at 90% or more) act only in a project that has them on: `hooks on` and `hooks off` (OpenCode and Claude Code, needs the setup plugin). Claude Code has no skill counts, context advice or shell environment.
+- Runtime hooks (workflow checks, app answers at once, notices, allowlisted shell environment, local skill counts and context advice at 90% or more) act only in a project that has them on. The guided installer turns them on with the setup plugin; `hooks on` and `hooks off` change it (OpenCode and Claude Code). Claude Code has no skill counts, context advice or shell environment.
 - The toolkit never forces context compaction; native compaction stays in charge.
 - DCP is not registered, recommended or shipped by this template. Remediation only: if your user or global configuration registers it, remove the entry there yourself.
 

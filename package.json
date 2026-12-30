@@ -25,6 +25,8 @@
     "bin/skill-integrity.js",
     "bin/skill-integrity.manifest.json",
     "src",
+    ".claude-plugin/marketplace.json",
+    "plugins/nitm-setup/.claude-plugin",
     "plugins/nitm-setup/server.js",
     "plugins/nitm-setup/hooks",
     "plugins/nitm-setup/lib",

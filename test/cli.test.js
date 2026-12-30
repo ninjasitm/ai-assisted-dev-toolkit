@@ -429,8 +429,7 @@ for (const type of ['repo', 'monorepo']) {
     for (const dir of ['.agents', '.claude', '.github', '.vscode', '.cursor', '.opencode']) {
       assert.ok(fs.existsSync(path.join(d, dir)), `${dir} present`);
     }
-    assert.match(output, /OpenAI Codex/);
-    assert.match(output, /read and follow `\.nitm\/BOOTSTRAP\.md`/);
+    assert.match(output, /^Read and follow \.nitm\/BOOTSTRAP\.md/m);
     assert.doesNotMatch(output, /auto-detects your harness/);
     assertOpenCodeReferences(d, type);
   });
@@ -555,9 +554,7 @@ for (const type of ['repo', 'monorepo']) {
     assert.equal(linkedStandards, fs.readdirSync(instructions).length, 'all instruction wrappers have readable snippet targets');
     const header = fs.readFileSync(path.join(d, '.nitm', 'BOOTSTRAP.md'), 'utf8');
     assert.ok(header.startsWith(cli.envHeader(type, 'codex')));
-    assert.match(output, /tailored to OpenAI Codex/);
-    assert.match(output, /\$nitm-bootstrap/);
-    assert.match(output, /doctor --env codex/);
+    assert.match(output, /^Read and follow \.nitm\/BOOTSTRAP\.md/m);
     assert.doesNotMatch(output, /\/bootstrap|auto-detects|Unknown --env/);
     assert.equal(cli.cmdDoctor(d, flags).missingFiles.length, 0);
     fs.rmSync(path.join(d, '.codex', 'config.toml'));

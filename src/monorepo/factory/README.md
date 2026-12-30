@@ -127,7 +127,7 @@ After plan confirmation, a build follows the `autonomous-mode` skill. It finishe
 
 ## Retro
 
-`--retro` (or `"retro": true` in `job.json`) turns on an advisory retro report. It is offered once, only after your explicit acceptance is recorded in `job.json`. It never runs after an approver `APPROVE` or `ESCALATE`, after passing tests, or after publication alone. The report is `round-<round>/retro-<decision>.md` in the job folder, where `<decision>` is `approve` or `escalate`. Its first two lines copy the basis of the current `decision.md` (`Decision` and `Tested commit`). If a report with the same basis exists, the run is skipped; an existing report is never overwritten. A job without `--retro`, and every legacy job, has no retro. Retro never changes a stage, verdict, approval, gate or merge.
+`--retro` (or `"retro": true` in `job.json`) turns on an advisory retro report for one job; `RETRO` `on` in [Project settings](#project-settings) turns it on for every new job (missing means `off`; the installer asks). It is offered once, only after your explicit acceptance is recorded in `job.json`. It never runs after an approver `APPROVE` or `ESCALATE`, after passing tests, or after publication alone. The report is `round-<round>/retro-<decision>.md` in the job folder, where `<decision>` is `approve` or `escalate`. Its first two lines copy the basis of the current `decision.md` (`Decision` and `Tested commit`). If a report with the same basis exists, the run is skipped; an existing report is never overwritten. A job without `--retro`, and every legacy job, has no retro. Retro never changes a stage, verdict, approval, gate or merge.
 ## Closeout and learn
 
 `--learn` (or `"learn": true` in `job.json`) turns on an advisory Learn step for a job that finished. It runs once, after the merge is verified and recorded in `job.json` (`merge`), and before cleanup removes the branch or worktree: after a local merge's tests pass, or after the forge reports a `push-mr` request merged. It runs only for an approved decision. It never runs for an escalated, abandoned, or unmerged job, and `/nitm:factory approve` only recovers a missing report, with no repeat of the merge, cleanup, or approval. It writes one short `factory/jobs/<id>/learn.md`, which proposes no change, one memory entry, or one small diff. Nothing is applied: an approved entry or diff is a separate later step. A later job reads `docs/agent-memory.md` (or the memory file an `AGENTS.md` pointer names) at intake, only for entries that match its request, as advice that never widens scope. Learn is off by default, and it is independent of Retro.
@@ -360,4 +360,5 @@ Bootstrap fills these project-local settings. Factory stops and asks when any va
 | FACTORY_REVIEW_LENSES | {{FACTORY_REVIEW_LENSES}} |
 | FACTORY_FEATURE_PATHS | {{FACTORY_FEATURE_PATHS}} |
 | MERGE_MODE | {{MERGE_MODE}} |
+| RETRO | off |
 | PREVIEW_MERGE | {{PREVIEW_MERGE}} |

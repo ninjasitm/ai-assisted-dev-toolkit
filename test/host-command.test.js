@@ -60,3 +60,29 @@ test('Windows pinned upgrade uses the trusted npx shim with reviewed arguments',
   cli.cmdUpgrade(cwd, { _: ['upgrade', '7.0.0'], dryRun: true, skipPath: ['folder with spaces/file.md'] }, deps);
   assert.ok(call[1].includes('"folder with spaces/file.md"'));
 });
+
+test('windows: an argument that could reach the shell is refused, a package folder path included', () => {
+  const { hostCommand } = require('../bin/host-command.js');
+  const bin = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'nitm-cmd-'));
+  const npm = require('node:path').join(bin, 'claude.cmd');
+  require('node:fs').writeFileSync(npm, '', { mode: 0o755 });
+  try {
+    for (const folder of ['C:\\x & calc', 'C:\\x^y', 'C:\\Program Files (x86)\\p', 'C:\\%TEMP%']) {
+      assert.throws(() => hostCommand(npm, ['plugin', 'marketplace', 'add', folder], {}, 'win32', __dirname), /Unsafe Windows command/, folder);
+    }
+  } finally { require('node:fs').rmSync(bin, { recursive: true, force: true }); }
+});
+
+test("windows: a --skip-path with quotes, &, |, %, ^ or a newline never reaches the shell", () => {
+  const { hostCommand } = require('../bin/host-command.js');
+  const fs = require('node:fs'), path = require('node:path');
+  const bin = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'nitm-cmd-'));
+  const npx = path.join(bin, 'npx.cmd');
+  fs.writeFileSync(npx, '', { mode: 0o755 });
+  try {
+    for (const value of ['a"b', "a'b", 'a&b', 'a|b', '%PATH%', 'a^b', 'a\nb', 'a\r\nb']) {
+      assert.throws(() => hostCommand(npx, ['--yes', 'pkg@7.0.0', 'patch', '--skip-path', value], {}, 'win32', __dirname),
+        /Unsafe Windows command/, JSON.stringify(value));
+    }
+  } finally { fs.rmSync(bin, { recursive: true, force: true }); }
+});

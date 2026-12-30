@@ -62,7 +62,7 @@ test('16.1 install scaffolds, then creates the roadmap, and registers no plugin'
   const f = toolkit(t);
   const r = f.cli('install', '--only', 'opencode');
   assert.equal(r.status, 0, r.out);
-  const scaffold = r.out.indexOf('Scaffold complete'), roadmap = r.out.indexOf('Roadmap (');
+  const scaffold = r.out.indexOf('Copied '), roadmap = r.out.indexOf('Roadmap (');
   assert.ok(r.out.includes('Engine verified'), r.out);
   assert.ok(scaffold >= 0 && roadmap > scaffold, r.out);
   noPlugin(read(f.config));
