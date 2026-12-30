@@ -226,14 +226,21 @@ test('a successful guided panel build hands off one install link, and -y only su
   assert.doesNotMatch(apply.out, /openchamber:\/\/|zip built/);
   const result = run(f, 'n\nn\n\n', ['patch'], options);
   assert.match(result.out, /Left for you:[\s\S]*Settings > Extensions > Add/);
-  assert.match(promptOf(result.out), /Factory panel zip built/);
-  const link = /\[Install the Factory panel\]\(openchamber:\/\/extensions\/install\?path=([^)]+)\)/.exec(promptOf(result.out));
+  const prompt = promptOf(result.out);
+  assert.match(prompt, /Factory panel zip built/);
+  const handoff = prompt.split('\n').find((line) => line.startsWith('Factory panel:'));
+  assert.ok(handoff, prompt);
+  const link = /\[Install the Factory panel\]\(openchamber:\/\/extensions\/install\?path=([^)]+)\)/.exec(handoff);
   assert.ok(link, result.out);
   const zip = decodeURIComponent(link[1]);
   t.after(() => fs.rmSync(path.dirname(zip), { recursive: true, force: true }));
   assert.equal(fs.readFileSync(zip).readUInt32LE(), 0x04034b50);
-  assert.match(promptOf(result.out), /node "\$SOURCE_ROOT\/bin\/cli\.js" factory panel --link/);
+  assert.match(handoff, /node "\$SOURCE_ROOT\/bin\/cli\.js" factory panel --link/);
   assert.deepEqual(fs.readdirSync(data), []);
+  assert.match(handoff, /\bif\b[^.]*\bfinal\b[^.]*\bdoctor\b[^.]*\bstill reports\b[^.]*\bmissing or out of date\b/i);
+  assert.match(handoff, /Suggestion: the Factory panel is/);
+  assert.match(handoff, /doctor (?:can't|cannot) run/);
+  assert.match(handoff, /\botherwise\b[^.]*\b(?:don't|do not) mention\b[^.]*\binstallation\b/i);
 });
 
 test('doctor suggests the missing Factory panel without changing its exit code', (t) => {
@@ -247,6 +254,49 @@ test('doctor suggests the missing Factory panel without changing its exit code',
   assert.match(after.out, /Suggestion: the Factory panel is missing[^\n]*factory panel/);
   assert.doesNotMatch(before.out, /Suggestion: the Factory panel/);
 });
+
+test('doctor suggests the missing Factory panel for a toolkit project below the checkout root', (t) => {
+  const f = fixture(t);
+  fs.mkdirSync(path.join(f.root, '.git'));
+  const data = path.join(f.home, 'openchamber data');
+  fs.mkdirSync(data);
+  const env = { ...ENV, OPENCHAMBER_DATA_DIR: data };
+  const patch = f.cli(['patch', '-y'], env);
+  assert.equal(patch.status, 0, patch.out);
+  assert.match(patch.out, /Optional, the Factory panel for OpenChamber/);
+  const current = f.cli(['doctor'], { ...env, STUB_PANEL_STATE: 'current' });
+  assert.doesNotMatch(current.out, /Suggestion: the Factory panel/);
+  const missing = f.cli(['doctor'], env);
+  assert.ok(missing.out.includes(`Checking checkout root: ${f.root}.`), missing.out);
+  assert.match(missing.out, /Suggestion: the Factory panel is missing[^\n]*factory panel/);
+});
+
+for (const damage of ['malformed', 'symlinked']) {
+  test(`doctor ignores ${damage} nested toolkit metadata for the optional panel suggestion`, (t) => {
+    const f = fixture(t);
+    fs.mkdirSync(path.join(f.root, '.git'));
+    const data = path.join(f.home, 'openchamber data');
+    fs.mkdirSync(data);
+    const env = { ...ENV, OPENCHAMBER_DATA_DIR: data };
+    assert.equal(f.cli(['patch', '-y'], env).status, 0);
+    const marker = path.join(f.project, '.toolkit-version');
+    const version = fs.readFileSync(marker);
+    fs.unlinkSync(marker);
+    const baseline = f.cli(['doctor'], env);
+    assert.equal(baseline.status, 0, baseline.out);
+    fs.writeFileSync(marker, version);
+    const config = path.join(f.project, '.nitm', 'toolkit.json');
+    if (damage === 'malformed') fs.writeFileSync(config, '{');
+    else {
+      // Junctions do not need symlink privileges in Windows CI.
+      fs.rmSync(config, { force: true });
+      fs.symlinkSync(f.home, config, 'junction');
+    }
+    const checked = f.cli(['doctor'], env);
+    assert.equal(checked.status, baseline.status, checked.out);
+    assert.equal(checked.out, baseline.out);
+  });
+}
 
 test('an older panel offers Reinstall, while a current panel needs no action', (t) => {
   const f = fixture(t);

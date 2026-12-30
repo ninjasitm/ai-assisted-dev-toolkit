@@ -41,7 +41,7 @@ func TestRetry(t *testing.T) {
 			now := time.Unix(0, 0)
 			var pauses []time.Duration
 			attempts := 0
-			got := retry(ctx, tt.budget, func() error {
+			got := retry(ctx, tt.budget, 250*time.Millisecond, func() error {
 				attempts++
 				if attempts > len(tt.errs) {
 					t.Fatal("unexpected rename attempt")
@@ -66,12 +66,31 @@ func TestRetry(t *testing.T) {
 func TestAlreadyCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := retry(ctx, time.Second, func() error {
+	err := retry(ctx, time.Second, 250*time.Millisecond, func() error {
 		t.Fatal("renamed after cancellation")
 		return nil
 	}, time.Now, pause)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v, want context.Canceled", err)
+	}
+}
+
+func TestRenameFindsBriefSharingGap(t *testing.T) {
+	start := time.Unix(0, 0)
+	now := start
+	denied := &os.LinkError{Op: "renameat", Old: "tmp", New: "settings", Err: syscall.Errno(5)}
+	err := retry(context.Background(), 2*time.Second, 20*time.Millisecond, func() error {
+		// The target is briefly free between readers, well within the budget.
+		if elapsed := now.Sub(start); elapsed >= 700*time.Millisecond && elapsed < 730*time.Millisecond {
+			return nil
+		}
+		return denied
+	}, func() time.Time { return now }, func(_ context.Context, delay time.Duration) bool {
+		now = now.Add(delay)
+		return true
+	})
+	if err != nil {
+		t.Fatalf("missed the sharing gap: %v", err)
 	}
 }
 

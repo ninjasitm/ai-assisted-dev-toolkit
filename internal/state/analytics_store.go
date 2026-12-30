@@ -215,7 +215,10 @@ func (s *Store) writeSettings(c settings) error {
 		if info, err := dir.Lstat(name); err == nil && (!info.Mode().IsRegular() || Redirects(info)) {
 			return ErrUnsafePath
 		}
-		err = filereplace.Rename(context.Background(), 500*time.Millisecond, func() error { return dir.Rename(tmp, name) })
+		// Windows readers can leave only a brief gap between open handles.
+		err = filereplace.RenameWithMaxDelay(context.Background(), 2*time.Second, 20*time.Millisecond, func() error {
+			return dir.Rename(tmp, name)
+		})
 		if err == nil {
 			err = syncAnalyticsRoot(dir)
 			if err == nil {
