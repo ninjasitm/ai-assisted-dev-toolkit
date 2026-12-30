@@ -317,6 +317,12 @@
           "title": "The views move into the hamburger menu at 768px and below instead of 1024px. The phone layout, which now starts at 832px, starts at the same width",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "\"Leave as is\" beside Apply fix on setup checklist items: the item moves to a list of what was left, for this project, and can be brought back there. It comes back by itself when what was found changes. Items that would stop something from working say so first",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     }
