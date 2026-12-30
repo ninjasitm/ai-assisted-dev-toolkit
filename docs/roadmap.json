@@ -829,6 +829,40 @@
           "stories": []
         }
       ]
+    },
+    {
+      "id": "I-21",
+      "title": "Create jobs automatically for features and bug fixes (planned for 7.1)",
+      "status": "planned",
+      "prds": [],
+      "trackerRefs": [],
+      "dependsOn": [],
+      "phases": [
+        {
+          "id": "P-1",
+          "title": "A project setting, Automatically create jobs for work (bug fixes, features), on by default where Factory is set up, also after an upgrade. Asking for a feature or a bug fix in a normal chat creates the job without asking and without a command. The agent says so in one line with the job's name. The setting is in the panel's Settings page and in the installer",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-2",
+          "title": "Plan, implement and implement-feature create jobs the same way, so all work shows up in the panel. An open job for the same work is continued instead of making a second one",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "A light route for small bug fixes: a failing test, the fix and one independent review, without spec or plan confirmation, so a job costs no more time than today's small-fix rule",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "No job for questions, research, reviews, docs, typos and version bumps, or when the person says to do it directly. A job never widens permissions: merging, pull requests and deployments follow the project's settings as before",
+          "dependsOn": [],
+          "stories": []
+        }
+      ]
     }
   ],
   "features": []
