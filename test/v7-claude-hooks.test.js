@@ -602,6 +602,18 @@ test('one waiter per chat: a newer one, the end of the chat or of Claude Code st
 
 // ---- finding the engine ----------------------------------------------------
 
+test('Claude resolves the recorded global mode without checking placeholderDocs on disk', async (t) => {
+  const { projectToolkit } = await import('../plugins/nitm-setup/lib/engine.mjs');
+  const f = setup(t, { engine: false });
+  const sharedVersion = '7.1.0';
+  f.put(path.join(f.home, '.local/state/nitm-ai-assisted-dev-toolkit/state.json'), JSON.stringify({ version: sharedVersion }));
+  fs.mkdirSync(path.join(f.repo, 'docs/examples.md'), { recursive: true });
+  f.put(path.join(f.repo, '.nitm/toolkit.json'), JSON.stringify({
+    hooks: true, mode: 'global', placeholderDocs: ['docs/examples.md'],
+  }));
+  assert.deepEqual(projectToolkit(f.repo, f.home), { global: true, version: sharedVersion });
+});
+
 test('the engine is chosen by version, system and digest, from the global install where the project uses it', async (t) => {
   const { findEngine } = await import('../plugins/nitm-setup/lib/engine.mjs');
   const f = setup(t, { engine: false });

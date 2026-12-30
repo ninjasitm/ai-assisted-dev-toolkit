@@ -119,6 +119,55 @@ test('facts: malformed toolkit configuration is not treated as an empty choice',
   }
 });
 
+test('facts: edited shipped skills and prompts keep per-job tokens, not project values', (t) => {
+  const root = project(t, { env: 'claude' });
+  const skill = '.agents/skills/writing-plans/SKILL.md';
+  const prompt = '.claude/prompt-snippets/implement-feature.md';
+  const edit = (rel, from, to) => {
+    const file = path.join(root, rel);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.ok(text.includes(from));
+    fs.writeFileSync(file, text.replace(from, to));
+  };
+  edit(skill, 'Run in a dedicated worktree. Save to ', 'After the review, save the plan to ');
+  edit(prompt, 'git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}"',
+    'git commit -m "feat({{SCOPE}}): {{DESCRIPTION}}" # one message per {{ISSUE_KEY}}');
+  fs.appendFileSync(path.join(root, skill), '\nProject port: {{DEV_PORT}}\n');
+  fs.appendFileSync(path.join(root, prompt), '\nProject branch: {{DEFAULT_BRANCH}}\n');
+  fs.appendFileSync(path.join(root, 'AGENTS.md'), '\nProject feature: {{FEATURE_NAME}}\n');
+
+  const tokens = setupFacts(root).files.placeholders;
+  const inFile = (rel) => tokens.filter(({ path }) => path === rel).map(({ name }) => name);
+  assert.deepEqual({ skill: inFile(skill), prompt: inFile(prompt) },
+    { skill: ['DEV_PORT'], prompt: ['DEFAULT_BRANCH'] });
+  assert.ok(inFile('AGENTS.md').includes('FEATURE_NAME'));
+});
+
+test('facts: placeholderDocs refuses non-file and unsafe paths', (t) => {
+  const root = project(t);
+  const file = path.join(root, '.nitm', 'toolkit.json');
+  fs.mkdirSync(path.join(root, 'examples.md'));
+  const invalid = ['AGENTS.md', [42], [''], ['*.md'], ['docs/?.md'], ['docs/[a-z].md'],
+    ['/AGENTS.md'], ['C:/AGENTS.md'], ['../AGENTS.md'], ['docs/../AGENTS.md'],
+    ['docs\\guide.md'], ['..\\guide.md'], ['examples.md']];
+  const accepted = invalid.filter((placeholderDocs) => {
+    fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
+    return setupFacts(root).selection.state !== 'unreadable';
+  });
+  assert.deepEqual(accepted, []);
+});
+
+test('doctor accepts 100 exact placeholderDocs paths and refuses 101', (t) => {
+  const root = project(t);
+  const file = path.join(root, '.nitm', 'toolkit.json');
+  const placeholderDocs = Array.from({ length: 100 }, (_, i) => `docs/guide-${i}.md`);
+  fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
+  assert.deepEqual(inspect(root).saved.placeholderDocs, placeholderDocs);
+  placeholderDocs.push('docs/one-too-many.md');
+  fs.writeFileSync(file, JSON.stringify({ placeholderDocs }));
+  assert.throws(() => inspect(root), /placeholderDocs/);
+});
+
 test('facts: only a plain Git config names the tracker', () => {
   const origin = '[remote "origin"]\n\turl = git@github.com:o/r.git\n';
   assert.equal(originUrl(`[core]\n\tbare = false\n${origin}`), 'git@github.com:o/r.git');

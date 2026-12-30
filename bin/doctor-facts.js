@@ -82,24 +82,28 @@ function examples(key, type) {
   });
 }
 
-function scanPlaceholderDetails(root, files, reader = createReader(root), unchecked = [], type = 'repo') {
+function scanPlaceholderDetails(root, files, reader = createReader(root), unchecked = [], type = 'repo', skipped = new Set()) {
   const found = [];
   for (const rel of files) {
     const key = toKey(rel);
-    if (key === 'DEPLOY.md' || /^(?:templates\/|\.agents\/skills\/factory\/templates\/)[^/]+\.template\.md$/.test(key) ||
+    if (skipped.has(key) || key === 'DEPLOY.md' || /^(?:templates\/|\.agents\/skills\/factory\/templates\/)[^/]+\.template\.md$/.test(key) ||
         type === 'monorepo' && /^(?:apps\/app-template\/(?:AGENTS|README)|packages\/package-template\/README)\.md$/.test(key)) continue;
     const state = reader.read(key);
     if (state.kind === 'unreadable') unchecked.push(rel);
     if (state.kind !== 'file') continue;
     const source = examples(key, type);
     const isPrompt = key.startsWith('.claude/prompt-snippets/');
+    const isShippedSkill = /^\.agents\/skills\//.test(key) &&
+      fs.existsSync(path.join(__dirname, '..', 'src', type, key));
+    const jobNames = key === '.claude/prompt-snippets/implement-feature.md' ? ['SCOPE', 'DESCRIPTION']
+      : key === '.claude/prompt-snippets/implement-fixes.md' ? ['SCOPE', 'FIX_DESCRIPTION'] : [];
     const names = new Set();
     for (const line of state.buf.toString('utf8').split(/\r?\n/)) {
       if (!line.includes('{{')) continue;
       const match = source.findIndex((ex) => ex.line === line || line.length <= 1024 && ex.mixed?.test(line));
       const kept = match < 0 ? [] : source.splice(match, 1)[0].kept;
       for (const [, name] of line.matchAll(placeholder())) {
-        if (isPrompt && runtimeNames.includes(name)) continue;
+        if ((isPrompt || isShippedSkill) && runtimeNames.includes(name) || jobNames.includes(name)) continue;
         const at = kept.indexOf(name);
         if (at < 0) names.add(name);
         else kept.splice(at, 1);
@@ -390,7 +394,7 @@ function inspect(cwd, flags = {}) {
     const picked = cli().resolveSelection(root, flags, config);
     const list = io.read(RETIRED_KEY);
     if (list.kind === 'unreadable') throw new Error(`${relevance.RETIRED_FILE} is not a regular file (${list.reason}). Fix or remove it; nothing was written.`);
-    return { ...picked, saved: cli().configFrom(config) || {},
+    return { ...picked, saved: cli().configFrom(config, root) || {},
       retired: relevance.parseRetired(list.kind === 'file' ? list.buf.toString('utf8') : null) };
   });
   const workspaces = {};
@@ -459,7 +463,7 @@ function inspect(cwd, flags = {}) {
       }
     }
   }
-  const placeholderDetails = scanPlaceholderDetails(root, [...new Set(files)], io, [], type);
+  const placeholderDetails = scanPlaceholderDetails(root, [...new Set(files)], io, [], type, new Set(saved.placeholderDocs || []));
   const placeholders = [...new Set(placeholderDetails.map((item) => path.normalize(item.path)))];
   const version = cli().toolkitVersionStatus(root, io);
   const stale = cli().findStale(root, type, view(io)).filter((rel) => env || sharedByAll(rel));

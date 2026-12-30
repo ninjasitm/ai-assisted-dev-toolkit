@@ -13,5 +13,12 @@
   "notNeeded": [
     "deploy.guide",
     "design.guide"
+  ],
+  "placeholderDocs": [
+    "AGENTS.md",
+    "README.md",
+    ".claude/rules-snippets/patterns.md",
+    ".claude/rules-snippets/project-context.md",
+    ".claude/rules-snippets/workflows.md"
   ]
 }

@@ -10,6 +10,15 @@ const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const server = require('../plugins/nitm-setup/server.js');
 const { hooksEnabled } = require('../bin/runtime-v7/hooks-config.cjs');
+const { hooksEnabled: claudeHooksEnabled } = require('../plugins/nitm-setup/lib/runtime-v7/hooks-config.cjs');
+
+test('runtime hooks do not check placeholderDocs against the filesystem', (t) => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-hooks-config-')));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  for (const dir of ['.git', '.nitm', 'docs/examples.md']) fs.mkdirSync(path.join(repo, dir), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.nitm/toolkit.json'), JSON.stringify({ hooks: true, placeholderDocs: ['docs/examples.md'] }));
+  assert.deepEqual([hooksEnabled(repo), claudeHooksEnabled(repo)], [true, true]);
+});
 
 test('a real Git linked worktree inherits the main checkout setting', (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'nitm-real-worktree-'));
