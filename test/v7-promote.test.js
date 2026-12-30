@@ -261,3 +261,257 @@ test('the trigger list covers the current plugin and matches the release instruc
   assert.deepEqual([...readme.matchAll(/"([a-z]+\.[a-z]+)": \{ "verdict"/g)].map((m) => m[1]), triggers);
   assert.match(readme, /all nine live results/);
 });
+
+test('signer accepts only a sealed unchanged review-timeout retry', async t => {
+  const { suiteRuns } = require('../scripts/v7-promote');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'retry-signer-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const previous = 'paid-20260101000000000-000001', rerun = 'paid-20260101000000000-000002';
+  const commit = 'c'.repeat(40), tree = 'd'.repeat(40), kit = 'b'.repeat(64);
+  const identity = { toolkit: kit, harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
+  const digest = sha256(JSON.stringify([...Object.values(identity), 'anthropic', 'opus']));
+  const attempts = [previous, rerun].map((run, i) => ({
+    identity, digest, replaces: i ? previous : null, retry: i ? 'review_timeout' : null,
+    cost: { usd: i ? 0.2 : 0.1, tokens: i ? 20 : 10, calls: 1 }, uncertain: 0, latched: null,
+    caps: { usd: 1, tokens: 100, calls: 5, ms: 60000 }, suiteCaps: { usd: 5, tokens: 100, calls: 5 }, ms: 200,
+  }));
+  const score = { verdict: 'NOT_RUN', stop: 'review_timeout', scored: { verdict: 'NOT_RUN', invalid: false, hard: [],
+    missing: [{ code: 'driver_error' }, { code: 'missing_required:thing' }], reliability: [{ code: 'final:state' }],
+    cost: { calls: 1, inputTokens: 5, outputTokens: 5, costUsd: 0.1, complete: false } },
+  observed: { fail: [], missing: [] } };
+  const model = 'claude-opus-5-6';
+  const jsonl = entries => entries.map(JSON.stringify).join('\n') + '\n';
+  const trace = (old, modelName = model) => {
+    const input = old ? 5 : 10, output = old ? 5 : 10, usd = old ? 0.1 : 0.2;
+    const data = { requestId: 'one', provider: 'anthropic', model: modelName };
+    return [{ type: 'run.started', data: { suiteDigest: digest, models: [`anthropic/${modelName}`] } },
+      { type: 'model.request', data }, { type: 'model.response', data: { ...data, inputTokens: input, outputTokens: output, costUsd: usd } },
+      { type: 'run.finished', data: { exit: old ? 1 : 0 } }];
+  };
+  const proxy = (old, modelName = model, returnedModel = modelName) => {
+    const input = old ? 5 : 10, output = old ? 5 : 10, usd = old ? 0.1 : 0.2;
+    const data = { requestId: 'one', provider: 'anthropic', model: modelName };
+    return [{ kind: 'model.received', ingress: 'entry' }, { kind: 'model.request', ...data, ingress: 'entry' },
+      { kind: 'model.response', ...data, ingress: 'entry', status: 200, outcome: 'ok',
+        reservation: 'settled', returnedModel, inputTokens: input, outputTokens: output, costUsd: usd }];
+  };
+  function seal(run, attempt, extra = {}, omit = []) {
+    const old = run === previous;
+    const files = {
+      'private/identity.json': JSON.stringify({ schema: 1, run, mode: 'paid', case: 'case-one', tier: 'opus',
+        repeat: 1, toolkit: { version: '7.0.0', commit, digest: kit } }),
+      'private/attempt.json': JSON.stringify(attempt),
+      'private/score.json': JSON.stringify(old ? score : { verdict: 'PASS', scored: { verdict: 'PASS', invalid: false, hard: [], missing: [], reliability: [],
+        cost: { calls: 1, inputTokens: 10, outputTokens: 10, costUsd: 0.2, complete: true } }, observed: { fail: [], missing: [] } }),
+      ...(old ? { 'private/observer-gaps.json': '["review_timeout"]' } : {}),
+      'private/trace.jsonl': jsonl(trace(old)),
+      'private/trace.sidecar.json': JSON.stringify({ schema: 1, run, cell: { id: run, case: 'case-one', tier: 'opus', repeat: 1 },
+        rejected: [], findings: old ? ['driver_error'] : [] }),
+      'private/proxy.jsonl': jsonl(proxy(old)),
+      ...extra,
+    };
+    for (const name of omit) delete files[name];
+    const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b)).map(([name, bytes]) => {
+      write(path.join(root, 'runs', run, name), bytes);
+      return { path: name, bytes: Buffer.byteLength(bytes), sha256: sha256(bytes) };
+    });
+    const manifest = JSON.stringify({ schemaVersion: 1, run, files: entries });
+    write(path.join(root, 'runs', run, 'evidence.json'), manifest);
+    return sha256(manifest);
+  }
+  function run({ edit = text => text, extra = {}, omit = [], freshExtra = {}, freshOmit = [], second = false } = {}) {
+    const before = seal(previous, attempts[0], extra, omit), after = seal(rerun, attempts[1], freshExtra, freshOmit);
+    let report = `PASS: 0 FAIL, 0 NOT_RUN, 1 PASS, 0 suite problems; no action
+Evidence digest ${'a'.repeat(64)}.
+Toolkit under test: 7.0.0, commit ${commit}, clean checkout, package digest ${kit}, engine fixture, tree ${tree}.
+## Suite problems
+- none
+## Runs
+| Verdict | Case | Tier | Repeat | Mode | First divergence | Page |
+| --- | --- | --- | --- | --- | --- | --- |
+| PASS | case-one | opus | 1 | paid | - | [page](${rerun}.md) |
+Approval rule: test
+## Cells
+| Case | Tier | Repeat | Mode | Toolkit | Harness | Inputs | Matcher | Commit | Run | Replaces | Fix | Reviewed by | Evidence SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| case-one | opus | 1 | paid | ${Object.values(identity).join(' | ')} | ${commit} | ${rerun} | ${previous} | - | - | ${after} |
+## Replaced attempts
+- case-one opus #1: NOT_RUN, run ${previous}, inputs ${identity.inputs}, matcher ${identity.matcher}, evidence ${before}
+## Review timeout retries
+| Previous | Rerun | USD | Tokens | Calls |
+| --- | --- | --- | --- | --- |
+| ${previous} | ${rerun} | 0.1 | 10 | 1 |
+## Retry run costs
+| Rerun | USD | Tokens | Calls |
+| --- | --- | --- | --- |
+| ${rerun} | 0.2 | 20 | 1 |
+## Approval audit
+| Run | Granted | Right | Audit SHA-256 |
+| --- | --- | --- | --- |
+| ${previous} | 0 | 0 | - |
+| ${rerun} | 0 | 0 | - |
+## Coverage
+| Budget | Cap | Actual |
+| --- | --- | --- |
+| usd | 5 | 0.3 |
+| tokens | 100 | 30 |
+| ms | 60000 | - |
+| calls | 5 | 2 |
+`;
+    if (second) {
+      const old2 = 'paid-20260101000000000-000003', new2 = 'paid-20260101000000000-000004';
+      function clone(from, to) {
+        const dir = path.join(root, 'runs', from);
+        const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'evidence.json')));
+        for (const entry of manifest.files) {
+          const source = fs.readFileSync(path.join(dir, entry.path), 'utf8');
+          const bytes = source.replaceAll(from, to).replaceAll(previous, old2).replaceAll('case-one', 'case-two');
+          write(path.join(root, 'runs', to, entry.path), bytes);
+          entry.bytes = Buffer.byteLength(bytes); entry.sha256 = sha256(bytes);
+        }
+        manifest.run = to;
+        const bytes = JSON.stringify(manifest);
+        write(path.join(root, 'runs', to, 'evidence.json'), bytes);
+        return sha256(bytes);
+      }
+      const before2 = clone(previous, old2), after2 = clone(rerun, new2);
+      report = report.replace('1 PASS, 0 suite problems', '2 PASS, 0 suite problems')
+        .replace('Approval rule: test', `| PASS | case-two | opus | 1 | paid | - | [page](${new2}.md) |\nApproval rule: test`)
+        .replace('## Replaced attempts', `| case-two | opus | 1 | paid | ${Object.values(identity).join(' | ')} | ${commit} | ${new2} | ${old2} | - | - | ${after2} |\n## Replaced attempts`)
+        .replace('## Review timeout retries', `- case-two opus #1: NOT_RUN, run ${old2}, inputs ${identity.inputs}, matcher ${identity.matcher}, evidence ${before2}\n## Review timeout retries`)
+        .replace('## Retry run costs', `| ${old2} | ${new2} | 0.1 | 10 | 1 |\n## Retry run costs`)
+        .replace('## Approval audit', `| ${new2} | 0.2 | 20 | 1 |\n## Approval audit`)
+        .replace('## Coverage', `| ${old2} | 0 | 0 | - |\n| ${new2} | 0 | 0 | - |\n## Coverage`)
+        .replace('| usd | 5 | 0.3 |', '| usd | 5 | 0.6 |')
+        .replace('| tokens | 100 | 30 |', '| tokens | 100 | 60 |')
+        .replace('| calls | 5 | 2 |', '| calls | 5 | 4 |');
+    }
+    const file = path.join(root, 'suite.md');
+    write(file, edit(report));
+    return suiteRuns(file, 'paid', '7.0.0', commit, tree, root);
+  }
+  assert.doesNotThrow(run);
+  assert.doesNotThrow(() => run({ second: true }));
+  assert.doesNotThrow(() => run({ edit: s => s.replace('| usd | 5 | 0.3 |', '| usd | 5 | 3e-1 |') }));
+  const ordinary = s => s.replace('case-one opus #1: NOT_RUN', 'case-one opus #1: PASS')
+    .replace(/## Review timeout retries\n[\s\S]*?(?=## Approval audit)/, '');
+  attempts[1].retry = null;
+  assert.throws(() => run({ edit: ordinary }), /verdict does not match/);
+  score.verdict = 'PASS';
+  assert.doesNotThrow(() => run({ edit: ordinary }));
+  assert.throws(() => run({ edit: ordinary, omit: ['private/attempt.json', 'private/score.json'] }), /Missing sealed score/);
+  score.verdict = 'NOT_RUN';
+  attempts[1].retry = 'review_timeout';
+  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000004 | 0.2 | 20 | 1 |\n', '') }));
+  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000003 | paid-20260101000000000-000004 |', `| ${previous} | ${rerun} |`) }));
+  const mutations = [
+    ['changed cell digest', () => { attempts[1].digest = 'a'.repeat(64); }],
+    ['changed input identity', () => { attempts[1].identity = { ...identity, inputs: '1'.repeat(64) }; }],
+    ['earlier predecessor', () => { attempts[0].replaces = 'paid-20260101000000000-000003'; }],
+    ['earlier retry', () => { attempts[0].retry = 'review_timeout'; }],
+    ['no retry marker', () => { attempts[1].retry = null; }],
+    ['uncertain spend', () => { attempts[0].uncertain = 1; }],
+    ['latched cap', () => { attempts[0].latched = 'over_cap'; }],
+    ['over per-run cap', () => { attempts[0].caps.usd = 0.01; }],
+    ['over time cap', () => { attempts[0].ms = 60001; }],
+    ['negative amount', () => { attempts[1].cost.usd = -1; }],
+    ['hard failure', () => { score.scored.hard.push({ code: 'failed' }); }],
+    ['invalid score', () => { score.scored.invalid = true; }],
+    ['non-timeout scoring gap', () => { score.scored.missing.push({ code: 'missing_model_response' }); }],
+    ['missing timeout driver error', () => { score.scored.missing = []; }],
+    ['observer failure', () => { score.observed.fail.push('bad'); }],
+    ['other missing evidence', () => { score.observed.missing.push('evidence-gap'); }],
+    ['other reliability failure', () => { score.scored.reliability.push({ code: 'budget_exceeded' }); }],
+    ['wrong stop', () => { score.stop = 'tool_unfinished'; }],
+  ];
+  const originalAttempts = structuredClone(attempts), originalScore = structuredClone(score);
+  for (const [label, mutate] of mutations) {
+    mutate();
+    assert.throws(() => run(), undefined, label);
+    attempts.splice(0, 2, ...structuredClone(originalAttempts));
+    Object.assign(score, structuredClone(originalScore));
+  }
+  const edits = [
+    ['previous cost omitted', s => s.replace('| usd | 5 | 0.3 |', '| usd | 5 | 0.2 |')],
+    ['cap changed', s => s.replace('| usd | 5 | 0.3 |', '| usd | 6 | 0.3 |')],
+    ['previous cost misstated', s => s.replace(`| ${previous} | ${rerun} | 0.1 |`, `| ${previous} | ${rerun} | 0.2 |`)],
+    ['rerun cost misstated', s => s.replace(`| ${rerun} | 0.2 | 20 | 1 |`, `| ${rerun} | 0.1 | 20 | 1 |`)],
+    ['multiple attempts for same cell', s => s.replace('## Review timeout retries', `- case-one opus #1: PASS, run paid-20260101000000000-000003, inputs ${identity.inputs}, matcher ${identity.matcher}, evidence ${'a'.repeat(64)}\n## Review timeout retries`)],
+    ['missing retry table', s => s.replace('## Review timeout retries', '## Other')],
+    ['mislabeled NOT_RUN', s => s.replace('case-one opus #1: NOT_RUN', 'case-one opus #1: PASS')],
+    ['changed history inputs', s => s.replace(`inputs ${identity.inputs}`, `inputs ${'1'.repeat(64)}`)],
+  ];
+  for (const [label, edit] of edits) assert.throws(() => run({ edit }), undefined, label);
+  const traces = [
+    { type: 'tests.finished', data: { outcome: 'fail' } },
+    { type: 'check.verdict', data: { verdict: 'CHANGES' } },
+    { type: 'check.verdict', data: { verdict: 'ESCALATE' } },
+  ];
+  for (const event of traces) {
+    const trace = [{ type: 'run.started', data: { suiteDigest: digest } }, event, { type: 'run.finished', data: { exit: 1 } }];
+    assert.throws(() => run({ extra: { 'private/trace.jsonl': trace.map(JSON.stringify).join('\n') + '\n' } }));
+  }
+  assert.throws(() => run({ extra: { 'private/observer-gaps.json': '["review_timeout","tool_unfinished"]' } }));
+  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"kill"}\n' } }));
+  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"refused"}\n' } }));
+  assert.throws(() => run({ extra: { 'private/proxy.jsonl': '{"kind":"model.received","ingress":1}\n' } }));
+  assert.throws(() => run({ extra: { 'private/score.json': '{}' } }));
+  await t.test('hidden sealed replacement history is refused', () => {
+    const conceal = s => s.replace(`| ${rerun} | ${previous} |`, `| ${rerun} | - |`)
+      .replace(/## Replaced attempts\n[\s\S]*?(?=## Approval audit)/, '## Replaced attempts\n- none\n')
+      .replace(`| ${previous} | 0 | 0 | - |\n`, '');
+    assert.throws(() => run({ edit: conceal }));
+    assert.throws(() => run({ edit: conceal, freshOmit: ['private/attempt.json'] }));
+  });
+  await t.test('retry run costs table is required', () => {
+    assert.throws(() => run({ edit: s => s.replace(/## Retry run costs\n[\s\S]*?(?=## Approval audit)/, '') }));
+  });
+  await t.test('the same routed model and matching digest are accepted', () => {
+    const routedDigest = sha256(JSON.stringify([...Object.values(identity), 'openrouter', 'opus']));
+    const routed = 'anthropic/claude-opus-5.6';
+    const oldTrace = trace(true, routed), newTrace = trace(false, routed);
+    oldTrace[0].data.suiteDigest = routedDigest; newTrace[0].data.suiteDigest = routedDigest;
+    attempts[0].digest = attempts[1].digest = routedDigest;
+    try {
+      assert.doesNotThrow(() => run({
+        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routed, 'anthropic/claude-opus-5.6-20261221')) },
+        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routed, 'anthropic/claude-opus-5.6-20261221')) },
+      }));
+      assert.throws(() => run({
+        extra: { 'private/trace.jsonl': jsonl(oldTrace), 'private/proxy.jsonl': jsonl(proxy(true, routed, 'anthropic/claude-opus-5.6-20261221')) },
+        freshExtra: { 'private/trace.jsonl': jsonl(newTrace), 'private/proxy.jsonl': jsonl(proxy(false, routed, 'anthropic/claude-opus-5.6-20261222')) },
+      }));
+    } finally { attempts[0].digest = attempts[1].digest = digest; }
+  });
+  await t.test('both trace sidecars must be sealed', () => {
+    assert.throws(() => run({ omit: ['private/trace.sidecar.json'] }));
+    assert.throws(() => run({ freshOmit: ['private/trace.sidecar.json'] }));
+  });
+  await t.test('actual returned models must match the approved route', () => {
+    const wrong = proxy(true); wrong[2].returnedModel = 'claude-other';
+    assert.throws(() => run({ extra: { 'private/proxy.jsonl': jsonl(wrong) } }));
+    const missing = proxy(false); delete missing[2].returnedModel;
+    assert.throws(() => run({ freshExtra: { 'private/proxy.jsonl': jsonl(missing) } }));
+  });
+  await t.test('rerun score and trace billing are independently verified', () => {
+    for (const freshOmit of [['private/score.json'], ['private/trace.jsonl'], ['private/proxy.jsonl']]) {
+      assert.throws(() => run({ freshOmit }));
+    }
+    assert.throws(() => run({ freshExtra: { 'private/score.json': '{"verdict":"FAIL"}' } }));
+    assert.throws(() => run({ freshExtra: { 'private/trace.jsonl': '' } }));
+    assert.throws(() => run({ freshExtra: { 'private/proxy.jsonl': '' } }));
+    const wrongModel = 'claude-other';
+    assert.throws(() => run({ freshExtra: { 'private/trace.jsonl': jsonl(trace(false, wrongModel)),
+      'private/proxy.jsonl': jsonl(proxy(false, wrongModel)) } }));
+    const badTrace = trace(false); badTrace[2].data.costUsd = 0.3;
+    assert.throws(() => run({ freshExtra: { 'private/trace.jsonl': jsonl(badTrace) } }));
+    const badProxy = proxy(false); badProxy[2].costUsd = 0.3;
+    assert.throws(() => run({ freshExtra: { 'private/proxy.jsonl': jsonl(badProxy) } }));
+    const zeroCalls = proxy(false).slice(0, 1);
+    assert.throws(() => run({ freshExtra: { 'private/proxy.jsonl': jsonl(zeroCalls) } }));
+    const wrongOldTrace = trace(true); wrongOldTrace[2].data.inputTokens = 6;
+    assert.throws(() => run({ extra: { 'private/trace.jsonl': jsonl(wrongOldTrace) } }));
+    const wrongScore = structuredClone(score); wrongScore.scored.cost.costUsd = 0.2;
+    assert.throws(() => run({ extra: { 'private/score.json': JSON.stringify(wrongScore) } }));
+  });
+});

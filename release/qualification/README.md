@@ -62,7 +62,7 @@ When sealed evidence leaves a v6 result unobserved and v7 strictly passes, the c
 
 A FAIL report for the same content in the report directory blocks signing. That only holds while the reports are kept there; whoever holds the key is trusted.
 
-Known limit: until the runner retains matcher-gap rerun approvals in evidence, a suite containing a replaced NOT_RUN cannot be signed; repeat it as a new suite.
+The signer requires sealed attempt history for every paid run. It permits one unchanged paid rerun per cell after a review timeout only when the sealed evidence shows a clean timeout, unchanged identity and accounted costs within the caps. Both attempts and their audit evidence must be retained. Other replaced NOT_RUN results, including matcher-gap reruns without retained approval evidence, cannot be signed.
 
 Signing verifies what was retained, not whether a human judged an approval correctly or whether the runner captured every event and grant. The signer trusts the runner for those observations, suite scoring and the comparison verdict. CI has no private evidence or key; `proof` checks the signed record, including the comparison digest, against the inventories and policy at that commit.
 

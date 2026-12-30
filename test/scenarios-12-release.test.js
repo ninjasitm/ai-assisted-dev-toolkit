@@ -42,6 +42,18 @@ function write(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, data);
 }
+function replacementHistory(f, report, prior) {
+  const dir = path.join(f.evidence, 'runs', 'paid-20260101000000000-000000');
+  const manifestFile = path.join(dir, 'evidence.json'), old = fs.readFileSync(manifestFile);
+  const manifest = JSON.parse(old), file = path.join(dir, 'private/attempt.json');
+  const attempt = JSON.parse(fs.readFileSync(file));
+  attempt.replaces = prior;
+  fs.writeFileSync(file, JSON.stringify(attempt));
+  const bytes = fs.readFileSync(file), entry = manifest.files.find(x => x.path === 'private/attempt.json');
+  entry.bytes = bytes.length; entry.sha256 = sha256(bytes);
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  return report.replace(sha256(old), sha256(fs.readFileSync(manifestFile)));
+}
 function commit(dir, message) {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', message);
@@ -393,13 +405,24 @@ test('CI proof refuses an absent or wrong external issuer fingerprint', signing,
 });
 
 test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', signing, t => {
-  const f = evaluated(t);
+  const f = evaluated(t); f.signIt();
+  const prior = 'prior-20260101000000000-000001';
+  const dir = path.join(f.evidence, 'runs', prior);
+  fs.cpSync(path.join(f.evidence, 'runs', 'paid-20260101000000000-000000'), dir, { recursive: true });
+  const manifestFile = path.join(dir, 'evidence.json'), manifest = JSON.parse(fs.readFileSync(manifestFile));
+  manifest.run = prior;
+  const identityFile = path.join(dir, 'private/identity.json'), identity = JSON.parse(fs.readFileSync(identityFile));
+  identity.run = prior; fs.writeFileSync(identityFile, JSON.stringify(identity));
+  const bytes = fs.readFileSync(identityFile), entry = manifest.files.find(x => x.path === 'private/identity.json');
+  entry.bytes = bytes.length; entry.sha256 = sha256(bytes);
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
   const edit = text => text
     .replace('| paid-20260101000000000-000001 | 0 | 0 | - |',
-      '| paid-20260101000000000-000001 | 0 | 0 | - |\n| scripted-20260101000000000-000001 | 0 | 0 | - |')
-    .replace('| paid-20260101000000000-000000 | - | - | - |', '| paid-20260101000000000-000000 | scripted-20260101000000000-000001 | - | - |')
-    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: NOT_RUN, run scripted-20260101000000000-000001, inputs ${'e'.repeat(64)}, matcher ${'f'.repeat(64)}, evidence 70506f77e00be8a7b8c51741e2a4505e15558e0ff8fbde4fd3ea4d36c1eecf20`);
-  assert.throws(() => f.signIt({ edit }), /matcher|approval|gap/i);
+      `| paid-20260101000000000-000001 | 0 | 0 | - |\n| ${prior} | 0 | 0 | - |`)
+    .replace('| paid-20260101000000000-000000 | - | - | - |', `| paid-20260101000000000-000000 | ${prior} | - | - |`)
+    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: NOT_RUN, run ${prior}, inputs ${'e'.repeat(64)}, matcher ${'f'.repeat(64)}, evidence ${sha256(fs.readFileSync(manifestFile))}`);
+  fs.writeFileSync(f.report, replacementHistory(f, edit(fs.readFileSync(f.report, 'utf8')), prior));
+  assert.throws(() => f.signExisting(), /retry|timeout/i);
 });
 
 test('replaced PASS evidence must identify the same cell and mode', signing, t => {
@@ -416,6 +439,10 @@ test('replaced PASS evidence must identify the same cell and mode', signing, t =
   const initialEntry = initialManifest.files.find(x => x.path === 'private/identity.json');
   const initialBytes = fs.readFileSync(initialIdentityFile);
   initialEntry.bytes = initialBytes.length; initialEntry.sha256 = sha256(initialBytes);
+  const score = JSON.stringify({ verdict: 'PASS' });
+  write(path.join(dir, 'private/score.json'), score);
+  initialManifest.files.push({ path: 'private/score.json', bytes: Buffer.byteLength(score), sha256: sha256(score) });
+  initialManifest.files.sort((a, b) => a.path.localeCompare(b.path));
   fs.writeFileSync(manifestFile, JSON.stringify(initialManifest));
   const oldDigest = sha256(fs.readFileSync(manifestFile));
   const report = fs.readFileSync(f.report, 'utf8')
@@ -423,7 +450,7 @@ test('replaced PASS evidence must identify the same cell and mode', signing, t =
       `| paid-20260101000000000-000001 | 0 | 0 | - |\n| ${run} | 0 | 0 | - |`)
     .replace('| paid-20260101000000000-000000 | - | - | - |', `| paid-20260101000000000-000000 | ${run} | - | - |`)
     .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: PASS, run ${run}, inputs ${'e'.repeat(64)}, matcher ${'f'.repeat(64)}, evidence ${oldDigest}`);
-  fs.writeFileSync(f.report, report);
+  fs.writeFileSync(f.report, replacementHistory(f, report, run));
   assert.throws(() => f.signExisting(), /identity|provenance/i);
   const identityFile = path.join(dir, 'private/identity.json');
   const identity = JSON.parse(fs.readFileSync(identityFile));
@@ -434,7 +461,7 @@ test('replaced PASS evidence must identify the same cell and mode', signing, t =
   const bytes = fs.readFileSync(identityFile);
   entry.bytes = bytes.length; entry.sha256 = sha256(bytes);
   fs.writeFileSync(manifestFile, JSON.stringify(manifest));
-  fs.writeFileSync(f.report, report.replace(oldDigest, sha256(fs.readFileSync(manifestFile))));
+  fs.writeFileSync(f.report, fs.readFileSync(f.report, 'utf8').replace(oldDigest, sha256(fs.readFileSync(manifestFile))));
   assert.doesNotThrow(() => f.signExisting());
 });
 

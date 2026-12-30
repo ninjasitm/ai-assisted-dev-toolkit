@@ -300,6 +300,129 @@ function checkAudit(root, run, granted, right, digest) {
     saved.approvals.every((_, i) => marked.marks[i + 1] === 'right'), refuse);
 }
 
+function sealed(root, run, name) {
+  const prefix = `runs/${run}/`;
+  const manifest = strictJson(evidenceFile(root, `${prefix}evidence.json`).toString('utf8'));
+  need(manifest.files.some(entry => entry.path === `private/${name}`), `Missing sealed ${name} for ${run}.`);
+  return evidenceFile(root, `${prefix}private/${name}`).toString('utf8');
+}
+
+const amount = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+const reportAmount = s => /^(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(s) && amount(Number(s));
+const closeAmount = (a, b) => Math.abs(a - b) <= 1e-10 * Math.max(1, Math.abs(a), Math.abs(b));
+
+function attempt(root, run) {
+  const a = strictJson(sealed(root, run, 'attempt.json'));
+  keys(a, ['identity', 'digest', 'replaces', 'retry', 'cost', 'uncertain', 'latched', 'caps', 'suiteCaps', 'ms'], 'Sealed attempt');
+  keys(a.identity, ['toolkit', 'harness', 'inputs', 'matcher'], 'Attempt identity');
+  keys(a.cost, ['usd', 'tokens', 'calls'], 'Attempt cost');
+  need(Object.values(a.identity).every(v => hex(v, 64)) && hex(a.digest, 64) &&
+    Object.values(a.cost).every(amount) && Number.isSafeInteger(a.cost.tokens) && Number.isSafeInteger(a.cost.calls) &&
+    a.uncertain === 0 && a.latched === null && amount(a.ms) &&
+    ['usd', 'tokens', 'calls', 'ms'].every(k => amount(a.caps?.[k])) &&
+    ['usd', 'tokens', 'calls'].every(k => amount(a.suiteCaps?.[k]) && a.cost[k] <= a.caps[k]) &&
+    a.ms <= a.caps.ms, `Invalid, over-cap or uncertain sealed attempt for ${run}.`);
+  return a;
+}
+
+function checkTimeout(root, previous, next, cell, row) {
+  const old = attempt(root, previous), fresh = attempt(root, next);
+  const fields = ['toolkit', 'harness', 'inputs', 'matcher'];
+  need(old.replaces === null && old.retry === null && fresh.replaces === previous && fresh.retry === 'review_timeout' &&
+    fields.every((k, i) => old.identity[k] === fresh.identity[k] && fresh.identity[k] === row[i + 4]) &&
+    old.digest === fresh.digest, `Retry identity or history changed for ${cell}.`);
+  const tier = row[1];
+  const provider = ['anthropic', 'openrouter'].find(p => sha256(JSON.stringify([...fields.map(k => old.identity[k]), p, tier])) === old.digest);
+  need(provider, `Retry provider or cell digest changed for ${cell}.`);
+  const score = strictJson(sealed(root, previous, 'score.json'));
+  const gaps = strictJson(sealed(root, previous, 'observer-gaps.json'));
+  need(JSON.stringify(gaps) === '["review_timeout"]' && score.verdict === 'NOT_RUN' && score.stop === 'review_timeout' &&
+    score.scored?.verdict === 'NOT_RUN' && score.scored.invalid === false &&
+    Array.isArray(score.scored.hard) && !score.scored.hard.length &&
+    Array.isArray(score.scored.missing) && score.scored.missing.some(x => x?.code === 'driver_error') &&
+    score.scored.missing.every(x => x && (x.code === 'driver_error' || /^missing_required:[A-Za-z0-9._-]+$/.test(x.code))) &&
+    Array.isArray(score.scored.reliability) && score.scored.reliability.every(x => x && x.code === 'final:state') &&
+    Array.isArray(score.observed?.fail) && !score.observed.fail.length &&
+    Array.isArray(score.observed.missing) && score.observed.missing.every(x => ['not-finished', 'not-waiting'].includes(x)),
+  `Retry score or observer gaps are unsafe for ${cell}.`);
+  const nextScore = strictJson(sealed(root, next, 'score.json'));
+  need(nextScore.verdict === 'PASS' && nextScore.scored?.verdict === 'PASS' && nextScore.scored.invalid === false &&
+    Array.isArray(nextScore.scored.hard) && !nextScore.scored.hard.length &&
+    Array.isArray(nextScore.observed?.fail) && !nextScore.observed.fail.length &&
+    Array.isArray(nextScore.observed.missing) && !nextScore.observed.missing.length,
+  `Retry score is not a clean PASS for ${cell}.`);
+  function traffic(run, saved, scored, prior, expectedModel) {
+    const lines = name => sealed(root, run, name).split('\n').filter(Boolean).map(strictJson);
+    const trace = lines('trace.jsonl');
+    const sidecar = strictJson(sealed(root, run, 'trace.sidecar.json'));
+    need(sidecar.schema === 1 && sidecar.run === run && sidecar.cell?.id === run &&
+      sidecar.cell.case === row[0] && sidecar.cell.tier === row[1] && sidecar.cell.repeat === Number(row[2]) &&
+      Array.isArray(sidecar.rejected) && Array.isArray(sidecar.findings), `Invalid retry trace sidecar for ${cell}.`);
+    const modelName = trace[0]?.data?.models?.[0];
+    const pinned = typeof modelName === 'string' && modelName.startsWith('anthropic/') ? modelName.slice('anthropic/'.length) : '';
+    // Canonical OpenRouter aliases must track evals/live/paid.js.
+    const aliases = {
+      'anthropic/claude-haiku-5.5': 'anthropic/claude-haiku-5.5-20261007',
+      'anthropic/claude-sonnet-5.6': 'anthropic/claude-sonnet-5.6-20261221',
+      'anthropic/claude-opus-5.6': 'anthropic/claude-opus-5.6-20261221',
+    };
+    need(trace[0]?.type === 'run.started' && trace[0].data?.suiteDigest === saved.digest &&
+      Array.isArray(trace[0].data.models) && trace[0].data.models.length === 1 &&
+      (provider === 'anthropic' ? /^[A-Za-z0-9._-]+$/.test(pinned) : /^anthropic\/[A-Za-z0-9._-]+$/.test(pinned)) &&
+      (!expectedModel || pinned === expectedModel) &&
+      trace.at(-1)?.type === 'run.finished' && trace.at(-1).data?.exit === (prior ? 1 : 0) &&
+      trace.every(e => !(prior && e.type === 'tests.finished' && e.data?.outcome === 'fail') &&
+        !(prior && e.type === 'check.verdict' && ['CHANGES', 'ESCALATE'].includes(e.data?.verdict))),
+    `Failed check or incomplete trace in retry evidence for ${cell}.`);
+    const requests = new Map(), responses = new Map(), arrivals = new Set();
+    let nanoUsd = 0, inputTokens = 0, outputTokens = 0, usd = 0;
+    for (const e of lines('proxy.jsonl')) {
+      if (e.kind === 'model.received') {
+        need(e.ingress && !arrivals.has(e.ingress), `Invalid proxy arrival for ${cell}.`);
+        arrivals.add(e.ingress);
+      } else if (e.kind === 'model.request') {
+        need(e.provider === 'anthropic' && e.model === pinned && e.requestId && arrivals.delete(e.ingress) && !requests.has(e.requestId), `Invalid proxy request for ${cell}.`);
+        requests.set(e.requestId, e.ingress);
+      } else if (e.kind === 'model.response') {
+        need(requests.has(e.requestId) && requests.get(e.requestId) === e.ingress && !responses.has(e.requestId) &&
+          e.provider === 'anthropic' && e.model === pinned &&
+          (e.returnedModel === pinned || (provider === 'openrouter' && aliases[pinned] && e.returnedModel === aliases[pinned])) &&
+          e.status === 200 && e.outcome === 'ok' && e.reservation === 'settled' &&
+          [e.inputTokens, e.outputTokens].every(n => Number.isSafeInteger(n) && n >= 0) && amount(e.costUsd),
+        `Unsettled proxy response for ${cell}.`);
+        responses.set(e.requestId, e);
+        nanoUsd += Math.ceil(e.costUsd * 1e9 - 1e-6);
+        inputTokens += e.inputTokens; outputTokens += e.outputTokens; usd += e.costUsd;
+      } else need(false, `Unsafe proxy event for ${cell}.`);
+    }
+    need(!arrivals.size && requests.size > 0 && requests.size === responses.size && requests.size === saved.cost.calls &&
+      inputTokens + outputTokens === saved.cost.tokens && nanoUsd === Math.round(saved.cost.usd * 1e9) &&
+      scored.cost?.calls === responses.size && scored.cost.inputTokens === inputTokens &&
+      scored.cost.outputTokens === outputTokens && amount(scored.cost.costUsd) && closeAmount(scored.cost.costUsd, usd) &&
+      (prior || scored.cost.complete === true), `Retry proxy costs do not match for ${cell}.`);
+    const seenRequests = new Set(), seenResponses = new Set();
+    for (const event of trace) {
+      if (!['model.request', 'model.response'].includes(event.type)) continue;
+      const d = event.data, reply = responses.get(d?.requestId);
+      need(reply && d.provider === 'anthropic' && d.model === pinned, `Retry trace model differs for ${cell}.`);
+      if (event.type === 'model.request') {
+        need(!seenRequests.has(d.requestId), `Duplicate retry trace request for ${cell}.`);
+        seenRequests.add(d.requestId);
+      } else {
+        need(seenRequests.has(d.requestId) && !seenResponses.has(d.requestId) &&
+          d.inputTokens === reply.inputTokens && d.outputTokens === reply.outputTokens && d.costUsd === reply.costUsd,
+        `Retry trace billing differs for ${cell}.`);
+        seenResponses.add(d.requestId);
+      }
+    }
+    need(seenRequests.size === requests.size && seenResponses.size === responses.size, `Missing retry trace model traffic for ${cell}.`);
+    return pinned;
+  }
+  const pinned = traffic(previous, old, score.scored, true);
+  traffic(next, fresh, nextScore.scored, false, pinned);
+  return old.cost;
+}
+
 function suiteRuns(file, mode, version, commit, tree, state) {
   let report;
   try { report = fs.readFileSync(file); } catch { throw new Error(`Cannot read the ${mode} report. Keep the suite report and try again.`); }
@@ -333,6 +456,8 @@ function suiteRuns(file, mode, version, commit, tree, state) {
   }
   const seen = new Map();
   const current = new Map();
+  const rows = new Map();
+  const currentAttempts = new Map();
   const details = new Map();
   const recordRun = (run, digest) => {
     need(runId.test(run) && !seen.has(run) && hex(digest, 64), `Missing or invalid evidence for run ${run}. Regenerate the suite report.`);
@@ -347,24 +472,82 @@ function suiteRuns(file, mode, version, commit, tree, state) {
     recordRun(run, digest);
     checkEvidence(state, run, digest);
     checkIdentity(state, run, cell, mode, version, commit, packageDigest);
+    const manifest = strictJson(evidenceFile(state, `runs/${run}/evidence.json`).toString('utf8'));
+    need(mode !== 'paid' || manifest.files.some(entry => entry.path === 'private/attempt.json'),
+      `Missing sealed attempt.json for ${cell} (${run}).`);
+    if (manifest.files.some(entry => entry.path === 'private/attempt.json')) {
+      const saved = strictJson(sealed(state, run, 'attempt.json'));
+      need(saved && Object.hasOwn(saved, 'replaces') && Object.hasOwn(saved, 'retry') &&
+        saved.replaces === (replaces === '-' ? null : replaces) && [null, 'review_timeout'].includes(saved.retry) &&
+        (saved.retry === null || replaces !== '-'), `Sealed attempt history conflicts for ${cell}.`);
+      currentAttempts.set(cell, saved);
+    }
     current.set(cell, replaces);
+    rows.set(cell, row);
     details.set(cell, { run, evidenceSha256: digest });
   }
   need(!pending.size && cells.length > 0, `Missing ${mode} cell results. Complete the missing runs and regenerate the report.`);
   const replaced = section(text, 'Replaced attempts');
   const history = new Map();
+  const timeout = [];
   if (replaced.join('\n') !== '- none') for (const line of replaced) {
-    const match = /^- (.+): (PASS|NOT_RUN), run ([a-z0-9-]+), inputs [a-f0-9]{64}, matcher [a-f0-9]{64}, evidence ([a-f0-9]{64})$/.exec(line);
+    const match = /^- (.+): (PASS|NOT_RUN), run ([a-z0-9-]+), inputs ([a-f0-9]{64}), matcher ([a-f0-9]{64}), evidence ([a-f0-9]{64})$/.exec(line);
     need(match && current.has(match[1]) && current.get(match[1]) !== '-',
       `Failed or missing replaced-attempt evidence. Resolve the suite history and regenerate the ${mode} report.`);
-    need(match[2] !== 'NOT_RUN', 'a rerun replaced a run that did not complete; its approval is not recorded in the evidence');
-    recordRun(match[3], match[4]);
-    checkEvidence(state, match[3], match[4]);
+    recordRun(match[3], match[6]);
+    checkEvidence(state, match[3], match[6]);
     checkIdentity(state, match[3], match[1], mode, version, commit, packageDigest);
+    if (match[2] === 'NOT_RUN') timeout.push({ cell: match[1], previous: match[3], inputs: match[4], matcher: match[5] });
+    else need(strictJson(sealed(state, match[3], 'score.json')).verdict === 'PASS',
+      'Replaced attempt verdict does not match sealed score.');
     history.set(match[3], match[1]);
   }
   for (const [cell, previous] of current) need(previous === '-' || history.get(previous) === cell,
     `Missing replaced attempt for ${cell}. Restore the evidence and regenerate the ${mode} report.`);
+  for (const [cell, saved] of currentAttempts) {
+    need(saved.retry !== 'review_timeout' || timeout.some(item => item.cell === cell && item.previous === saved.replaces),
+      `Missing review timeout history for ${cell}.`);
+  }
+  const retrySections = text.split(/^## /m).slice(1).filter(part => part.split('\n')[0] === 'Review timeout retries');
+  need(retrySections.length === (timeout.length ? 1 : 0), 'Unexpected or missing review timeout retry table.');
+  const runCosts = text.split(/^## /m).slice(1).filter(part => part.split('\n')[0] === 'Retry run costs');
+  need(runCosts.length === (timeout.length ? 1 : 0), 'Missing or unexpected retry run costs table.');
+  if (timeout.length) {
+    need(mode === 'paid', 'Only paid review timeout retries are approved.');
+    const retryRows = table(section(text, 'Review timeout retries'), 'Review timeout retries', 'Previous|Rerun|USD|Tokens|Calls');
+    const costs = table(section(text, 'Retry run costs'), 'Retry run costs', 'Rerun|USD|Tokens|Calls');
+    need(retryRows.length === timeout.length && costs.length === timeout.length, 'Missing or duplicate retry cost rows.');
+    for (const { cell, previous, inputs, matcher } of timeout) {
+      const row = rows.get(cell), next = row[9];
+      need(current.get(cell) === previous && [...history.values()].filter(c => c === cell).length === 1,
+        `Retry has multiple prior attempts for ${cell}.`);
+      need(inputs === row[6] && matcher === row[7], `Retry history identity changed for ${cell}.`);
+      const cost = checkTimeout(state, previous, next, cell, row);
+      const found = retryRows.filter(r => r[0] === previous && r[1] === next);
+      need(found.length === 1 && ['usd', 'tokens', 'calls'].every((k, i) =>
+        reportAmount(found[0][i + 2]) && closeAmount(Number(found[0][i + 2]), cost[k])),
+      'Retry cost table does not match sealed evidence.');
+      const freshCost = attempt(state, next).cost, foundCost = costs.filter(r => r[0] === next);
+      need(foundCost.length === 1 && ['usd', 'tokens', 'calls'].every((k, i) =>
+        reportAmount(foundCost[0][i + 1]) && closeAmount(Number(foundCost[0][i + 1]), freshCost[k])),
+      'Retry run costs do not match sealed evidence.');
+    }
+    const totals = { usd: 0, tokens: 0, calls: 0 };
+    const caps = [];
+    for (const run of seen.keys()) {
+      const a = attempt(state, run);
+      caps.push(a.suiteCaps);
+      for (const k of Object.keys(totals)) totals[k] += a.cost[k];
+    }
+    const budget = table(section(text, 'Coverage').filter(line => line.startsWith('|')), 'Budget', 'Budget|Cap|Actual');
+    for (const k of Object.keys(totals)) {
+      const found = budget.filter(row => row[0] === k);
+      need(found.length === 1 && found[0].slice(1).every(reportAmount) &&
+        closeAmount(Number(found[0][2]), totals[k]) && caps.some(c => closeAmount(Number(found[0][1]), c[k])) &&
+        caps.every(c => totals[k] <= c[k] || closeAmount(totals[k], c[k])),
+      `Budget ${k} does not cover sealed attempts.`);
+    }
+  }
   const audits = table(section(text, 'Approval audit'), 'Approval audit', 'Run|Granted|Right|Audit SHA-256');
   for (const [run, granted, right, digest] of audits) {
     need(seen.has(run), `Unexpected or duplicate approval audit for ${run}. Regenerate the suite report.`);
@@ -684,4 +867,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { verify, checkProof, sign, contentTree, parseRecord, requiredRuns, checkEvalTests, checkIssuer, evalEnvironment, withEvalTmp, triggers, supported };
+module.exports = { verify, checkProof, sign, contentTree, parseRecord, requiredRuns, checkEvalTests, checkIssuer, evalEnvironment, withEvalTmp, suiteRuns, triggers, supported };

@@ -40,6 +40,11 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
     const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) });
     write(path.join(root, 'private/identity.json'), identity);
     manifest.files.push(entry('private/identity.json', identity));
+    if (kind === 'paid') {
+      const attempt = attemptBytes(item);
+      write(path.join(root, 'private/attempt.json'), attempt);
+      manifest.files.push(entry('private/attempt.json', attempt));
+    }
     manifest.files.sort((a, b) => a.path.localeCompare(b.path));
     const bytes = JSON.stringify(manifest);
     write(path.join(root, 'evidence.json'), bytes);
@@ -54,7 +59,14 @@ function suiteReport({ commit, tree, evidence, version, verdict = 'PASS', kind =
     write(path.join(prefix, 'private/trace.jsonl'), payload);
     const identity = identityBytes(run, kind, item, { version, commit, digest: 'b'.repeat(64) });
     write(path.join(prefix, 'private/identity.json'), identity);
-    const manifest = JSON.stringify({ schemaVersion: 1, run, files: [entry('private/identity.json', identity), entry('private/trace.jsonl', payload)] });
+    const files = [entry('private/identity.json', identity), entry('private/trace.jsonl', payload)];
+    if (kind === 'paid') {
+      const attempt = attemptBytes(item);
+      write(path.join(prefix, 'private/attempt.json'), attempt);
+      files.push(entry('private/attempt.json', attempt));
+      files.sort((a, b) => a.path.localeCompare(b.path));
+    }
+    const manifest = JSON.stringify({ schemaVersion: 1, run, files });
     write(path.join(prefix, 'evidence.json'), manifest);
     rows.push(`| PASS | ${item.file} | ${item.tier} | ${item.repeat} | ${kind} | - | [page](${run}.md) |`);
     details.push(`| ${item.file} | ${item.tier} | ${item.repeat} | ${kind} | ${'b'.repeat(64)} | ${'d'.repeat(64)} | ${'e'.repeat(64)} | ${'f'.repeat(64)} | ${commit} | ${run} | - | - | - | ${digest(manifest)} |`);
@@ -77,6 +89,12 @@ const write = (file, data) => {
 const entry = (path, bytes) => ({ path, bytes: Buffer.byteLength(bytes), sha256: digest(bytes) });
 const identityBytes = (run, mode, item, toolkit) =>
   JSON.stringify({ schema: 1, run, mode, case: item.file, tier: item.tier, repeat: item.repeat, toolkit });
+const attemptBytes = item => {
+  const identity = { toolkit: 'b'.repeat(64), harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
+  return JSON.stringify({ identity, digest: digest(JSON.stringify([...Object.values(identity), 'anthropic', item.tier])),
+    replaces: null, retry: null, cost: { usd: 0, tokens: 0, calls: 0 }, uncertain: 0, latched: null,
+    caps: { usd: 5, tokens: 100, calls: 5, ms: 60000 }, suiteCaps: { usd: 5, tokens: 100, calls: 5 }, ms: 0 });
+};
 
 // A private scratch directory with a key pair; the public half and the policy are written into the repository.
 function issuer(dir, required = cells, scripted = scriptedCells) {
@@ -122,7 +140,10 @@ function comparisonReport(commit, version, evidence) {
     const paidRun = runName('paid', index);
     const paidPayload = Buffer.from('synthetic evidence\n');
     const paidIdentity = identityBytes(paidRun, 'paid', item, { version, commit, digest: 'b'.repeat(64) });
-    const paidManifest = JSON.stringify({ schemaVersion: 1, run: paidRun, files: [entry('private/identity.json', paidIdentity), entry('private/trace.jsonl', paidPayload)] });
+    const paidAttempt = attemptBytes(item);
+    const paidManifest = JSON.stringify({ schemaVersion: 1, run: paidRun, files: [
+      entry('private/attempt.json', paidAttempt), entry('private/identity.json', paidIdentity), entry('private/trace.jsonl', paidPayload),
+    ] });
     entries.push({ cell: cell(item), v6: { run, evidenceSha256: digest(manifest) }, v7: { run: paidRun, evidenceSha256: digest(paidManifest) } });
   });
   return { schema: 1, kind: 'v6-v7-comparison', version, commit, verdict: 'PASS', baseline, cells: entries };
