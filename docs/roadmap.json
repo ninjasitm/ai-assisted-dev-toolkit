@@ -20,6 +20,30 @@
           "title": "Identify new skills that could help the project",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-3",
+          "title": "Learn from a whole session, not only a merged Factory job: at the end of a job or a longer session, or when asked, look at the person's corrections, repeated instructions, repeated failures and steps done by hand, and propose at most three improvements with the evidence for each. No proposal when nothing is worth keeping",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-4",
+          "title": "Nothing changes without a yes. Each proposal shows the exact change and where it would apply: this project (AGENTS.md, docs, a skill or a setting), this person on all projects, or the toolkit itself. Accept, change or dismiss it in the panel or the chat; a dismissed proposal doesn't come back. Changes that loosen a safeguard are never proposed",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-5",
+          "title": "Check whether it helped: note whether the same correction comes up again after an accepted change, and suggest removing rules and skills that aren't used, so the context stays small",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-6",
+          "title": "Reuse before building: compare the reflect skill, claude-reflect and Hermes Agent (background review, approval before saving, clean-up of unused skills), and bring retro and learn together under one name",
+          "dependsOn": [],
+          "stories": []
         }
       ]
     },
