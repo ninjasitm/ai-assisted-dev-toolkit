@@ -884,8 +884,22 @@ describe('text sizes', () => {
       assert.equal(set.get('--base'), '14px');
       assert.equal(set.get('--type'), 'calc(14px * 8 / 7)'); // 16px at the usual 14
       assert.ok(!set.has('font-size'));
-      paint({ mode: 'dark', tokens: {} });
-      assert.ok(!set.has('--base') && !set.has('--type'));
+      const cleared = () => !set.has('--base') && !set.has('--type');
+      // OpenChamber offers 50% to 200% of its 14px (16px on a phone). Anything else leaves the default.
+      for (const size of ['7px', '13.5px', '32px']) {
+        paint({ mode: 'dark', tokens: { fontSize: size } });
+        assert.equal(set.get('--base'), size);
+      }
+      for (const size of ['0px', '6.9px', '33px', '1000px', '-14px', '1.2em', '.875rem', '14', 'NaNpx', 'Infinitypx', 'calc(14px)', '', 14, undefined]) {
+        paint({ mode: 'dark', tokens: { fontSize: '14px' } });
+        paint({ mode: 'dark', tokens: { fontSize: size } });
+        assert.ok(cleared(), `kept a size for ${size}`);
+      }
+      for (const gone of [{ mode: 'dark' }, undefined]) {
+        paint({ mode: 'dark', tokens: { fontSize: '14px' } });
+        paint(gone);
+        assert.ok(cleared(), 'kept a size without tokens');
+      }
     } finally { globalThis.MutationObserver = before; }
     assert.match(css, /^body \{[^}]*font: 400 var\(--base, \.9375rem\)/m);
   });

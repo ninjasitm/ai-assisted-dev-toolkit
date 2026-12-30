@@ -2406,6 +2406,8 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await until(() => has('[data-focus="layout-board"]'), 'view choices');
     await click('[data-focus="layout-board"]');
     await see('[data-pref-error]', /wasn’t saved/);
+    await hostText('18px');
+    assert.equal(await fontOf('[data-action="prefs-dismiss"]'), 18);
     // The banner shown while the server is away, as app.js draws it.
     await run(`document.querySelector('main').insertAdjacentHTML('afterbegin', '<div class="banner" role="status"><svg class="icon"></svg><span>Not updating. Could not reach Factory. Answering is off until it reconnects; drafts are kept.</span><div class="acts"><button class="btn primary">Retry</button></div></div>')`);
     assert.deepEqual(await brokenWords(), []);
