@@ -1489,6 +1489,19 @@ func (c *setupCheck) script(s **setupScripts, code string) {
 		if manager == "npm" && !explicit && script != "" && !oneOf(script, "test", "start") && !unsupported {
 			continue
 		}
+		legacy := false
+		for _, word := range words {
+			if word == "--" {
+				break
+			}
+			legacy = legacy || oneOf(word, "test", "start")
+			if unsupported && word == "run" {
+				explicit = true
+			}
+		}
+		if !explicit && !legacy {
+			continue
+		}
 		switch {
 		case moved || strings.ContainsAny(code, "|;$<>()\\*") || strings.Contains(strings.ReplaceAll(code, "&&", ""), "&"), unsupported || selectors > 1:
 			c.open("commands.unsupported")

@@ -557,10 +557,15 @@ func TestSetupCommands(t *testing.T) {
 		"`npm run check -w apps/web`":      "",
 		"`pnpm --filter @o/web run check`": "",
 		"`npm run check | tee x`":          "commands.unsupported",
+		"`yarn check | tee x`":             "",
+		"`yarn run check | tee x`":         "commands.unsupported",
 		"`cd x && npm run check`":          "commands.unsupported",
 		"`npm run $SCRIPT`":                "commands.unsupported",
 		"use npm run gone in prose":        "",
 		"`npm install`":                    "",
+		"`cd x && pnpm install`":           "",
+		"`bun install | tee x`":            "",
+		"`yarn install && echo done`":      "",
 	} {
 		s := newSetup(t, "claude")
 		s.put("package.json", `{"workspaces":["apps/*"],"scripts":{"check":"true"}}`)
@@ -571,6 +576,20 @@ func TestSetupCommands(t *testing.T) {
 		if got := slices.DeleteFunc(all, func(id string) bool { return !strings.HasPrefix(id, "commands.") }); strings.Join(got, ",") != want {
 			t.Fatalf("%q: got %v, want %q", text, got, want)
 		}
+	}
+}
+
+func TestSetupCommandsInstallAndScript(t *testing.T) {
+	for _, manager := range []string{"yarn", "pnpm", "bun"} {
+		t.Run(manager, func(t *testing.T) {
+			s := newSetup(t, "claude")
+			s.put(".claude/prompt-snippets/plan.md", "Install with `"+manager+" install`, then run `"+manager+" run check`.\n")
+			r := s.check()
+			all := append(gapIDs(r), uncheckedIDs(r)...)
+			if got := slices.DeleteFunc(all, func(id string) bool { return !strings.HasPrefix(id, "commands.") }); len(got) != 0 || !passed(r, "commands.script") {
+				t.Fatalf("want a script pass with no command findings; got script pass=%t, findings %v", passed(r, "commands.script"), got)
+			}
+		})
 	}
 }
 
@@ -600,30 +619,33 @@ func TestSetupCommandScriptCertainty(t *testing.T) {
 		{"npm run", "unchecked"},
 		{"npm exec -- vitest run", "ignore"},
 		{"npm install", "ignore"},
+		{"npm --prefix apps/observatory install", "ignore"},
 		{"npm ci", "ignore"},
 		{"npm-cache run gone", "ignore"},
-		{"pnpm exec vitest run", "unchecked"},
-		{"pnpm dlx vitest run", "unchecked"},
+		{"pnpm exec vitest run", "ignore"},
+		{"pnpm dlx vitest run", "ignore"},
 		{"pnpm add start", "unchecked"},
 		{"pnpm -r run check", "unchecked"},
-		{"yarn workspaces foreach run check", "unchecked"},
+		{"yarn workspaces foreach run check", "ignore"},
 		{"yarn add start", "unchecked"},
-		{"yarn exec vitest run", "unchecked"},
-		{"yarn dlx vitest run", "unchecked"},
-		{"yarn install", "unchecked"},
+		{"yarn exec vitest run", "ignore"},
+		{"yarn dlx vitest run", "ignore"},
 		{"yarn-extra run gone", "ignore"},
-		{"bun x vitest run", "unchecked"},
+		{"bun x vitest run", "ignore"},
 		{"bun add start", "unchecked"},
-		{"bun install", "unchecked"},
 		{"bun test", "unchecked"},
 		{"pnpm check", "pass"},
 		{"yarn check", "pass"},
 		{"bun check", "pass"},
 		{"yarn run check", "pass"},
 		{"bun run check", "pass"},
-		{"pnpm vitest run", "unchecked"},
-		{"yarn vitest", "unchecked"},
-		{"bun vitest", "unchecked"},
+		{"pnpm vitest run", "ignore"},
+		{"pnpm vitest -- run", "ignore"},
+		{"pnpm --filter @moon-kite/observatory gone", "ignore"},
+		{"pnpm -w gone", "ignore"},
+		{"pnpm --unknown-flag gone", "ignore"},
+		{"yarn vitest", "ignore"},
+		{"bun vitest", "ignore"},
 		{"yarn run vitest", "unchecked"},
 		{"bun run gone", "unchecked"},
 		{"bun run tooling/check.ts", "unchecked"},
@@ -631,17 +653,17 @@ func TestSetupCommandScriptCertainty(t *testing.T) {
 		{"yarn workspace @moon-kite/observatory run verify", "pass"},
 		{"yarn workspace @moon-kite/observatory run verify --filter @moon-kite/control", "pass"},
 		{"yarn workspace ./apps/observatory verify", "pass"},
-		{"yarn workspace @moon-kite/observatory check", "unchecked"},
-		{"yarn workspace @moon-kite/observatory gone", "unchecked"},
+		{"yarn workspace @moon-kite/observatory check", "ignore"},
+		{"yarn workspace @moon-kite/observatory gone", "ignore"},
 		{"yarn workspace @moon-kite/observatory test", "unchecked"},
 		{"yarn workspace apps/observatory run check", "unchecked"},
-		{"yarn workspace @moon-kite/observatory exec vitest run", "unchecked"},
-		{"yarn workspace @moon-kite/observatory upgrade-interactive", "unchecked"},
-		{"yarn workspace @moon-kite/observatory autoclean", "unchecked"},
+		{"yarn workspace @moon-kite/observatory exec vitest run", "ignore"},
+		{"yarn workspace @moon-kite/observatory upgrade-interactive", "ignore"},
+		{"yarn workspace @moon-kite/observatory autoclean", "ignore"},
 		{"yarn workspace @moon-kite/unknown run gone", "unchecked"},
 		{"yarn workspace {{WORKSPACE_NAME}} run gone", "unchecked"},
 		{"yarn workspace @moon-kite/observatory run {{SCRIPT_NAME}}", "unchecked"},
-		{"yarn workspace @moon-kite/observatory <script>", "unchecked"},
+		{"yarn workspace @moon-kite/observatory <script>", "ignore"},
 	} {
 		t.Run(tt.command, func(t *testing.T) {
 			s := newSetup(t, "claude")
