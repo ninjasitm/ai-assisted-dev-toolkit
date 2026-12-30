@@ -556,10 +556,57 @@ function suiteRuns(file, mode, version, commit, tree, state, log = () => {}) {
     let excluded = 0, cost = 0, unknown = false;
     const runsDir = path.join(state, 'runs');
     need(fs.lstatSync(runsDir, { throwIfNoEntry: false })?.isDirectory(), 'Unsafe evidence runs directory.');
-    for (const run of fs.readdirSync(runsDir).sort()) {
+    const ledger = new Map();
+    const contentDir = path.join(state, 'content');
+    const content = fs.lstatSync(contentDir, { throwIfNoEntry: false });
+    if (content) {
+      need(content.isDirectory(), 'Unsafe evidence content directory.');
+      for (const name of fs.readdirSync(contentDir).filter(name => /^[a-f0-9]{64}\.jsonl$/.test(name)).sort()) {
+        const text = evidenceFile(state, `content/${name}`).toString('utf8');
+        for (const line of text.split('\n').filter(Boolean)) {
+          let entry;
+          try { entry = strictJson(line); } catch {
+            throw new Error(`Malformed evidence ledger ${name}. Preserve the ledger and restore the original evidence from backup.`);
+          }
+          if (entry?.t !== 'open' || entry.mode !== 'paid' || entry.real !== true) continue;
+          need(runId.test(entry.run), 'Invalid paid run in evidence ledger.');
+          if (!ledger.has(entry.run)) ledger.set(entry.run, []);
+          ledger.get(entry.run).push(entry);
+        }
+      }
+    }
+    const inventory = new Set([...fs.readdirSync(runsDir), ...ledger.keys()]);
+    for (const run of [...inventory].sort()) {
       need(runId.test(run), `Invalid evidence run ${run}.`);
       const manifest = evidenceFile(state, `runs/${run}/evidence.json`, true);
-      if (!manifest) continue;
+      if (!manifest) {
+        const read = name => evidenceFile(state, `runs/${run}/private/${name}`, true);
+        const identityBytes = read('identity.json');
+        let identity;
+        try { identity = identityBytes && strictJson(identityBytes.toString('utf8')); } catch {}
+        const opens = ledger.get(run) || [];
+        if (!opens.length && (['scripted', 'stand-in', 'rehearsal'].includes(identity?.mode) ||
+          (!identityBytes && /^(?:scripted|stand-in|rehearsal)-/.test(run)))) continue;
+        const evidence = identityBytes || ['score.json', 'trace.jsonl', 'proxy.jsonl', 'measurements.json', 'attempt.json']
+          .some(name => read(name));
+        if (!evidence && !opens.length) continue;
+        const kits = [identity?.toolkit, ...opens.map(entry => entry.toolkit)].filter(Boolean);
+        const other = kit => hex(kit.commit, 40) && hex(kit.digest, 64) &&
+          (kit.commit !== commit || kit.digest !== packageDigest);
+        if (kits.length && kits.every(other)) {
+          excluded++;
+          const attemptBytes = read('attempt.json');
+          const measurementBytes = read('measurements.json');
+          let usd;
+          try { usd = strictJson(attemptBytes?.toString('utf8'))?.cost?.usd; } catch {}
+          if (!amount(usd)) {
+            try { usd = strictJson(measurementBytes?.toString('utf8'))?.usd; } catch {}
+          }
+          if (amount(usd)) cost += usd; else unknown = true;
+          continue;
+        }
+        throw new Error(`Unsealed paid attempt ${run}. Preserve the ledger and restore the original evidence from backup if available; otherwise this cannot be signed. There is no built-in recovery.`);
+      }
       const files = seen.get(run)?.files || checkEvidence(state, run, sha256(manifest));
       const bytes = files.get('private/identity.json');
       need(bytes || !run.startsWith('paid-'), `Missing sealed identity for ${run}.`);

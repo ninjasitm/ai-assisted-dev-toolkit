@@ -268,6 +268,9 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const previous = 'paid-20260101000000000-000001', rerun = 'paid-20260101000000000-000002', third = 'paid-20260101000000000-000005';
   const sibling = 'paid-20260101000000000-000006';
+  const siblingDir = path.join(root, 'runs', sibling);
+  const unseal = () => fs.rmSync(path.join(siblingDir, 'evidence.json'));
+  const unsealed = { message: new RegExp(`^Unsealed paid attempt ${sibling}\\b`) };
   const commit = 'c'.repeat(40), tree = 'd'.repeat(40), kit = 'b'.repeat(64);
   const identity = { toolkit: kit, harness: 'd'.repeat(64), inputs: 'e'.repeat(64), matcher: 'f'.repeat(64) };
   const cellDigest = (value, provider = 'anthropic') => sha256(JSON.stringify([...Object.values(value), provider, 'opus']));
@@ -324,7 +327,7 @@ test('signer accepts only a sealed unchanged review-timeout retry', async t => {
     return sha256(manifest);
   }
   function run({ edit = text => text, extra = {}, omit = [], freshExtra = {}, freshOmit = [], second = false, chain,
-    extraAttempt, log } = {}) {
+    extraAttempt, mutateEvidence, log } = {}) {
     fs.rmSync(path.join(root, 'runs'), { recursive: true, force: true });
     const before = seal(previous, attempts[0], extra, omit), after = seal(rerun, attempts[1], freshExtra, freshOmit);
     let report = `PASS: 0 FAIL, 0 NOT_RUN, 1 PASS, 0 suite problems; no action
@@ -426,6 +429,7 @@ Approval rule: test
     }
     const file = path.join(root, 'suite.md');
     write(file, edit(report));
+    mutateEvidence?.();
     return suiteRuns(file, 'paid', '7.0.0', commit, tree, root, log);
   }
   assert.doesNotThrow(run);
@@ -436,8 +440,10 @@ Approval rule: test
   attempts[1].retry = null;
   assert.throws(() => run({ edit: ordinary }), /verdict|history|retry/i);
   attempts[1].retry = 'review_timeout';
-  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000004 | 0.2 | 20 | 1 |\n', '') }));
-  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000003 | paid-20260101000000000-000004 |', `| ${previous} | ${rerun} |`) }));
+  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000004 | 0.2 | 20 | 1 |\n', '') }),
+    { message: 'Missing or duplicate retry cost rows.' });
+  assert.throws(() => run({ second: true, edit: s => s.replace('| paid-20260101000000000-000003 | paid-20260101000000000-000004 |', `| ${previous} | ${rerun} |`) }),
+    { message: 'Retry cost table does not match sealed evidence.' });
   const mutations = [
     ['changed cell digest', () => { attempts[1].digest = 'a'.repeat(64); }],
     ['changed input identity', () => { attempts[1].identity = { ...identity, inputs: '1'.repeat(64) }; }],
@@ -489,11 +495,47 @@ Approval rule: test
   await t.test('an unaccounted sealed paid attempt of the same commit and package is named and refused', () => {
     assert.throws(() => run({ extraAttempt: {} }), new RegExp(`Unaccounted paid attempt.*${sibling}`, 'i'));
   });
+  await t.test('an unsealed paid attempt of the same commit and package is named and refused', () => {
+    assert.throws(() => run({ extraAttempt: {}, mutateEvidence: unseal }), unsealed);
+  });
+  await t.test('an unsealed paid attempt with a score but no readable identity is named and refused', () => {
+    assert.throws(() => run({
+      mutateEvidence: () => write(path.join(siblingDir, 'private/score.json'), JSON.stringify(passScore)),
+    }), unsealed);
+  });
+  await t.test('an empty paid run directory without ledger activity is accepted', () => {
+    assert.doesNotThrow(() => run({ mutateEvidence: () => fs.mkdirSync(siblingDir) }));
+  });
+  for (const [description, emptyDir, suffix] of [
+    ['an empty run directory', true, '\n'], ['no run directory', false, '\n'], ['no run directory or final newline', false, ''],
+  ]) {
+    await t.test(`a ledger-only paid attempt with ${description} is named and refused`, t => {
+      const ledger = path.join(root, 'content', `${sha256(tree)}.jsonl`);
+      const entry = JSON.stringify({ t: 'open', run: sibling, mode: 'paid', real: true,
+        toolkit: { commit, digest: kit }, p: '' });
+      t.after(() => fs.rmSync(path.dirname(ledger), { recursive: true, force: true }));
+      assert.throws(() => run({ mutateEvidence: () => {
+        if (emptyDir) fs.mkdirSync(siblingDir);
+        write(ledger, entry + suffix);
+        write(`${ledger}.head`, sha256(entry));
+      } }), unsealed);
+    });
+  }
+  await t.test('a malformed final ledger record is refused', t => {
+    const ledger = path.join(root, 'content', `${sha256(tree)}.jsonl`);
+    t.after(() => fs.rmSync(path.dirname(ledger), { recursive: true, force: true }));
+    assert.throws(() => run({ mutateEvidence: () => write(ledger, '{"t":"open"') }), { message: /Malformed evidence ledger/ });
+  });
   for (const [scope, extraAttempt] of [['commit', { commit: '1'.repeat(40) }], ['package', { digest: '1'.repeat(64) }]]) {
     await t.test(`an excluded paid attempt of another ${scope} is counted with its cost`, () => {
       const lines = [];
       assert.doesNotThrow(() => run({ extraAttempt, log: line => lines.push(line) }));
       assert.match(lines.join('\n'), /Excluded paid attempts: 1\b[^\n]*\b0\.2(?:0)?\b/i);
+    });
+    await t.test(`an unsealed paid attempt of another ${scope} is excluded with its cost`, () => {
+      const lines = [];
+      assert.doesNotThrow(() => run({ extraAttempt, mutateEvidence: unseal, log: line => lines.push(line) }));
+      assert.match(lines.join('\n'), /^Excluded paid attempts: 1; cost USD 0\.20?$/m);
     });
   }
   await t.test('extra sealed evidence listed in history but not in the chain is refused', () => {
