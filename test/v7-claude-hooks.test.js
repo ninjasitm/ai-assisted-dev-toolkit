@@ -200,6 +200,31 @@ test('running out of time refuses with a job and allows without one', posix, (t)
   assert.deepEqual([free.denied, free.status], [undefined, 0]);
 });
 
+test('hooks end without process.exit, which can hang in Node (nodejs/node#64274)', posix, async (t) => {
+  const f = setup(t);
+  const stuck = path.join(f.base, 'stuck.cjs');
+  fs.writeFileSync(stuck, 'process.exit = () => { for (;;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); };\n');
+  f.env.NODE_OPTIONS = `--require=${JSON.stringify(stuck)}`;
+  const quick = (run) => {
+    const began = Date.now();
+    const r = run();
+    assert.equal(r.status, 0);
+    assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
+    return r;
+  };
+  assert.equal(quick(() => f.before('Bash', { command: 'ls' })).stdout, '');
+  f.bind();
+  assert.equal(quick(() => f.before('Write', write(f))).denied, undefined);
+  f.reply('gate', { decision: 'refuse', next: 'No.' });
+  assert.equal(quick(() => f.before('Write', write(f))).denied, 'nitm: No.');
+  f.reply('look', { outcome: 'ok', status: 'ready', job: '001-demo', incarnation: 'i1', decisionID: 'd1' });
+  const { status, stderr } = await f.watch().done;
+  assert.equal(status, 2);
+  assert.match(stderr, /--decision d1/);
+  fs.writeFileSync(path.join(f.repo, '.nitm/toolkit.json'), '{"hooks":false}');
+  assert.equal(quick(() => f.before('Write', write(f))).stdout, '');
+});
+
 test('private records and user-only commands are refused without a job', (t) => {
   const f = setup(t, { engine: false });
   const own = process.platform === 'win32' ? f.env.APPDATA : f.config;
