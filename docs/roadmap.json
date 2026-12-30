@@ -370,6 +370,20 @@
           "title": "Specs and plans show related items, such as estimates, files and requirements, as bullet points instead of a line separated by commas",
           "dependsOn": [],
           "stories": []
+        },
+        {
+          "id": "P-10",
+          "title": "Copy error and Copy fix buttons beside Apply fix on every setup check that found something. Copy error copies what was found, with its file and details; Copy fix copies the instructions for the agent. Both also work without an open chat",
+          "dependsOn": [],
+          "stories": []
+        },
+        {
+          "id": "P-11",
+          "title": "The fix window shows the full instructions for the agent in their own section below the details, with a copy button, and a button beside Apply fix that copies the error",
+          "dependsOn": [
+            "P-10"
+          ],
+          "stories": []
         }
       ]
     },
