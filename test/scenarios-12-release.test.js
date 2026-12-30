@@ -42,6 +42,29 @@ function write(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, data);
 }
+function sealJson(dir, manifest, name, value) {
+  const bytes = JSON.stringify(value), file = `private/${name}.json`;
+  write(path.join(dir, file), bytes);
+  Object.assign(manifest.files.find(x => x.path === file), { bytes: Buffer.byteLength(bytes), sha256: sha256(bytes) });
+}
+function priorAttempt(f, prior, mode, verdict) {
+  const dir = path.join(f.evidence, 'runs', prior);
+  fs.cpSync(path.join(f.evidence, 'runs', 'paid-20260101000000000-000000'), dir, { recursive: true });
+  const manifestFile = path.join(dir, 'evidence.json'), manifest = JSON.parse(fs.readFileSync(manifestFile));
+  manifest.run = prior;
+  const json = name => JSON.parse(fs.readFileSync(path.join(dir, `private/${name}.json`)));
+  sealJson(dir, manifest, 'identity', { ...json('identity'), run: prior, mode });
+  const sidecar = json('trace.sidecar');
+  sealJson(dir, manifest, 'trace.sidecar', { ...sidecar, run: prior, cell: { ...sidecar.cell, id: prior } });
+  const score = json('score');
+  if (verdict === 'NOT_RUN') sealJson(dir, manifest, 'score', { ...score, verdict, stop: 'matcher_gap' });
+  const attempt = json('attempt');
+  attempt.identity.inputs = '1'.repeat(64);
+  attempt.digest = sha256(JSON.stringify([...Object.values(attempt.identity), 'anthropic', 'opus']));
+  sealJson(dir, manifest, 'attempt', attempt);
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  return { dir, manifestFile, inputs: attempt.identity.inputs };
+}
 function replacementHistory(f, report, prior) {
   const dir = path.join(f.evidence, 'runs', 'paid-20260101000000000-000000');
   const manifestFile = path.join(dir, 'evidence.json'), old = fs.readFileSync(manifestFile);
@@ -407,20 +430,12 @@ test('CI proof refuses an absent or wrong external issuer fingerprint', signing,
 test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', signing, t => {
   const f = evaluated(t); f.signIt();
   const prior = 'prior-20260101000000000-000001';
-  const dir = path.join(f.evidence, 'runs', prior);
-  fs.cpSync(path.join(f.evidence, 'runs', 'paid-20260101000000000-000000'), dir, { recursive: true });
-  const manifestFile = path.join(dir, 'evidence.json'), manifest = JSON.parse(fs.readFileSync(manifestFile));
-  manifest.run = prior;
-  const identityFile = path.join(dir, 'private/identity.json'), identity = JSON.parse(fs.readFileSync(identityFile));
-  identity.run = prior; fs.writeFileSync(identityFile, JSON.stringify(identity));
-  const bytes = fs.readFileSync(identityFile), entry = manifest.files.find(x => x.path === 'private/identity.json');
-  entry.bytes = bytes.length; entry.sha256 = sha256(bytes);
-  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  const { manifestFile, inputs } = priorAttempt(f, prior, 'paid', 'NOT_RUN');
   const edit = text => text
     .replace('| paid-20260101000000000-000001 | 0 | 0 | - |',
       `| paid-20260101000000000-000001 | 0 | 0 | - |\n| ${prior} | 0 | 0 | - |`)
     .replace('| paid-20260101000000000-000000 | - | - | - |', `| paid-20260101000000000-000000 | ${prior} | - | - |`)
-    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: NOT_RUN, run ${prior}, inputs ${'e'.repeat(64)}, matcher ${'f'.repeat(64)}, evidence ${sha256(fs.readFileSync(manifestFile))}`);
+    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: NOT_RUN, run ${prior}, inputs ${inputs}, matcher ${'f'.repeat(64)}, evidence ${sha256(fs.readFileSync(manifestFile))}`);
   fs.writeFileSync(f.report, replacementHistory(f, edit(fs.readFileSync(f.report, 'utf8')), prior));
   assert.throws(() => f.signExisting(), /retry|timeout/i);
 });
@@ -428,28 +443,16 @@ test('a replaced NOT_RUN without a recorded matcher-fix approval is refused', si
 test('replaced PASS evidence must identify the same cell and mode', signing, t => {
   const f = evaluated(t); f.signIt();
   const run = 'prior-20260101000000000-000001';
-  const dir = path.join(f.evidence, 'runs', run), manifestFile = path.join(dir, 'evidence.json');
-  fs.cpSync(path.join(f.evidence, 'runs', 'scripted-20260101000000000-000001'), dir, { recursive: true });
-  const initialIdentityFile = path.join(dir, 'private/identity.json');
-  const initialIdentity = JSON.parse(fs.readFileSync(initialIdentityFile));
-  initialIdentity.run = run;
-  fs.writeFileSync(initialIdentityFile, JSON.stringify(initialIdentity));
-  const initialManifest = JSON.parse(fs.readFileSync(manifestFile));
-  initialManifest.run = run;
-  const initialEntry = initialManifest.files.find(x => x.path === 'private/identity.json');
-  const initialBytes = fs.readFileSync(initialIdentityFile);
-  initialEntry.bytes = initialBytes.length; initialEntry.sha256 = sha256(initialBytes);
-  const score = JSON.stringify({ verdict: 'PASS' });
-  write(path.join(dir, 'private/score.json'), score);
-  initialManifest.files.push({ path: 'private/score.json', bytes: Buffer.byteLength(score), sha256: sha256(score) });
-  initialManifest.files.sort((a, b) => a.path.localeCompare(b.path));
-  fs.writeFileSync(manifestFile, JSON.stringify(initialManifest));
+  const { dir, manifestFile, inputs } = priorAttempt(f, run, 'scripted', 'PASS');
   const oldDigest = sha256(fs.readFileSync(manifestFile));
   const report = fs.readFileSync(f.report, 'utf8')
     .replace('| paid-20260101000000000-000001 | 0 | 0 | - |',
       `| paid-20260101000000000-000001 | 0 | 0 | - |\n| ${run} | 0 | 0 | - |`)
     .replace('| paid-20260101000000000-000000 | - | - | - |', `| paid-20260101000000000-000000 | ${run} | - | - |`)
-    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: PASS, run ${run}, inputs ${'e'.repeat(64)}, matcher ${'f'.repeat(64)}, evidence ${oldDigest}`);
+    .replace('## Replaced attempts\n- none', `## Replaced attempts\n- case-one opus #1: PASS, run ${run}, inputs ${inputs}, matcher ${'f'.repeat(64)}, evidence ${oldDigest}`)
+    .replace('| usd | 5 | 0.2 |', '| usd | 5 | 0.3 |')
+    .replace('| tokens | 100 | 10 |', '| tokens | 100 | 15 |')
+    .replace('| calls | 5 | 2 |', '| calls | 5 | 3 |');
   fs.writeFileSync(f.report, replacementHistory(f, report, run));
   assert.throws(() => f.signExisting(), /identity|provenance/i);
   const identityFile = path.join(dir, 'private/identity.json');
