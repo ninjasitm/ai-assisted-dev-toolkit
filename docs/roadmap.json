@@ -569,7 +569,9 @@
       "status": "planned",
       "prds": [],
       "trackerRefs": [],
-      "dependsOn": [],
+      "dependsOn": [
+        "I-8"
+      ],
       "phases": [
         {
           "id": "P-1",
@@ -587,7 +589,7 @@
         },
         {
           "id": "P-3",
-          "title": "Optional: a notification when a job starts to need the user, off until the user turns it on in the panel's settings, at most one per question",
+          "title": "Optional: a notification when a job starts to need the user, at most one per question. A switch on the panel's Settings page turns it on or off at any time; it starts off",
           "dependsOn": [
             "P-1"
           ],
