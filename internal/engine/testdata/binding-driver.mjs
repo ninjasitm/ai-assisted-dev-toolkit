@@ -29,7 +29,7 @@ const sessions = new Map([info("ses_1"), info("ses_child", { parentID: "ses_1" }
 const seen = { owns: [], claims: 0, failedClaims: 0, starts: 0, sent: [], grants: [], confirmed: false, none: false }
 const instances = new Set(), children = new Set()
 let closing = false
-let storageDown = false, engineDown = false, onLookup, storageFault, onSave
+let storageDown = false, engineDown = false, onLookup, storageFault, onSave, onBind
 
 function tell(change, want) {
   const reply = spawnSync(cell.engine, args(["factory", "delivery"]), { cwd: cell.repo, env,
@@ -66,19 +66,25 @@ function run(list, options, instance) {
   children.add(closed)
   void closed.then(() => children.delete(closed))
   if (list[1] === "gate") instance.gates++
-  let op, request, out = ""
+  let op, request, reply, out = ""
   const end = child.stdin.end.bind(child.stdin)
   child.stdin.end = (input) => {
     request = JSON.parse(input)
     op = request.op
     if (request.action === "binding") instance.discoveries.push(request.sessionID)
     if (op === "claim") seen.claims++
+    if (op === "bind" && onBind) {
+      const forward = () => !child.stdin.destroyed && !child.stdin.writableEnded && end(input)
+      onBind(instance, request, forward, closed.then(() => reply))
+      return child.stdin
+    }
     return end(input)
   }
   child.stdout.on("data", (chunk) => (out += chunk))
   child.on("close", () => {
     if (list[0] === "analytics") return // Analytics may cancel its child on disposal.
-    const reply = JSON.parse(out)
+    if (op === "bind" && !out && !child.stdin.writableEnded) return // A held report may time out.
+    reply = JSON.parse(out)
     if (op === "own") seen.owns.push(reply.status ?? (reply.outcome === "refused" ? "refused" : "failed"))
     if (op === "claim" && reply.outcome !== "ok") seen.failedClaims++
     if (op === "claim" && reply.status === "none") seen.none = true
@@ -148,7 +154,7 @@ async function boot() {
     ended: (sessionID = "ses_1") => listeners.splice(0).forEach((push) => push({ id: "e", type: "session.execution.succeeded", data: { sessionID } })) })
 }
 
-async function probe(instance, sessionID = "ses_1", unreadable = false) {
+async function probe(instance, sessionID = "ses_1", unreadable = false, refusals) {
   const { hooks } = instance
   const before = instance.gates
   const said = []
@@ -159,6 +165,7 @@ async function probe(instance, sessionID = "ses_1", unreadable = false) {
     } catch (error) { said.push(error.message) }
   }
   if (unreadable) for (const message of said) assert.match(message, /storage.*(cannot be read|could not be read).*try (it |this step )?again/i)
+  if (refusals) assert.deepEqual(said, refusals, "write and push refusals")
   if (said.some((text) => /could not be checked|cannot be read|could not be read/.test(text))) return said.includes("ran") ? said.join() : "stop"
   if (said.every((text) => /unclear which job/.test(text))) return "unclear"
   if (said.every((text) => text === "ran")) return instance.gates > before ? "unbound" : "none"
@@ -235,6 +242,57 @@ const uses = {
     return said.length ? said.join() : tries() >= 3 ? "retry" : "none"
   },
 }
+
+async function replayTogether(first, second, late) {
+  const order = late ? ["A1", "B1", "A2"] : ["A1", "A2", "B1"]
+  const held = new Map(), replies = []
+  let running = false
+  const releaseRest = () => {
+    for (const { forward } of held.values()) forward()
+    held.clear()
+  }
+  const advance = () => {
+    if (running) return
+    if (replies.length === order.length) return releaseRest()
+    // Both windows must submit A before either can remove it from the journal.
+    if (!replies.length && !held.has("A2")) return
+    const next = order[replies.length], call = held.get(next)
+    if (!call) return
+    held.delete(next)
+    running = true
+    call.forward()
+    void call.reply.then((result) => {
+      replies.push([result?.outcome, result?.status ?? result?.code])
+      running = false
+      advance()
+    })
+  }
+  onBind = (instance, request, forward, reply) => {
+    if (request.session === "ses_1" && request.last === cell.a.last) {
+      const job = request.job === cell.a.job ? "A" : request.job === cell.b.job ? "B" : ""
+      if (job) {
+        held.set(`${job}${instance === first ? 1 : 2}`, { forward, reply })
+        advance()
+        return
+      }
+    }
+    forward()
+  }
+  try {
+    await Promise.all([probe(first), probe(second)])
+  } finally {
+    onBind = undefined
+    releaseRest()
+  }
+  assert.deepEqual(replies, [["ok", "bound"], ["ok", "bound"], late ? ["refused", "unclear"] : ["ok", "bound"]], order.join(" → "))
+}
+
+const unclearRefusal = "nitm: It is unclear which job this session works on: two were started at the same time. Run `/nitm:factory start <job>` for the one you want, then try again."
+const bRefusals = [
+  "nitm: Confirm the current Spec: set stage awaiting-spec, publish spec_confirmation and record the user's answer. The engine read docs/f/spec.md in the main checkout.",
+  "nitm: A bound job does not push or open requests directly: use `nitm factory publish`, or the user does it in their terminal.",
+]
+
 async function unreadable() {
   busy(true)
   const first = await boot()
@@ -263,7 +321,8 @@ async function unreadable() {
     assert.equal(seen.claims, 0, "the publishing session is still running")
     return "stop owner"
   }
-  let plugin = cell.use === "second" ? await boot() : first
+  const late = cell.use === "second late", twoWindows = cell.use === "second" || late
+  let plugin = twoWindows ? await boot() : first
   // Two receipts on different pages. Reading only the first still leaves the
   // session incorrectly on A. The final receipt deliberately has no new hint.
   const a = "bind/ses_1/2-a", b = "bind/ses_1/3-b"
@@ -274,7 +333,7 @@ async function unreadable() {
   const fault = () => {
     pending()
     if (cell.use === "restart" || cell.use === "gate") storageDown = true
-    else storageFault = (method, key) => cell.use === "second" ? method === "scan" && key.after === a : method === "get" && key === b
+    else storageFault = (method, key) => twoWindows ? method === "scan" && key.after === a : method === "get" && key === b
   }
   const session = cell.use === "child" ? "ses_child" : "ses_1"
   if (cell.use === "send") onLookup = fault
@@ -302,10 +361,21 @@ async function unreadable() {
     await assert.rejects(plugin.begin(session), /storage.*(cannot be read|could not be read).*try (it |this step )?again/i)
   } else {
     assert.equal(await probe(plugin, session, true), "stop")
-    if (cell.use === "second") assert.equal(await probe(first, session, true), "stop")
+    if (twoWindows) assert.equal(await probe(first, session, true), "stop")
   }
   storageDown = false
   storageFault = undefined
+  if (twoWindows) {
+    await replayTogether(first, plugin, late)
+    if (late) {
+      for (const window of [first, plugin]) assert.equal(await probe(window, session, false, [unclearRefusal, unclearRefusal]), "unclear")
+      assert.equal(seen.claims, 0, "no claims while the binding is unclear")
+      await (await first.begin(session))(cell.b)
+    }
+    for (const window of [first, plugin]) assert.equal(await probe(window, session, false, bRefusals), "B")
+    assert.equal(seen.claims, 0, "the session is still running")
+    return late ? "stop unclear B" : "stop B"
+  }
   if (["claim", "send", "restart"].includes(cell.use)) {
     await until(() => seen.confirmed)
     assert.equal(seen.confirmed, true)
@@ -315,7 +385,6 @@ async function unreadable() {
   } else {
     assert.equal(await probe(plugin, session), "B")
     if (cell.use === "bind") assert.equal(typeof await plugin.begin(session), "function")
-    if (cell.use === "second") assert.equal(await probe(first, session), "B")
     assert.equal(seen.claims, 0, "the session is still running")
   }
   return "stop B"
