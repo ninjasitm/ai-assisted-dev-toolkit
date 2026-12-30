@@ -34,7 +34,7 @@ func (f *factoryRun) mayDeploy(ctx context.Context, c consents, req deployInput,
 	open := c.openDeploy(req.Environment)
 	if check.use {
 		if open == nil {
-			return decisionRequired("deploy_not_started", "Record the deploy to "+req.Environment+" with `nitm factory deploy-log` first.")
+			return decisionRequired("deploy_not_started", "Record the deploy to "+named(req.Environment, "this environment")+" with `nitm factory deploy-log` first.")
 		}
 		if check.actor != nil && *check.actor != open.Session {
 			return refuse("deploy_open", "Run it in the chat that recorded `started`.")
@@ -63,7 +63,7 @@ func (f *factoryRun) mayDeploy(ctx context.Context, c consents, req deployInput,
 			withdrawn = heldAt
 		}
 	}
-	held := "The deploy to " + req.Environment + " needs permission. Resolve its decision before continuing."
+	held := "The deploy to " + named(req.Environment, "this environment") + " needs permission. Resolve its decision before continuing."
 	if active && slices.ContainsFunc(run.Questions, func(q deployQuestion) bool {
 		return q.Kind == "permission" && q.Environment == req.Environment
 	}) {
@@ -78,7 +78,7 @@ func (f *factoryRun) mayDeploy(ctx context.Context, c consents, req deployInput,
 			if errors.Is(err, state.ErrNotFound) || answer.UncertaintyResolved {
 				continue
 			}
-			return waiting("deploy_answer_unreadable", "The deploy decision for job "+answer.Job+" cannot be read; restore it or record a new explicit answer for "+req.Environment+".")
+			return waiting("deploy_answer_unreadable", "The deploy decision for job "+answer.Job+" cannot be read; restore it or record a new explicit answer for "+named(req.Environment, "this environment")+".")
 		}
 		exact := req.Commit != "" && answer.Commit == req.Commit || check.use && answer.Commit == open.Commit
 		inRun := active && answer.Kind == "permission" && answer.Run == run.StartedAt.Format(time.RFC3339Nano)

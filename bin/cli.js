@@ -1063,9 +1063,9 @@ function cmdHooks(cwd, flags) {
   const manifest = pathState(cwd, MANIFEST_KEY);
   if (manifest.kind === 'unsafe') throw new Error('The harness record cannot be read safely.');
   const harnesses = recordedHarnesses(manifest);
-  if (action === 'on' && (selection.exclude.includes('opencode') ||
-      (selection.only.length && !selection.only.includes('opencode')) ||
-      (harnesses && !harnesses.includes('opencode')))) throw new Error('Hooks need OpenCode among the project tools.');
+  const [openCode, claude] = ['opencode', 'claude'].map((id) => !selection.exclude.includes(id) &&
+    (!selection.only.length || selection.only.includes(id)) && (!harnesses || harnesses.includes(id)));
+  if (action === 'on' && !openCode && !claude) throw new Error('Hooks need OpenCode or Claude Code among the project tools.');
   // A recorded no is not asked again.
   if (action !== 'status') writeToolkitSetting(cwd, (next) => { next.hooks = action === 'on'; });
   const state = setupPlugin.HOSTS.opencode.inspect({ cwd, spec: setupPluginSpec(), pathState });
@@ -1075,14 +1075,16 @@ function cmdHooks(cwd, flags) {
   const effective = hooksState(cwd);
   const inherited = action === 'status' && !saved && effective.source === 'main';
   const enabled = action === 'on' || (action === 'status' && (saved ? saved.hooks === true : effective.enabled));
-  info(`Hooks: ${enabled ? 'on' : 'off'}${inherited ? ' (from the main checkout)' : ''}. Setup plugin: ${unknown ? 'could not check' : registered ? 'registered' : 'not registered'}.`);
+  info(`Hooks: ${enabled ? 'on' : 'off'}${inherited ? ' (from the main checkout)' : ''}.${openCode ? ` Setup plugin: ${unknown ? 'could not check' : registered ? 'registered' : 'not registered'}${claude ? ' in OpenCode' : ''}.` : ''}`);
+  const inClaude = claude && enabled ? setupPlugin.claudeHooks({ cwd }) : null;
+  if (inClaude) info(`Hooks in Claude Code: ${inClaude.text}.`);
   if (action === 'on') {
     if (!effective.repository) info('Hooks need a Git repository to run.');
     info('They check workflow steps, deliver your app answers at once and show notices.');
-    info('Teammates get them if .nitm/toolkit.json is committed. Restart OpenCode afterwards.');
-    if (unknown) warn('Could not check setup plugin registration; check your OpenCode configuration.');
-    else if (!registered) info(`To add the setup plugin, run: npx ${PKG_NAME} patch --setup-plugin project`);
-    for (const [index, scope] of scopes.entries()) {
+    info('Teammates get them if .nitm/toolkit.json is committed. Restart ' + [openCode && 'OpenCode', claude && 'Claude Code'].filter(Boolean).join(' and ') + ' afterwards.');
+    if (openCode && unknown) warn('Could not check setup plugin registration; check your OpenCode configuration.');
+    else if ((openCode && !registered) || (inClaude?.present === false && /not registered/.test(inClaude.text))) info(`To add the setup plugin, run: npx ${PKG_NAME} patch --setup-plugin project`);
+    for (const [index, scope] of openCode ? scopes.entries() : []) {
       const match = scope.entry && new RegExp(`^${PKG_NAME}@(\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)$`).exec(scope.entry);
       if (match && compareVersions(match[1], packageVersion()) < 0) {
         info(`To update the setup plugin, run: ${index === 0 ? `npx ${PKG_NAME} patch` : `opencode plugin add ${setupPluginSpec()}`}`);
@@ -2166,7 +2168,8 @@ function cmdDoctor(cwd, flags) {
   result.engine = doctorEngine(cwd, flags);
   result.setupPlugin = setupPlugin.status({ cwd, spec: setupPluginSpec(), pathState, saved: readConfigOrThrow(cwd) }, pluginHosts(flags, selection));
   info(result.setupPlugin);
-  info(`Hooks: ${readConfigOrThrow(cwd)?.hooks === true ? 'on' : 'off'}.`);
+  const hooksOn = readConfigOrThrow(cwd)?.hooks === true;
+  info(`Hooks: ${hooksOn ? 'on' : 'off'}.${hooksOn && pluginHosts(flags, selection).includes('claude') ? ` In Claude Code: ${setupPlugin.claudeHooks({ cwd }).text}.` : ''}`);
   console.log('');
   info('Run your AI agent on .nitm/BOOTSTRAP.md to finish configuration, then re-run doctor.');
   return result;
@@ -3419,7 +3422,7 @@ Usage:
       --skip-path holds a file back (it stays listed), --keep keeps your file and takes it off the list.
 
   npx nitm-ai-assisted-dev-toolkit hooks on|off|status
-      Enable, disable or check the OpenCode hooks for this project.
+      Enable, disable or check the OpenCode and Claude Code hooks for this project.
 
   npx nitm-ai-assisted-dev-toolkit not-needed deploy.guide|design.guide [--undo]
       Record in .nitm/toolkit.json that setup checks need not suggest DEPLOY.md or DESIGN.md.

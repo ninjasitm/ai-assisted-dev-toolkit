@@ -22,9 +22,9 @@ func qaProblem(read func(string) ([]byte, bool), featureDir string) string {
 	first, _, _ := strings.Cut(string(data), "\n")
 	switch {
 	case !ok:
-		return clip(name) + " must exist with first line \"QA: PASS\"."
+		return named(name, "The job's qa.md") + " must exist with first line \"QA: PASS\"."
 	case strings.TrimSpace(first) != "QA: PASS":
-		return clip(name) + " does not start with \"QA: PASS\"; its first line is QA: PASS or QA: FAIL."
+		return named(name, "The job's qa.md") + " does not start with \"QA: PASS\"; its first line is QA: PASS or QA: FAIL."
 	}
 	return ""
 }

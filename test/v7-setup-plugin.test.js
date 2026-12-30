@@ -387,7 +387,7 @@ test('in a terminal: one preview, one question, default no', (t) => {
       const r = inTerminal(f, [command, '--setup-plugin', 'global'], answer);
       assert.equal(r.status, 1, r.out);
       assert.ok(r.out.includes(`${shim(f, 'opencode')} plugin add ${SPEC}`), r.out);
-      assert.match(r.out, /adds one setup skill to all your projects; this is not --mode global/);
+      assert.match(r.out, /registers the setup skill and runtime hooks for all your projects; this is not --mode global/);
       assert.equal(r.out.split(QUESTION).length, 2, r.out);
       assert.ok(r.out.indexOf(`${shim(f, 'opencode')} plugin add`) < r.out.indexOf(QUESTION));
       assert.match(r.out, /Not confirmed\. Nothing was written/);
@@ -607,7 +607,7 @@ test('packed package: the server entry resolves through exports and registers on
   const pkg = require('../package.json');
   assert.ok(pkg.files.includes('plugins/nitm-setup/server.js') && pkg.files.includes('plugins/nitm-setup/skills'));
   const installed = path.join(root, 'node_modules', pkg.name);
-  for (const rel of ['package.json', 'bin/runtime-v7', 'bin/strict-json.js', 'plugins/nitm-setup/server.js', 'plugins/nitm-setup/skills']) {
+  for (const rel of ['package.json', 'bin/runtime-v7', 'bin/strict-json.js', 'plugins/nitm-setup/server.js', 'plugins/nitm-setup/lib', 'plugins/nitm-setup/skills']) {
     fs.cpSync(path.join(ROOT, rel), path.join(installed, rel), { recursive: true });
   }
   const from = require('node:module').createRequire(path.join(root, 'x.js'));
