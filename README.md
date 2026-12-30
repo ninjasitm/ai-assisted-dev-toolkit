@@ -62,7 +62,7 @@ See [target CI continuation](src/repo/docs/guides/ci-continuation.md) for protec
 
 The Factory panel shows your project's Factory jobs inside [OpenChamber](https://openchamber.dev). You can answer your agent's questions and approve its work there.
 
-![Factory panel with four example jobs in their stages and one question waiting for you](https://raw.githubusercontent.com/ninjasitm/ai-assisted-dev-toolkit/main/docs/guides/images/factory-panel.png)
+![Factory panel on the Jobs page for an example shop: six jobs by stage, with one question and one approval waiting for you](https://raw.githubusercontent.com/ninjasitm/ai-assisted-dev-toolkit/main/docs/guides/images/factory-panel.png)
 
 Read the [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) before you install it.
 
@@ -726,7 +726,7 @@ Questions arrive in your first message or under Needs you. Answer them there. An
 
 The Factory app shows the feature work your agent does here. Each piece of feature work is a **job**. A job goes through these steps: Spec (what to build), Plan (how), review the approach, build, review the result, final check, and merge. At some steps it waits for you.
 
-The app has four pages: Needs you, Jobs, Analytics and Evals. The [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) explains each page, what sending an answer or approving work does, Analytics and Evals, and common problems. To open the same screens in a browser, run `npx nitm-ai-assisted-dev-toolkit factory ui` in your project.
+The app has up to four pages. The [Factory panel guide](https://github.com/ninjasitm/ai-assisted-dev-toolkit/blob/main/docs/guides/panel.md) explains each page, what sending an answer or approving work does, and common problems. To open the same screens in a browser, run `npx nitm-ai-assisted-dev-toolkit factory ui` in your project.
 
 ## AI Agent Skills
 

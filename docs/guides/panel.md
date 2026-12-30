@@ -2,13 +2,13 @@
 
 The Factory panel shows your project's Factory jobs inside [OpenChamber](https://openchamber.dev). You see what your agent is doing, and you answer its questions and approve its work in the same place.
 
-![The Factory panel showing the Jobs page for an example shop: four jobs in their stages, one question waiting for you](images/factory-panel.png)
+![The Factory panel on the Jobs page for an example shop: six jobs by stage, with one question and one approval waiting for you](images/factory-panel.png)
 
-The panel is for people who use OpenChamber and Factory in a project. You need no other tool to use it.
+The panel is for people who use OpenChamber and Factory in a project.
 
 ## What you need
 
-- OpenChamber on the computer that runs its server. The panel is built for that computer, and its zip works only there.
+- OpenChamber on the computer that runs its server. The panel is built for that computer, and its zip works only there. You can connect to that server from another computer or a phone. Nothing is needed on the device you view it from.
 - Node 18 or newer, for the `npx` commands.
 - Factory set up in your project. The guided installer offers the panel only in a project where Factory is set up.
 
@@ -20,13 +20,15 @@ Pick one way.
 2. **Link in OpenChamber chat.** Run `npx nitm-ai-assisted-dev-toolkit factory panel --link`. Open the link it prints in OpenChamber chat.
 3. **Zip file.** Run `npx nitm-ai-assisted-dev-toolkit factory panel`. It prints the path of a zip file. In OpenChamber, go to Settings > Extensions > Add, choose that file, and approve it.
 
+Answering `y` only builds the zip. Then follow the install link in OpenChamber chat, or add the zip under Settings > Extensions > Add, and approve it.
+
 `--apply` never builds the panel. Only the guided question does, or the commands above.
 
 The zip file name ends with the kind of computer it was built for. OpenChamber keeps its own copy, so delete the zip file after the panel is installed.
 
 ## Full account access
 
-OpenChamber asks you to approve the panel. The panel's service runs as you, with full account access. Approve it only on your own computer, and only for a zip you built yourself.
+OpenChamber asks you to approve the panel. The panel's service runs as you, with full account access. Approve it in the OpenChamber that runs on the server's computer, and only for a zip you built there yourself.
 
 ## Update the panel
 
@@ -75,7 +77,7 @@ The **Actions** menu, beside the Jobs title, handles closed jobs:
 | Archive closed jobs | Moves them to the archive. Nothing is deleted. |
 | Delete closed jobs | Permanently deletes them and their records. This cannot be undone. Code and branches stay. |
 
-Both actions show the list first. Skipped jobs are listed with a reason. A delete that stopped is finished by running it again. It removes only entries whose path, kind and content still match the confirmed list. A file replaced by a byte-identical one counts as the confirmed file. If Git does not answer in time, archive and delete stop and ask you to try again.
+Both actions show the list first. Skipped jobs are listed with a reason. A delete that stopped is finished by running it again. It removes only entries whose path, kind and content (for folders, identity) match the confirmed list. A file replaced by a byte-identical one counts as the confirmed file. If Git does not answer in time, archive and delete stop and ask you to try again.
 
 ### Analytics
 
@@ -101,8 +103,10 @@ A setup check shows whether your files look set up correctly. It does not test w
 Some messages go to your open chat in this project. You see the text first, and you press the button.
 
 - **Send to chat** sends the message now.
-- **Send when free** appears only when the open chat is busy. The message waits and is sent when the chat is idle.
-- Only one message can wait at a time. If you ask for another, the panel asks whether to replace the waiting one. Cancel keeps it.
+- **Send when free** appears only when the open chat is busy. The message waits and is sent when that chat is open and free for two seconds.
+- Only one message can wait at a time. If you ask for another, the panel asks whether to replace the waiting one. Cancel keeps it. Cancel also stops a message that is waiting.
+- If you open another chat, the waiting message pauses. It goes on when you return to the first chat.
+- A waiting message for a setup check is cancelled if you change that check or it is resolved.
 - **Keep the panel open.** If you close the panel, a waiting message is dropped.
 - A waiting message is cancelled if the project changes, or if the chat is deleted or moved.
 - OpenChamber picks the open chat when it receives the message, not when the panel last checked. Check the chat if the target changed.
@@ -111,7 +115,9 @@ Some messages go to your open chat in this project. You see the text first, and 
 
 ## Use it from another computer
 
-The panel reads the jobs of the project on the computer that runs OpenChamber's server. A zip file works only on the kind of computer it was built for. To use the panel on another computer, build the zip on that computer and add it there.
+Connect to an OpenChamber server from another computer or a phone, and the panel runs on the server's computer. Install it once there, for that computer's system. Nothing is needed on the device you view it from.
+
+Build another zip only for a different computer that runs its own OpenChamber server. A zip works only on the kind of computer it was built for.
 
 The layout changes on a phone, and the same pages and buttons are there.
 
