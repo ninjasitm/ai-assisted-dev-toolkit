@@ -1067,9 +1067,11 @@ function npmState(cwd) {
   } catch (_) { return 'unknown'; }
   const version = packageVersion();
   if (!r.error && r.status === 0) return r.stdout.trim().replace(/^'|'$/g, '') === version ? 'published' : 'unknown';
-  // A bare E404 may be a private registry or a proxy; only npm naming the version says it isn't there.
+  // A bare E404 may be a private registry or a proxy; only npm naming the version, or the public registry
+  // not having the package at all, says it isn't there.
   const said = r.stderr || '';
   return said.includes(`No match found for version ${version}`) || said.includes(`No matching version found for ${setupPluginSpec()}`)
+    || said.includes(`404 Not Found - GET https://registry.npmjs.org/${PKG_NAME} `)
     ? 'missing' : 'unknown';
 }
 
@@ -1089,7 +1091,12 @@ function chooseSource(cwd, tools) {
   if (state === 'missing') {
     return { published: [], folder: guided.yes(`Use the local folder for ${names}?`) ? tools : [] };
   }
-  const answer = (guided.ask('Use the local folder, the published version, or neither? [local/published/N]') || '').toLowerCase();
+  const question = 'Use the local folder, the published version, or neither? [local/published/N]';
+  let answer = (guided.ask(question) || '').toLowerCase();
+  while (!['', 'n', 'no', 'local', 'published'].includes(answer)) {
+    info('Type local or published, or press Enter for neither.');
+    answer = (guided.ask(question) || '').toLowerCase();
+  }
   if (answer === 'published') return { published: tools, folder: [] };
   return { published: [], folder: answer === 'local' ? tools : [] };
 }

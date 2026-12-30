@@ -540,3 +540,25 @@ test('a tool whose registration did not change is not in the restart line', (t) 
   assert.ok(registered(f), again.out);
   assert.match(again.out, /Restart OpenCode to load/);
 });
+
+test('a package name the public npm registry does not have is not published; another registry proves nothing', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const never = run(f, 'y\n\ny\n', ['patch'], { STUB_NPM: 'never' });
+  assert.match(never.out, /is not on npm, so it can't be downloaded/);
+  assert.equal(count(never.out, LOCAL), 1, never.out);
+  assert.equal(entries(f).length, 1, never.out);
+  const g = fixture(t);
+  claude(g);
+  const mirror = run(g, 'y\n\n\n', ['patch'], { STUB_NPM: 'mirror' });
+  assert.equal(count(mirror.out, EITHER), 1, mirror.out);
+});
+
+test('an answer the source question does not know is asked again, not taken as no', (t) => {
+  const f = fixture(t);
+  claude(f);
+  const r = run(f, 'y\n\ny\nlocal\n', ['patch'], { STUB_NPM: 'offline' });
+  assert.equal(count(r.out, EITHER), 2, r.out);
+  assert.match(r.out, /Type local or published, or press Enter for neither/);
+  assert.equal(entries(f).length, 1, r.out);
+});
