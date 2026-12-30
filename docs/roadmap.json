@@ -41,7 +41,7 @@
         },
         {
           "id": "P-6",
-          "title": "Reuse before building: compare the reflect skill, claude-reflect and Hermes Agent (background review, approval before saving, clean-up of unused skills), and bring retro and learn together under one name",
+          "title": "Reuse before building: start from the reflect skill in oh-my-opencode-slim (MIT, with credit), made to work in every supported AI tool and with evidence kept between sessions. An explicit correction by the person is enough for a proposal; a pattern the agent only infers needs two occurrences. Take from claude-reflect and Hermes Agent what reflect lacks: noticing corrections as they happen, starting by itself, and cleaning up unused skills. Bring retro and learn together under one name",
           "dependsOn": [],
           "stories": []
         }
