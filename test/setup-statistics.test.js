@@ -15,6 +15,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
+const INSTALL_TIMEOUT_MS = 240_000; // The test runner allows 20 minutes for this whole file.
 const engine = require('../bin/engine.js');
 const setup = require('../bin/v7-setup.js');
 const dist = require('../scripts/v7-dist.js');
@@ -97,11 +98,18 @@ function user(t) {
   toolStub(host, 'opencode', "console.log('2.4.3');"); // global mode asks its version
   const config = path.join(home, '.config');
   const engineConfig = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support') : config;
-  const run = (args, cwd, from = bin) => spawnSync(process.execPath, [path.join(from, 'cli.js'), ...args], {
-    cwd, encoding: 'utf8', timeout: 120000,
-    env: { ...process.env, PATH: host + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home, APPDATA: config,
-      XDG_CONFIG_HOME: config, XDG_CACHE_HOME: path.join(home, '.cache'), XDG_DATA_HOME: path.join(home, '.local', 'share') },
-  });
+  const run = (args, cwd, from = bin) => {
+    const r = spawnSync(process.execPath, [path.join(from, 'cli.js'), ...args], {
+      cwd, encoding: 'utf8', timeout: INSTALL_TIMEOUT_MS,
+      env: { ...process.env, PATH: host + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home, APPDATA: config,
+        XDG_CONFIG_HOME: config, XDG_CACHE_HOME: path.join(home, '.cache'), XDG_DATA_HOME: path.join(home, '.local', 'share') },
+    });
+    const command = `nitm ${args.join(' ')}`;
+    assert.notEqual(r.error?.code, 'ETIMEDOUT', `${command} timed out after ${INSTALL_TIMEOUT_MS} ms`);
+    if (r.error) throw r.error;
+    assert.equal(r.signal, null, `${command} was killed by ${r.signal}`);
+    return r;
+  };
   const says = (args, cwd, from) => {
     const r = run(args, cwd, from);
     assert.equal(r.status, 0, r.stdout + r.stderr);

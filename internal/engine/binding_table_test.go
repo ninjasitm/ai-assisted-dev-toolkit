@@ -52,6 +52,12 @@ func TestBindingTable(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(bindingTable), "\n")
 	head := row(lines[0])
 	slots := make(chan struct{}, 6)
+	check := func(t *testing.T, state, use, want string) {
+		t.Helper()
+		if got := bindingCell(t, node, state, use); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
 	for _, line := range lines[1:] {
 		cells := row(line)
 		for n, want := range cells[1:] {
@@ -60,9 +66,12 @@ func TestBindingTable(t *testing.T) {
 				t.Parallel()
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				if got := bindingCell(t, node, state, use); got != want {
-					t.Errorf("got %s, want %s", got, want)
+				if state == "storage unreadable" && use == "second" {
+					t.Run("normal", func(t *testing.T) { check(t, state, use, want) })
+					t.Run("late_duplicate", func(t *testing.T) { check(t, state, "second late", "stop unclear B") })
+					return
 				}
+				check(t, state, use, want)
 			})
 		}
 	}
