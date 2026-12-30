@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Guided setup offers to add or update the OpenChamber Factory panel and passes the install link to bootstrap; doctor suggests it when needed.
+- The Factory panel keeps working when you navigate through OpenChamber’s relay and tells you when to close and reopen it after repeated connection timeouts.
+- Factory screens no longer enlarge text in narrow views and on phones; the panel's text follows OpenChamber's text size, and banner buttons no longer break inside a word.
 - Bootstrap texts: local package, roadmap conflicts, `#<number>` task keys, DEPLOY.md without environments, README commands, doctor exit code.
 - Setup checks add the upgrade review, missing OpenCode commands and the roadmap, check Factory on default installs, word passes more narrowly, and let `DEPLOY.md` and `DESIGN.md` suggestions be marked not needed (`not-needed`, or the Evals page).
 - Setup suggests `DEPLOY.md`, and for UI projects an optional `DESIGN.md` that the project owns and the toolkit does not ship.

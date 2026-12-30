@@ -16,10 +16,20 @@ export function hostColors(t) {
   };
 }
 
+// OpenChamber's text size settings run from 50% to 200% of 14px (16px on a phone), sent in px.
+const textSize = (value) => (/^\d+(\.\d+)?px$/.test(value) && parseFloat(value) >= 7 && parseFloat(value) <= 32 ? value : null);
+
 // Applies them while the app shows the host's mode. Light or Dark picked in the app, against the host, keeps the app's own.
 export function followHost(root) {
   let theme = null;
   const apply = () => {
+    // OpenChamber's own text size: the body takes it, and every other text size follows in proportion (16px at its
+    // usual 14). The root stays the browser's, so spacing and 44px targets hold. Without one, the default applies.
+    const size = textSize(theme?.tokens?.fontSize);
+    for (const [name, value] of [['--base', size], ['--type', size && `calc(${size} * 8 / 7)`]]) {
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
     if (!theme?.tokens) return;
     const shown = root.getAttribute('data-theme');
     const mine = shown !== null && shown !== theme.mode;

@@ -63,7 +63,7 @@ const PLUGIN_TOOLS = {
 
 // The one source of the closing prompt. `from` and `to` are checked versions; `from` is null for a fresh
 // install and '' when an earlier version cannot be named.
-function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = false, source, packageRoot }) {
+function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = false, source, packageRoot, panel }) {
   const lines = [
     'Read and follow .nitm/BOOTSTRAP.md to finish setting up the NITM toolkit in this project.',
     from === null ? `This is a fresh install of toolkit ${to}.`
@@ -81,6 +81,7 @@ function bootstrapPrompt({ from, to, settled = [], declined = [], pendingPR = fa
   if (settled.length) lines.push(`Already settled by the installer, so don't ask about it again: ${settled.map((k) => SETTLED[k]).join(', ')}.`);
   if (pendingPR) lines.push('Automatic pull requests: the user said yes; turn them on with `node "$SOURCE_ROOT/bin/cli.js" engine run -- factory auto-pr on` once the Factory settings are filled in.');
   if (declined.length) lines.push(`Declined in the installer just now, so don't ask again: ${declined.map((k) => DECLINED[k]).join(', ')}.`);
+  if (panel) lines.push(`Factory panel: end your final reply in OpenChamber with [Install the Factory panel](${panel.link}); elsewhere, name the zip ${JSON.stringify(panel.file)} and tell me to use OpenChamber ${panel.step}. If the zip is gone, rebuild it before source cleanup with \`node "$SOURCE_ROOT/bin/cli.js" factory panel --link\` and use the new link or path.`);
   return lines;
 }
 

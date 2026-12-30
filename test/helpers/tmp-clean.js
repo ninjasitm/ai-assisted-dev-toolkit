@@ -52,15 +52,17 @@ const env = {
   XDG_STATE_HOME: path.join(home, '.local', 'state'), XDG_CACHE_HOME: path.join(home, '.cache'),
   XDG_RUNTIME_DIR: path.join(home, 'run'), npm_config_cache: path.join(home, '.npm'),
 };
+const openchamberData = path.join(home, 'openchamber-test-data');
 if (!nested) {
   for (const dir of new Set(Object.values(env))) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   delete process.env.NPM_CONFIG_CACHE;
-  Object.assign(process.env, env);
+  Object.assign(process.env, env, { OPENCHAMBER_DATA_DIR: openchamberData });
 }
 
 // Assert isolation, not a snapshot of files other programs may legitimately change.
 function check() {
   const bad = [...Object.keys(env).filter(key => process.env[key] !== env[key]),
+    ...(process.env.OPENCHAMBER_DATA_DIR === openchamberData ? [] : ['OPENCHAMBER_DATA_DIR']),
     ...unset.filter(key => process.env[key] !== undefined)];
   if (bad.length) {
     console.error(`tests: user directory isolation lost: ${bad.join(', ')}`);

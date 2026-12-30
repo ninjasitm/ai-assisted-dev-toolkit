@@ -5,10 +5,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const engine = require('../../bin/engine.js');
+if (process.env.STUB_PANEL_STATE) require('../../bin/factory-panel.js').panelState = () => process.env.STUB_PANEL_STATE;
 
 const sha = 'a'.repeat(64);
 const file = path.join(process.env.HOME, '.nitm', 'engines', 'stub');
-engine.resolveEngine = () => ({ status: 'verified', target: 'test-test', sha256: sha, sourceRevision: 'b'.repeat(40), manifestSha256: sha, goVersion: 'go' });
+engine.resolveEngine = () => ({ status: 'verified', target: 'test-test', sha256: sha, sourceRevision: 'b'.repeat(40), manifestSha256: sha, goVersion: 'go',
+  ...(process.env.STUB_PANEL_BUILD === 'yes' ? {
+    file: __filename, sha256: require('node:crypto').createHash('sha256').update(fs.readFileSync(__filename)).digest('hex'),
+  } : {}) });
 engine.identity = (e) => ({ status: e.status, target: e.target, sha256: e.sha256 });
 engine.installedPlan = () => ({ file, sha256: sha, action: fs.existsSync(file) ? 'reuse' : 'create' });
 engine.inspectInstalled = () => (fs.existsSync(file) ? 'reuse' : 'create');

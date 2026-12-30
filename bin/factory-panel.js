@@ -17,6 +17,54 @@ const EXTENSION = ['package.json', 'service/main.js', 'panel/index.html', 'panel
 const MAX_ZIPPED = 20 * 1024 * 1024;
 const MAX_UNPACKED = 40 * 1024 * 1024;
 const MAX_FILES = 500;
+const PIN = 'bin/nitm-engine.sha256';
+const STATIC = [
+  ...EXTENSION.map((file) => [file, `extensions/factory/${file}`]),
+  ...['bin/engine.js', 'scripts/v7-dist.js'].map((file) => [file, file]),
+  ...['mermaid.tiny.js.gz', 'LICENSE-mermaid.txt'].map((file) => [`service/${file}`, `internal/factoryui/web/vendor/${file}`]),
+];
+
+const dataDir = () => path.isAbsolute(process.env.OPENCHAMBER_DATA_DIR || '') ? process.env.OPENCHAMBER_DATA_DIR
+  : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'openchamber');
+const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+
+// Only read named files below the selected data directory, never OpenChamber's registry.
+function panelState(data = dataDir()) {
+  try {
+    const { createReader } = require('./doctor-reader.js');
+    const reader = createReader(data, { maxBytes: MAX_UNPACKED });
+    const read = (file) => {
+      const found = reader.read(`extensions/nitm-factory/${file}`);
+      if (found.kind !== 'file' || found.nlink !== 1 || !found.buf.length) throw new Error('Panel file unavailable');
+      return found.buf;
+    };
+    const installed = read('package.json');
+    const { version, openchamber } = JSON.parse(installed);
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) ||
+        openchamber?.id !== 'nitm-factory') return 'missing';
+    const shipped = fs.readFileSync(path.join(ROOT, STATIC[0][1]));
+    const order = require('./cli.js').compareVersions(version, JSON.parse(shipped).version);
+    // A newer panel may legitimately use a different layout; don't offer a downgrade.
+    if (order > 0) return 'current';
+    const pin = read(PIN);
+    const manifest = read('bin/nitm-engine/manifest.json');
+    if (pin.toString() !== `${sha256(manifest)}\n`) return 'missing';
+    const { parseManifest } = require('../scripts/v7-dist.js');
+    const artifact = parseManifest(manifest).artifacts.find(({ target }) => target === engineMod.hostTarget());
+    if (!artifact || sha256(read(`bin/nitm-engine/${artifact.file}`)) !== artifact.sha256) return 'missing';
+    const gzip = read('service/toolkit.json.gz');
+    if (gzip.length > MAX_ZIPPED || gzip[0] !== 0x1f || gzip[1] !== 0x8b ||
+        read('service/toolkit.sha256').toString() !== `${sha256(gzip)}\n`) return 'missing';
+    let differs = !installed.equals(shipped);
+    for (const [file, source] of STATIC.slice(1)) {
+      const bytes = read(file);
+      if (order === 0 && !bytes.equals(fs.readFileSync(path.join(ROOT, source)))) differs = true;
+    }
+    const packagedPin = path.join(ROOT, PIN);
+    if (order === 0 && fs.existsSync(packagedPin) && !pin.equals(fs.readFileSync(packagedPin))) differs = true;
+    return order < 0 || (order === 0 && differs) ? 'older' : 'current';
+  } catch (_) { return 'missing'; }
+}
 
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -97,15 +145,11 @@ function layout() {
   ] }));
   const compressed = zlib.gzipSync(data, { level: 9 });
   return [
-    ...EXTENSION.map((file) => [file, read(`extensions/factory/${file}`)]),
-    ['bin/engine.js', read('bin/engine.js')],
+    ...STATIC.map(([file, source]) => [file, read(source)]),
     ['service/toolkit.json.gz', compressed],
-    ['service/toolkit.sha256', Buffer.from(`${crypto.createHash('sha256').update(compressed).digest('hex')}\n`)],
-    // The diagram library goes beside the service, which hands it to the panel.
-    ['service/mermaid.tiny.js.gz', read('internal/factoryui/web/vendor/mermaid.tiny.js.gz')],
-    ['service/LICENSE-mermaid.txt', read('internal/factoryui/web/vendor/LICENSE-mermaid.txt')],
-    ...['scripts/v7-dist.js', 'bin/nitm-engine.sha256', 'bin/nitm-engine/manifest.json']
-      .filter((file) => !file.includes('nitm-engine') || fs.existsSync(path.join(ROOT, file)))
+    ['service/toolkit.sha256', Buffer.from(`${sha256(compressed)}\n`)],
+    ...[PIN, 'bin/nitm-engine/manifest.json']
+      .filter((file) => fs.existsSync(path.join(ROOT, file)))
       .map((file) => [file, read(file)]),
   ];
 }
@@ -128,7 +172,7 @@ function checkPanel(files) {
 
 function archive(engine) {
   const program = fs.readFileSync(engine.file);
-  if (crypto.createHash('sha256').update(program).digest('hex') !== engine.sha256) {
+  if (sha256(program) !== engine.sha256) {
     throw new engineMod.EngineIntegrityError('Engine integrity check failed: it changed after verification. Nothing was written.');
   }
   const files = [...layout(), [`bin/nitm-engine/${path.basename(engine.file)}`, program]];
@@ -144,16 +188,13 @@ function archive(engine) {
 const encode = (value) => encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 // `out` is a new .zip file; without it the zip goes into a new private temporary folder.
-function cmdFactoryPanel({ link = false, out } = {}) {
-  const say = (text) => process.stdout.write(`${text}\n`);
-  const fail = (text) => { process.stderr.write(`${text}\n`); return 1; };
-  if (out !== undefined && !/\.zip$/i.test(out)) return fail('--out needs a file name ending in .zip.');
-  let engine;
+function buildPanel({ out } = {}) {
+  if (out !== undefined && !/\.zip$/i.test(out)) throw new Error('--out needs a file name ending in .zip.');
+  const engine = engineMod.resolveEngine();
+  if (engine.status !== 'verified') throw new Error(`factory panel needs the packaged engine, which is ${engine.status}: ${engine.reason}.`);
   let file;
   let made;
   try {
-    engine = engineMod.resolveEngine();
-    if (engine.status !== 'verified') return fail(`factory panel needs the packaged engine, which is ${engine.status}: ${engine.reason}.`);
     const bytes = archive(engine);
     if (out === undefined) {
       made = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'nitm-factory-panel-'));
@@ -164,20 +205,29 @@ function cmdFactoryPanel({ link = false, out } = {}) {
     fs.writeFileSync(file, bytes, { flag: 'wx' });
   } catch (ex) {
     if (made) fs.rmSync(made, { recursive: true, force: true });
-    if (ex.code === 'EEXIST') return fail(`${file} already exists; it was not replaced.`);
-    return fail(ex.message);
+    if (ex.code === 'EEXIST') throw new Error(`${file} already exists; it was not replaced.`);
+    throw ex;
   }
-  say(`Factory panel for OpenChamber, for ${engine.target}:\n\n  ${file}\n`);
+  return { file, target: engine.target, link: `openchamber://extensions/install?path=${encode(file)}` };
+}
+
+function cmdFactoryPanel({ link = false, out } = {}) {
+  const say = (text) => process.stdout.write(`${text}\n`);
+  let panel;
+  try { panel = buildPanel({ out }); }
+  catch (ex) { process.stderr.write(`${ex.message}\n`); return 1; }
+  const { file, target } = panel;
+  say(`Factory panel for OpenChamber, for ${target}:\n\n  ${file}\n`);
   say(`In OpenChamber: Settings > Extensions > Add, give it this file, then approve it.
 It asks for full account access: its service runs as you.
 
 To update: run this command with the new version and add the new zip. OpenChamber does not check
 zips for updates. It says the extension is already installed: choose Reinstall, then approve again.
 
-The zip works only on ${engine.target}: run this on the computer that runs the OpenChamber server.
+The zip works only on ${target}: run this on the computer that runs the OpenChamber server.
 OpenChamber keeps its own copy, so delete this file once the panel is installed.`);
-  if (link) say(`\nLink for OpenChamber chat:\n\n  openchamber://extensions/install?path=${encode(file)}`);
+  if (link) say(`\nLink for OpenChamber chat:\n\n  ${panel.link}`);
   return 0;
 }
 
-module.exports = { cmdFactoryPanel, layout };
+module.exports = { buildPanel, cmdFactoryPanel, dataDir, layout, panelState };

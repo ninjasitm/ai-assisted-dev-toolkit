@@ -5,22 +5,23 @@
   },
   "sources": {
     "extensions/factory/panel/entry.js": "0b55bb3da740623e6b25ab7e8aa0094eb0e3ee59f92093696b63172ad8cbe474",
-    "extensions/factory/src/panel.js": "b11967345dc39eb607f02e65043ee535ced967220850d9b4d24e3ee32c51c2bd",
-    "extensions/factory/src/theme.js": "904b02c6cc053662521d228ff993315765c29717fabd229ffccf6fb0ed191edb",
-    "internal/factoryui/web/app.css": "11788296979c2257f5c71c35cdc9569798b397531ddee13d8cadc9555c7d0de5",
-    "internal/factoryui/web/app/app.js": "85d6dc65930a8ef12245d90cb7f57e64b24b8893e575181705520bf30c085717",
+    "extensions/factory/src/panel.js": "1212ed2addba3489e6199e167d0fe98af8cfb9887b35deb530b23f3959e5457b",
+    "extensions/factory/src/theme.js": "9759a43238e8edb58403f9101f04248cc3c6e2e0f2c63484e03ce4c3553661e9",
+    "internal/factoryui/web/app.css": "a64a29a8c63b274b728608e64bfae08972295c27a2ad4cb97b40140b903250fe",
+    "internal/factoryui/web/app/app.js": "06c133950e618c7b9ec58af3999de6deeb30187cc38272a62f5163865d5f4738",
     "internal/factoryui/web/app/browser.js": "23d2b709044f796fc17cb26a6d03044dd6774a699ed5147f31d46bbc622c0d94",
-    "internal/factoryui/web/app/client.js": "317d6d77944050655f3e8946fe9bab58cc694cce5dea36ee3ae2e8674b36ae3a",
+    "internal/factoryui/web/app/client.js": "8b518725c2acf524bfd13b8c608b22868bf2b0ad7a7065e368132db0a540904f",
     "internal/factoryui/web/app/decision.js": "fa5cfcd7fc996d0075de1bfdd17b96975325093b8b72554d20c839137bdae9b4",
     "internal/factoryui/web/app/diagram-frame.js": "4ab19ae808858da2b0a9e864bcae76a939a943eccd5789625fb90026e35f73bb",
-    "internal/factoryui/web/app/diagram.js": "3a8630061796c6246a914c95c2fb0ce66c776cd5a3858e0302806bda42ecf145",
+    "internal/factoryui/web/app/diagram.js": "b51dbcd2683f296d5f95196962b29a7800d61bf81c21046d8b0fe893c9b2206e",
     "internal/factoryui/web/app/drafts.js": "d6f981563950bfb007cfe3c79431216fa5a650c99b4cf613a626b8560cc92faf",
     "internal/factoryui/web/app/drag-scroll.js": "87e437d5a956ce51d3aa30dc9394e34c2ebae9b0d8c8741f3cac48d2c20e7d95",
     "internal/factoryui/web/app/icons.js": "26d1578ded44df3fadf1d4dea286ba11e1c49bc98c954d7fe15d6d215d0ab5cb",
     "internal/factoryui/web/app/motion.js": "aa8885de8cf2ffd594808633a2c62bc05943319cf82497726376868521c8c64e",
-    "internal/factoryui/web/app/panel.js": "79b74bc149262c90113619bfe911560d7eb6fbbd07b06658f02b61bc0816d663",
+    "internal/factoryui/web/app/panel.js": "54d5ebdfc5b8bacab40aa1e1b10e3b53f58c1b4fa6834d9054e87086ff66584b",
+    "internal/factoryui/web/app/routes.js": "88fdd6d0e3099e6ff882df04c53c24e3c393eb0c85ff0da952428d8e86203cf2",
     "internal/factoryui/web/app/ui.js": "927950f167669adee36d799af71a13c565c5df490f0fe2988b204ae0ddda6e10",
-    "internal/factoryui/web/app/viewer.js": "53279b951261593dc22ec3c65144a849800c398bb436dde5bb5f7ac3eddb72e5",
+    "internal/factoryui/web/app/viewer.js": "65d7f27b3de75c700c94daefbb8c1c69abb4541058391dbb965ef1347bce1e31",
     "internal/factoryui/web/app/views/analytics.js": "c13c291d14c69818ac7256a1e2254a68156f8f12e1e036f7a463c9c22b2481bb",
     "internal/factoryui/web/app/views/board.js": "b72b3fbe403651dad99c1ad8404a4fa94315e2de4e6cf0e1927b66f17e902e97",
     "internal/factoryui/web/app/views/charts.js": "a154cdca5abbaeea8a166445e061351649669ccb701319dcc94e8a0d5aa0bc3b",
@@ -31,11 +32,11 @@
     "internal/factoryui/web/app/views/pairing.js": "a6540c3b7ac0560e906b9eecd94d1433bbee9d3d173a857f7da345469855c2d2",
     "internal/factoryui/web/app/views/report.js": "85766ba95dcae36756c6bccc17e44cd266239c78ceea796c46856389f26fe914",
     "internal/factoryui/web/index.html": "6b21be514fdf7cd621695d13e206e898cb8ed7d9fe44dd50189334723980f5ee",
-    "scripts/build-factory-panel.js": "063b1bc562ea7ff4c278e28a83cebf01376cfc112a7e5845b782447c98a68ed1"
+    "scripts/build-factory-panel.js": "ce12370734c830c9125528d58aa8fbbc75c9d260a6fcc08b07990703d5436c4a"
   },
   "outputs": {
-    "main.js": "1374d58a4653861759998b55f7e505707e219992315ea024db10102b1bf2490f",
-    "app.css": "11788296979c2257f5c71c35cdc9569798b397531ddee13d8cadc9555c7d0de5",
-    "index.html": "01496b4b3babb68a730c67dfc59d30d2a60e3b111f74db88d9d8aa6939c1a3de"
+    "main.js": "395ce553c8d7dbae4ef7cb53d0fa7425467485a0acab3b40b7dd8800ed456a9e",
+    "app.css": "a64a29a8c63b274b728608e64bfae08972295c27a2ad4cb97b40140b903250fe",
+    "index.html": "bd9eaa7eb4ef95b7f4808a583c8792542c6dbbb22a8d51e31c2179d9d2c6b25f"
   }
 }

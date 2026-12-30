@@ -9,14 +9,11 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { runFiles, summary, fileTimeout } = require('../scripts/run-tests.js');
 
-test('only Windows full-template suites get the larger file budget', () => {
-  const full = 'test/cli-workflow.test.js';
-  assert.equal(fileTimeout(full, 'linux'), 300000);
-  assert.equal(fileTimeout(full, 'win32'), 1200000);
-  assert.equal(fileTimeout('test/earlier-upgrade.test.js', 'win32'), 1200000);
-  assert.equal(fileTimeout('test/relevance.test.js', 'win32'), 300000);
-  assert.equal(fileTimeout('test/evals-adversarial.test.js', 'linux'), 1200000);
-  assert.equal(fileTimeout('test/relevance.test.js', 'linux'), 300000);
+test('slow full-template suites and evals get the larger file budget, others the usual one', () => {
+  for (const slow of ['cli-workflow', 'earlier-upgrade', 'patch-skip-review', 'setup-statistics', 'v7-guided-steps', 'v7-setup-plugin', 'evals-adversarial']) {
+    assert.equal(fileTimeout(`test/${slow}.test.js`), 1200000, slow);
+  }
+  assert.equal(fileTimeout('test/relevance.test.js'), 300000);
 });
 
 test('runs later files after failures, bounds hangs and reports their first errors', async t => {
