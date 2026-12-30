@@ -2319,17 +2319,53 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   const fontOf = (selector) => run(`parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`);
   const go = async (view) => { await run(`location.hash = '#/${view}'`); await frames(); };
 
-  it('makes phone text a quarter larger and the large headings a tenth', async () => {
+  it('keeps a phone’s text at the usual size, and nothing under 12px', async () => {
     const sizes = {};
-    for (const width of [390, 900]) {
+    for (const width of [320, 900]) {
       await device(width, 844, false, async () => {
         await open();
         sizes[width] = [await fontOf('body'), await fontOf('.card-title'), await fontOf('h1')];
+        const small = await run(`[...document.querySelectorAll('#app *')].filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()))
+          .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 12).map((el) => el.className || el.tagName)`);
+        assert.deepEqual(small, []);
       });
     }
     assert.deepEqual(sizes[900], [15, 15, 24]);
-    assert.deepEqual(sizes[390], [18.75, 18.75, 24.2]); // h1: 1.375rem and a tenth
+    assert.deepEqual(sizes[320], [15, 15, 22]);
   });
+
+  // Words of a button or link that run over two lines.
+  const brokenWords = () => run(`(() => {
+    const broken = [];
+    for (const el of document.querySelectorAll('.btn, .nav-item')) {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        if (node.parentElement.getBoundingClientRect().width <= 1) continue; // for screen readers only
+        for (const word of node.textContent.matchAll(/[^\\s-]+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) broken.push(word[0]);
+        }
+      }
+    }
+    return broken;
+  })()`);
+
+  it('wraps a banner’s message and keeps its button’s label whole in a narrow panel', () => device(320, 740, true, async () => {
+    world.preferences = { theme: 'system', view: 'list', showClosed: false, collapsed: [], needsView: 'list' };
+    world.refuse.preferences = `The settings file is locked: ${'x'.repeat(90)}`;
+    await open();
+    await go('jobs');
+    await until(() => has('[data-focus="layout-board"]'), 'view choices');
+    await click('[data-focus="layout-board"]');
+    await see('[data-pref-error]', /wasn’t saved/);
+    // The banner shown while the server is away, as app.js draws it.
+    await run(`document.querySelector('main').insertAdjacentHTML('afterbegin', '<div class="banner" role="status"><svg class="icon"></svg><span>Not updating. Could not reach Factory. Answering is off until it reconnects; drafts are kept.</span><div class="acts"><button class="btn primary">Retry</button></div></div>')`);
+    assert.deepEqual(await brokenWords(), []);
+    assert.ok(await run(`[...document.querySelectorAll('.banner')].every((el) => el.scrollWidth <= el.clientWidth)`), 'a banner overflows');
+    assert.ok(await run(`document.documentElement.scrollWidth <= innerWidth`), 'scrolls sideways');
+  }));
 
   // Content of each view long enough to scroll.
   const long = () => {

@@ -28,6 +28,9 @@ export function followHost(root) {
       else root.style.setProperty(name, value);
     }
     if (theme.tokens.font) root.style.setProperty('--sans', theme.tokens.font);
+    // OpenChamber's own text size, for the body text. The root stays the browser's, so rem sizes and 44px targets hold.
+    if (theme.tokens.fontSize) root.style.setProperty('--base', theme.tokens.fontSize);
+    else root.style.removeProperty('--base');
   };
   new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   return (next) => { theme = next; apply(); };

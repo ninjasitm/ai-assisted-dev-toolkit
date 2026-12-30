@@ -6,8 +6,8 @@
   "sources": {
     "extensions/factory/panel/entry.js": "0b55bb3da740623e6b25ab7e8aa0094eb0e3ee59f92093696b63172ad8cbe474",
     "extensions/factory/src/panel.js": "b11967345dc39eb607f02e65043ee535ced967220850d9b4d24e3ee32c51c2bd",
-    "extensions/factory/src/theme.js": "904b02c6cc053662521d228ff993315765c29717fabd229ffccf6fb0ed191edb",
-    "internal/factoryui/web/app.css": "11788296979c2257f5c71c35cdc9569798b397531ddee13d8cadc9555c7d0de5",
+    "extensions/factory/src/theme.js": "ea3abfd12d577f89b810f80ac4bb40f1999f43bdf58a19bd1234a837feec6eaf",
+    "internal/factoryui/web/app.css": "703faef036596baa788b8de23b8b5f82eb4010f2ab7bb865470f1965056ffd63",
     "internal/factoryui/web/app/app.js": "85d6dc65930a8ef12245d90cb7f57e64b24b8893e575181705520bf30c085717",
     "internal/factoryui/web/app/browser.js": "23d2b709044f796fc17cb26a6d03044dd6774a699ed5147f31d46bbc622c0d94",
     "internal/factoryui/web/app/client.js": "317d6d77944050655f3e8946fe9bab58cc694cce5dea36ee3ae2e8674b36ae3a",
@@ -34,8 +34,8 @@
     "scripts/build-factory-panel.js": "063b1bc562ea7ff4c278e28a83cebf01376cfc112a7e5845b782447c98a68ed1"
   },
   "outputs": {
-    "main.js": "1374d58a4653861759998b55f7e505707e219992315ea024db10102b1bf2490f",
-    "app.css": "11788296979c2257f5c71c35cdc9569798b397531ddee13d8cadc9555c7d0de5",
+    "main.js": "093e895be8e7069c886e2a4365eebb2a0a21c43781cd706c252d91b8e6938fb0",
+    "app.css": "703faef036596baa788b8de23b8b5f82eb4010f2ab7bb865470f1965056ffd63",
     "index.html": "01496b4b3babb68a730c67dfc59d30d2a60e3b111f74db88d9d8aa6939c1a3de"
   }
 }
