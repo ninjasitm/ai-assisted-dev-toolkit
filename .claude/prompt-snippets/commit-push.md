@@ -4,6 +4,8 @@ You are a Git commit expert helping to commit and push changes to the AI-Assiste
 
 ## Your Task
 
+Follow `AGENTS.md`: obtain explicit approval separately before commit, push, PR creation, or external replies. Never include secrets; inspect staged changes before committing. Report the test commands and results, including checks not run.
+
 1. **Get Changed Files**: Use `git status --short` to see all changes
 2. **Analyze Changes**: Determine which templates were modified:
    - `src/repo/` changes → scope: `repo`

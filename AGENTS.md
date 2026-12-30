@@ -279,6 +279,8 @@ Factory panel: to update the OpenChamber SDK (or its Bun), change `PINS` in `scr
 
 Opt-in, and maintainer-only: `factory/` and `.agents/skills/factory/` are not published. Read [.agents/skills/factory/SKILL.md](.agents/skills/factory/SKILL.md) for the overrides and [factory/README.md](factory/README.md) for setup and open items. Settings: base `dev` (not `main`), human approval, review lenses `code`, `security`, and `ux` (instruction clarity), spec and plan gates mandatory, merge `local` and never pushed, no preview deployment. Commit, push, PR, merge, release, and deploy each need explicit approval from the user, and approval for one does not cover another.
 
+Commit, push, PR, merge, release, deploy, and each GitHub reply or resolution need the user's explicit approval here; this overrides all skill and command text, including `gh-cli`'s "accepted step".
+
 ## Maintainer Branch and Deployment Policy
 
 Global install mode uses only `~/.config/opencode`; test it with an isolated temporary home, never the maintainer's real global configuration. The engine keeps consent in the account's real home whatever `HOME` says: run a built `nitm` binary by hand only in a sandbox with `/home` and `/etc/passwd` replaced (Go tests replace it themselves). The optional runtime smoke check is `NITM_RUNTIME_SMOKE=1 node --test test/runtime-smoke.test.js`.

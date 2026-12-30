@@ -10,7 +10,7 @@
 
 1. Create the file in the appropriate `src/` subdirectory.
 2. Use `{{PLACEHOLDER}}` for all project-specific values.
-3. Document new placeholders in the root README.md.
+3. Follow the [placeholder conventions](patterns.md#placeholder-syntax).
 
 ## Testing templates
 

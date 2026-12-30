@@ -6,7 +6,7 @@
 
 - **Full context**: [AGENTS.md](AGENTS.md)
 - **Usage guide**: [README.md](README.md)
-- **Claude Code rules**: [.claude/rules/](.claude/rules/) (thin wrappers → prompt-snippets)
+- **Claude Code rules**: [.claude/rules/](.claude/rules/) (thin wrappers → rules-snippets)
 - **Shared prompt snippets**: [.claude/prompt-snippets/](.claude/prompt-snippets/)
 - **Copilot instructions**: [.github/instructions/](.github/instructions/)
 - **Reusable prompts**: [.github/prompts/](.github/prompts/)

@@ -4,8 +4,4 @@ globs:
 alwaysApply: agent
 ---
 
-- No hardcoded project-specific values in templates (use placeholders).
-- No breaking `{{PLACEHOLDER}}` syntax when editing.
-- No undocumented placeholders (all must be in README.md).
-- No mixing root config with template files.
-- No framework-specific assumptions without conditional sections.
+Read and follow [template conventions](../../.claude/rules-snippets/patterns.md).

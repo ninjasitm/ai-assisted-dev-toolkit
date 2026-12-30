@@ -3,8 +3,8 @@
 ## Placeholder syntax
 
 - Use `{{PLACEHOLDER_NAME}}` for all customizable values.
-- Placeholder names should be SCREAMING_SNAKE_CASE.
-- Document all placeholders in the template's README or header comments.
+- Placeholder names must be SCREAMING_SNAKE_CASE.
+- Document all placeholders in the root `README.md` placeholder table.
 
 ## Template organization
 
@@ -23,7 +23,9 @@
 
 - Keep templates generic and framework-agnostic where possible.
 - Use conditional sections with comments for optional features.
+- Do not assume a particular framework without conditional sections.
 - Provide examples that are easy to customize.
+- Use consistent formatting and do not mix root configuration with shipped template files.
 
 ## SRP and reuse-first principle
 
