@@ -43,6 +43,7 @@
     "!internal/factoryui/web/vendor/README.md",
     "README.md",
     "CHANGELOG.md",
+    "THIRD-PARTY-NOTICES.md",
     "LICENSE"
   ],
   "keywords": [

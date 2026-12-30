@@ -848,6 +848,8 @@ Finalize the package version and changelog before testing the release commit. Tw
 - **[obra/superpowers](https://github.com/obra/superpowers)** by Jesse Vincent (MIT): several bundled skills are adapted from it, such as test-driven development, systematic debugging, writing plans, git worktrees and parallel agents.
 - **[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail)** (MIT): the bundled Ponytail skills, commands and rules.
 
+See [third-party notices](THIRD-PARTY-NOTICES.md) for licenses and copyright notices.
+
 ## License
 
 MIT License - See [LICENSE](LICENSE) for details.

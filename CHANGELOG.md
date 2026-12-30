@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Include third-party copyright and license notices in the npm package.
 - Bootstrap asks before keeping an older Factory workflow, and the Factory app groups older jobs and explains how to make new jobs appear.
 - Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
 - On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
