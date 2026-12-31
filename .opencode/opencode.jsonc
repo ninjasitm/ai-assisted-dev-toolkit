@@ -9,6 +9,9 @@
 		".agents/skills",
 		".claude/skills"
 	],
+	"plugins": [
+		"nitm-ai-assisted-dev-toolkit@7.0.0-rc.1"
+	],
 	"commands": {
 		"nitm:bootstrap": {"description":"Bootstrap AI instructions by inferring project details and customizing templates","template":"# Bootstrap AI Instructions\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Standard bootstrap — project analysis and template customization |\n| `planner` | Complex bootstrap — needs requirements gathering and architecture decisions first |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/bootstrap.md` before executing this command."},
 		"nitm:bootstrap-patch": {"description":"Patch AI instructions by fetching updates from the toolkit repo and applying new/updated/missing guidance","template":"# Patch AI Instructions\n\n## Agent Dispatch\n\n| Agent | When to use |\n|-------|-------------|\n| `fixer` | Standard patch — incremental changes to existing config |\n| `reviewer` | Independent read-only review before approval and after apply |\n\n## Arguments\n\n$ARGUMENTS\n\nRead and follow `.claude/prompt-snippets/bootstrap-patch.md` before executing this command."},
