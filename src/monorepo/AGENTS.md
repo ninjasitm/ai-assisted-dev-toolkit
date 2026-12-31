@@ -32,15 +32,15 @@ At session start or resume, if root `docs/roadmap.json` exists, run `nitm roadma
 
 ### Apps
 
-| App              | Framework           | Purpose               |
-| ---------------- | ------------------- | --------------------- |
+| App | Framework | Purpose |
+| --- | --- | --- |
 | `{{APP_NAME_1}}` | {{APP_1_FRAMEWORK}} | {{APP_1_DESCRIPTION}} |
 | `{{APP_NAME_2}}` | {{APP_2_FRAMEWORK}} | {{APP_2_DESCRIPTION}} |
 
 ### Packages/Libraries
 
-| Package                                | Purpose                   |
-| -------------------------------------- | ------------------------- |
+| Package | Purpose |
+| --- | --- |
 | `{{PACKAGE_SCOPE}}/{{PACKAGE_NAME_1}}` | {{PACKAGE_1_DESCRIPTION}} |
 | `{{PACKAGE_SCOPE}}/{{PACKAGE_NAME_2}}` | {{PACKAGE_2_DESCRIPTION}} |
 
@@ -48,14 +48,14 @@ At session start or resume, if root `docs/roadmap.json` exists, run `nitm roadma
 
 Root commands cover every app and package. A filtered command runs one workspace (`<workspace>` is its package name; filter syntax per `{{PACKAGE_MANAGER}}`: pnpm and turbo `--filter`, npm `-w`, yarn `workspace`).
 
-| Task            | Root                | Filtered (one workspace)                         |
-| --------------- | ------------------- | ------------------------------------------------ |
-| Setup           | `{{SETUP_COMMAND}}` | n/a, setup runs once at the root                 |
-| Dev server      | `{{DEV_COMMAND}}`   | `{{PACKAGE_MANAGER}} --filter <workspace> dev`   |
-| Dev server port | `{{DEV_PORT_FLAG}}` | same flag on the filtered dev command            |
-| Test            | `{{TEST_COMMAND}}`  | `{{PACKAGE_MANAGER}} --filter <workspace> test`  |
-| Lint            | `{{LINT_COMMAND}}`  | `{{PACKAGE_MANAGER}} --filter <workspace> lint`  |
-| Build           | `{{BUILD_COMMAND}}` | `{{PACKAGE_MANAGER}} --filter <workspace> build` |
+| Task | Root | Filtered (one workspace) |
+| --- | --- | --- |
+| Setup | `{{SETUP_COMMAND}}` | n/a, setup runs once at the root |
+| Dev server | `{{DEV_COMMAND}}` | `{{PACKAGE_MANAGER}} --filter <workspace> dev` |
+| Dev server port | `{{DEV_PORT_FLAG}}` | same flag on the filtered dev command |
+| Test | `{{TEST_COMMAND}}` | `{{PACKAGE_MANAGER}} --filter <workspace> test` |
+| Lint | `{{LINT_COMMAND}}` | `{{PACKAGE_MANAGER}} --filter <workspace> lint` |
+| Build | `{{BUILD_COMMAND}}` | `{{PACKAGE_MANAGER}} --filter <workspace> build` |
 
 `{{DEV_PORT_FLAG}}` is the flag or env var that sets the port; `<port>` is the port value.
 
@@ -99,7 +99,9 @@ Use numbered options, each with a trade-off, and your recommendation; or a fill-
 - **Never silently change** database schemas, API contracts, or auth flows without confirmation
 - **Never skip tests** for assumed-correct behavior; confirm expectations first
 - **Prefer reversible changes** when acting without full clarity
-- **Consent**: Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. Before any deploy, or a merge that may start one: read and follow [DEPLOY.md](DEPLOY.md). If it's missing or incomplete, offer to set it up or deploy without it.
+- **Consent**: Push, PR creation and deployment each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. Before any deploy, or a merge that may start one: read and follow [DEPLOY.md](DEPLOY.md). If it's missing or incomplete, offer to set it up or deploy without it.
+
+  **Tickets**: in the tracker named in AGENTS.md, keep the tickets for the current work up to date without asking. In the same turn that work starts, merges, is released or gets blocked, change the status or comment; comment on partial progress too. Touch only those tickets. Done requires all the ticket’s tasks and the project’s definition of done; a development-branch merge is not a release. If done is undefined, leave the last clear state and say so. Ask before creating follow-ups (autonomous runs may create and report them), deleting or reassigning tickets, or editing unrelated ones; plan breakdowns require the exact preview and consent. Exclude secrets, personal data and customer or payment IDs. Stricter project rules and a user’s “leave the tickets alone” win. If an update is forbidden or fails, say so and ask; failure never blocks work.
 - **Never modify shared packages** without considering downstream consumers
 - **Clean up temporary artifacts you create** (test folders, builds, copies, screenshots, processes, containers) once no longer needed, at the latest before reporting done. Scripts and tests clean up after themselves, even on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why
 
@@ -135,7 +137,7 @@ Documentation is **mandatory before committing** any feature or fix, in the same
 
 ## Toolkit v7 Engine
 
-- Under `push-mr` you push, open and merge a Factory job only through `nitm factory publish` and `nitm factory merge`. Each needs the job's approval and the user's separate consent. Neither authorizes a deployment or tracker write.
+- Under `push-mr` you push, open and merge a Factory job only through `nitm factory publish` and `nitm factory merge`. Each needs the job's approval and the user's separate consent. Neither authorizes a deployment; tracker actions follow Consent.
 - The standalone `nitm` binary is untrusted and has no grants. Never work around that for CI publication or tracker writes, or infer approval from its output. Before CI or engine work, read `docs/guides/ci-continuation.md`.
 
 ## Harness Notes

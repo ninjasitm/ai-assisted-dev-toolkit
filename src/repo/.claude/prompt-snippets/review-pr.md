@@ -53,7 +53,7 @@ Large PRs (10+ files or 3+ domains): dispatch parallel specialists as in review.
 
    After fixing, every fix gets one row per file+issue pair. Draft inline comments for specific lines, and next steps.
 
-7. **Confirm Execution Plan**: if there are changes, ask the user to confirm (Y/n) before fixing. That covers fixes only. **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action.** Posting review comments needs authorization; replying to and resolving threads an authorized push completed does not.
+7. **Confirm Execution Plan**: if there are changes, ask the user to confirm (Y/n) before fixing. That covers fixes only. **Push, PR creation and deployment each require explicit authorization covering that action; honor scoped authorization; acceptance alone is not consent unless the accepted step or skill names the action.** Tracker actions follow the Consent rule in AGENTS.md. Posting review comments needs authorization; replying to and resolving threads an authorized push completed does not.
 
 8. **Fix** from the todo list, one item `in-progress` at a time, tested and marked done immediately.
 

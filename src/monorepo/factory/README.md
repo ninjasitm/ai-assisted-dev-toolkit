@@ -40,7 +40,7 @@ The seven settings in this table are project preferences. They never grant autho
 | --- | --- |
 | `/nitm:factory <request>` | Intake: the orchestrator reads the project and the features it touches, asks only the glaring questions, then asks you to continue or change the answers. Nothing is created before that |
 | `/nitm:factory start <request \| KEY \| slug \| job-id>` | Find or create the feature folder, then start a job, or resume the open job for it (for example one waiting at a gate) |
-| `/nitm:factory approve <job-id> [QA answer]` | At preview `ready`, use only after testing the displayed commit: the bare command means every listed check passed. It passes the QA checks for the existing merge, records no acceptance, and does not merge again. Outside preview, publish an eligible job: merge locally, or under `push-mr` publish with `nitm factory publish`. After the forge merges the MR, run it again to record the merge. It never records acceptance, which you give separately. On a `merged` job, reconcile its tickets to Done. |
+| `/nitm:factory approve <job-id> [QA answer]` | At preview `ready`, use only after testing the displayed commit: the bare command means every listed check passed. It passes the QA checks for the existing merge, records no acceptance, and does not merge again. Outside preview, publish an eligible job: merge locally, or under `push-mr` publish with `nitm factory publish`. After the forge merges the MR, run it again to record the merge. It never records acceptance, which you give separately. On a `merged` job, update existing tickets per [tracking](../.agents/skills/factory/references/tracking.md). |
 | `/nitm:factory rework <job-id> <note>` | Start a fresh builder with your note and a fresh retry budget |
 | `/nitm:autonomously [what] [until <time> \| for <duration>]`, `/nitm:autonomously off` | Start or end an autonomous run: Oracle answers questions, and what only you can decide waits for the end. See the `autonomous-mode` skill's `run.md` |
 | `/nitm:factory abandon <job-id>` | Close a job that will not continue. Nothing is merged. Removes its worktree and branch only when the branch has no unmerged commits. Tickets stay as they are |
@@ -148,7 +148,7 @@ Session ended at a gate? `/nitm:factory start <job-id | slug | KEY>` shows that 
 When local preview is active and eligible, both modes merge and deploy locally first, then wait at `needs-human` with `substate` `preview` for your QA answer. The job never enters stage `merged` without that pass. Use `/nitm:factory approve <id>` to pass the displayed checks, or `/nitm:factory rework <id> <failed row and observation>` to report a problem. The `awaiting-human` instructions below apply only outside preview.
 
 - **`human`** (default). An approved job stops at `awaiting-human`. Read the branch and the QA handoff in `qa.md`, answer any pending human check, then run `/nitm:factory approve <job-id>`.
-- **`auto`**. After an agent `APPROVE`, the job runs the publish procedure without the human step before publishing: a local merge, a preview on the local stack (which still waits for your QA pass), or a forge request under `push-mr` (the forge merge stays yours unless you decide otherwise, as in the setting table). The approver still escalates anything touching auth, payments, data security, deployment, migrations, email, production data, new dependencies, or unresolved product decisions. A job with a human QA check still stops at `awaiting-human`, because that check is required validation. Its tickets stay In Review until you run `/nitm:factory approve <job-id>`, which then moves them to Done. Publication under `auto` still needs your consent for `nitm factory publish`; the approver's `APPROVE` is never consent.
+- **`auto`**. After an agent `APPROVE`, the job runs the publish procedure without the human step before publishing: a local merge, a preview on the local stack (which still waits for your QA pass), or a forge request under `push-mr` (the forge merge stays yours unless you decide otherwise, as in the setting table). The approver still escalates anything touching auth, payments, data security, deployment, migrations, email, production data, new dependencies, or unresolved product decisions. A job with a human QA check still stops at `awaiting-human`, because that check is required validation. Update existing tickets when work changes per [tracking](../.agents/skills/factory/references/tracking.md), without waiting for approve. Publication under `auto` still needs your consent for `nitm factory publish`; the approver's `APPROVE` is never consent.
 
 Any value other than exactly `auto` is treated as `human`.
 
@@ -179,7 +179,7 @@ Ask for an in-place build with `--in-place`, or by saying so at intake or at the
 Set `MERGE_MODE`. The approval gates are the same in both modes.
 
 - **`local`** (default). The merge runs in the main checkout: `--no-ff`, the test commands, then the worktree and branch are removed. Nothing is pushed. Use it for a solo repo with no forge review.
-- **`push-mr`**. After approval, the branch is pushed and the request opened only by `nitm factory publish <job>`. It needs your separate consent, given in chat (`auto-pr` for the project, or your yes to this job's commit, destination and base, then `publish <job> --yes <commit>`). It never force-pushes, never pushes the base branch and refuses if the base moved. Review and merge on the forge, or let `nitm factory merge <job-id>` merge it on your decision, then run `/nitm:factory approve <job-id>`: it verifies the merge, removes the worktree and branch and moves tickets to Done. It records the merge, not your acceptance. It needs the forge's CLI, authenticated.
+- **`push-mr`**. After approval, the branch is pushed and the request opened only by `nitm factory publish <job>`. It needs your separate consent, given in chat (`auto-pr` for the project, or your yes to this job's commit, destination and base, then `publish <job> --yes <commit>`). It never force-pushes, never pushes the base branch and refuses if the base moved. Review and merge on the forge, or let `nitm factory merge <job-id>` merge it on your decision. Update existing tickets at merge per [tracking](../.agents/skills/factory/references/tracking.md), then run `/nitm:factory approve <job-id>` to verify the merge and remove the worktree and branch. It records the merge, not your acceptance. It needs the forge's CLI, authenticated.
 
 `push-mr` suits forge-reviewed setups, where required reviews or CI gates sit on the forge after your approval.
 
@@ -195,16 +195,16 @@ The approver reads the functional QA record and escalates on a failed, missing, 
 
 ## Tickets
 
-When a job is tracked, its tickets follow it:
+Tracked jobs and jobs with existing tickets update them per [tracking](../.agents/skills/factory/references/tracking.md), even when untracked:
 
 | Job event | Tickets |
 | --- | --- |
 | Build starts | In Progress |
 | Review starts | In Review |
-| The merge completes: the local merge, or a `push-mr` request merged and finished with approve | Done |
+| Merge or release | Update now; Done only when all ticket tasks and the project’s definition of done are met |
 | Job abandoned | Left as they are |
 
-The parent and every sub-task move together. The orchestrator uses the project's status names, and asks once for them if it does not know them. A failed ticket update is recorded in the job and reported. It never blocks the pipeline.
+Update only tickets covering current work; comment on partial progress. If done is undefined, leave the last clear state and say so. A development-branch merge is not a release. The orchestrator uses the project's status names, and asks once for them if it does not know them. If an update is forbidden or fails, report it and ask; record failures. It never blocks the pipeline.
 
 ## How a job runs
 

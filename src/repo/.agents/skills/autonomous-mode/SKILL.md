@@ -53,7 +53,7 @@ Each blocker gets one class, by who can settle it. One that fits a human and a t
 | **Requirement meaning** | Sources do not settle what the task requires | Human-only. No Oracle |
 | **Role or permission** | Needs a role, permission, secret or environment the flow does not grant | Human-only. No Oracle |
 | **Undefined check command** | A required check is not defined by manifests, CI or docs | Human-only: ask for it. Oracle may not invent one |
-| **Human approval or decision** | A `requires user decision` finding, mandatory approval, scope change, manual QA `accept`, unapproved external action | Human-only. No Oracle |
+| **Human approval or decision** | A `requires user decision` finding, mandatory approval, scope change, manual QA `accept`, unapproved external action (not routine ticket updates allowed by Consent) | Human-only. No Oracle |
 
 ## Oracle Consults
 

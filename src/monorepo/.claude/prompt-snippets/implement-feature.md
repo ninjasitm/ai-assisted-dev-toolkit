@@ -56,7 +56,7 @@ Implement a feature by running its ready task lanes, each through the delivery l
 
    a. **Final Validation**: run the project's full required regression checks once on the final integrated tree. All must pass. Any edit after this run requires revalidation.
 
-   **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
+   **Push, PR creation and deployment each require explicit authorization covering that action; honor scoped authorization; acceptance alone is not consent.** Tracker actions follow the Consent rule in AGENTS.md. Without it, stop before that action, report it as pending and ask.
 
    b. **Commit and push**: commit still-uncommitted accepted changes once, by path (skip when nothing is staged; no repair-only commits).
 

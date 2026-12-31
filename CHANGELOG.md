@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Loosen the default tracker consent rule: routine updates no longer require a separate question.
+
 - In the OpenChamber Factory panel, scrollbars no longer shift job details, phone text follows the host’s sizing, and long project names stay on one line.
 - Maintainer CI on `dev` can fall back to Blacksmith after ten minutes in GitHub’s queue: 4-vCPU x64 Linux and Windows for the long tests, 2-vCPU for the watcher and short jobs, including native Linux ARM. Fallback jobs may wait up to 24 hours for spare capacity. Release promotion still requires the GitHub-hosted Test run.
 - Include third-party copyright and license notices in the npm package.
