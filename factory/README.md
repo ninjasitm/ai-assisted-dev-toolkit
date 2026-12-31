@@ -19,7 +19,7 @@ The values are in the wrapper's table, which the orchestrator must apply. Summar
 | APPROVAL_MODE | human |
 | FACTORY_REVIEW_LENSES | code, security, ux |
 | PREVIEW_MERGE | {"enabled": false, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": []} |
-| RETRO | off |
+| RETRO | on |
 
 ## Commands
 
