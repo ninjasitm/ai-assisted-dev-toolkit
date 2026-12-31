@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Factory panel is available in OpenChamber on phones.
 - The Factory panel shows the NITM logo as its icon in OpenChamber.
+- The Factory app gives a ready message or command, with Copy or Send, wherever it asks you to do something.
 - Guided `install`, `patch` and `upgrade` in a terminal: a preview, one question before writing (default no), then the optional steps that aren't set up (setup plugin with hooks, automatic pull requests, retro reports, the Factory panel), what is left for you and, last, the prompt to paste into your agent. A no is never saved; run it again to apply any step.
 - `--apply` (`-y`) applies at once without preview or questions.
 - A project-wide default for retro reports: `RETRO` in `factory/README.md`'s settings table (off when missing).

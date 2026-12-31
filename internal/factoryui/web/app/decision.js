@@ -134,7 +134,7 @@ export function requests(list) {
   const by = new Set(list.map(byWhom));
   const who = by.size > 1 || by.has('unknown') ? '' : `${WHO[[...by][0]].replace('You', 'you')} `;
   const items = list.map((r) => card({ compact: true, title: askedBy(r), next: `“${r.request ?? ''}”`,
-    body: `<span class="card-next"><strong>What the agent did</strong> ${r.response ? esc(r.response) : `${chip('No response recorded', 'warn')} Check this version yourself, or request the change again.`}</span>` }));
+    body: `<span class="card-next"><strong>What the agent did</strong> ${r.response ? esc(r.response) : `${chip('No response recorded', 'warn')}`}</span>` }));
   return `<section class="part requests"><h3>Changes ${who}asked for: ${list.length}${missed ? `, ${missed} without a response` : ''}</h3>${cards(items)}</section>`;
 }
 
