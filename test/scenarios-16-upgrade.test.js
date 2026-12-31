@@ -27,7 +27,7 @@ function release(dir, version, layout) {
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ ...pkg, version }, null, 2) + '\n');
   if (version === current) {
     const agents = path.join(dir, 'src', layout, 'AGENTS.md');
-    fs.writeFileSync(agents, fs.readFileSync(agents, 'utf8').replace(/  In the tracker named in AGENTS\.md[^\n]*\n/, '  Tracker writes require approval.\n'));
+    fs.writeFileSync(agents, fs.readFileSync(agents, 'utf8').replace(/  \*\*Tickets\*\*: [^\n]*\n/, '  Tracker writes require approval.\n'));
   }
   if (version !== current) fs.appendFileSync(path.join(dir, 'src', layout, 'AGENTS.md'), `\nRelease ${version}\n`);
   const bundle = path.join(dir, 'bin', engine.BUNDLE_DIR);
@@ -68,6 +68,7 @@ for (const layout of ['repo', 'monorepo']) test(`16.2 offline ${layout} upgrade 
   const customProject = path.join(dir, 'custom-project');
   fs.cpSync(project, customProject, { recursive: true });
   const customAgents = oldAgents.replace('Tracker writes require approval.', 'Local consent: leave tickets alone.');
+  assert.notEqual(customAgents, oldAgents, 'the custom rule was put in');
   fs.writeFileSync(path.join(customProject, 'AGENTS.md'), customAgents);
   // Released packages carry prior release hashes; a source checkout does not.
   fs.writeFileSync(path.join(dir, 'new/bin/template-history.json'),
@@ -89,7 +90,7 @@ process.exitCode=result.status;`;
   assert.match(expectedAgents, new RegExp(`Release ${next.replaceAll('.', '\\.')}`));
   const installedAgents = fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8');
   assert.deepEqual(installedAgents.split('\n'), expectedAgents.split('\n'), 'untouched file updated');
-  assert.match(installedAgents, /comment on or change the status of only the tickets covering the current work without asking/);
+  assert.match(installedAgents, /keep the tickets for the current work up to date without asking/);
   const customResult = spawnSync(process.execPath, ['-e', script, old.cli, upgraded.cli], { cwd: customProject, env, encoding: 'utf8' });
   assert.equal(customResult.status, 0, customResult.stdout + customResult.stderr);
   assert.equal(fs.readFileSync(path.join(customProject, 'AGENTS.md'), 'utf8'), customAgents);
