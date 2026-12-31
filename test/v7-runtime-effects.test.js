@@ -673,6 +673,8 @@ test('a publish is owned, and its app answer continues the idle session once', a
   assert.match(s.sends[0].text, /001-demo.*factory start 001-demo/);
   assert.doesNotMatch(JSON.stringify(s.sends[0]), /SECRET|approve/);
   assert.deepEqual(s.engine.confirms()[0].request, { schemaVersion: 1, op: 'confirm', session: 'ses_1', deliveryID: ID1 });
+  await until(() => s.engine.reports().at(-1) === false);
+  assert.deepEqual(s.engine.reports(), [true, true, false], 'checked once more before the send, then no longer waiting');
   const calls = s.engine.calls.length;
   await wait();
   assert.equal(s.engine.calls.length, calls, 'no polling after the send');
