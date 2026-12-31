@@ -136,7 +136,7 @@ Toolkit v7 plans from the intended outcome. Factory and `/nitm:plan` route each 
 - Statuses are `planned`, `active`, `deferred`, `delivered` and `archived`. `delivered` requires completion and verification evidence; closed tickets alone are not enough. Delivery does not imply acceptance.
 - Every managed feature has one disposition: an initiative association, or an explicit operational classification for genuinely non-product work. Unresolved features are kept as pending entries, which never block PR creation or authorized deployment. See "Pending feature reconciliation" in `factory/README.md`.
 - Check the roadmap read-only with `nitm roadmap validate --root .`. Bootstrap and sync write only with an explicit `--write`, and writing grants no approval or publication authority.
-- Tracker discovery is read-only and produces a preview. Tracker changes need authorization. Tracker status alone never sets roadmap delivery or acceptance.
+- Tracker discovery is read-only and produces a preview. Tracker changes follow Consent in AGENTS.md; protected-host actions still need grants. Tracker status alone never sets roadmap delivery or acceptance.
 
 ### Operator authorization
 

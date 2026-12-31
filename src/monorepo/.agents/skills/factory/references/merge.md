@@ -4,7 +4,7 @@ With `<MERGE_MODE>` `push-mr`, do approval here and publish with [push-mr](push-
 
 ## Approval
 
-`/nitm:factory approve` on a `merged` job merges, cleans and approves nothing again: finish tickets and a pending [learn](closeout.md), report any leftover worktree or branch.
+`/nitm:factory approve` on a `merged` job merges, cleans and approves nothing again: update tickets per [tracking](tracking.md) and finish a pending [learn](closeout.md), report any leftover worktree or branch.
 
 Rule for `auto` mode: with no human QA row, the recorded approver `APPROVE` is enough. Otherwise, in any mode (pending human rows are normal here), `update` stage `awaiting-human` and print: the approver's reason, anything not verified, the `qa.md` results, its human checks if any, and its untested items (marked optional). Publish `approval` and wait.
 
@@ -36,7 +36,7 @@ Never push. In the main checkout. **Anything unexpected below: change nothing mo
 6. Run the project's tests on the result. If they fail, reset only when the checkout is on `<DEFAULT_BRANCH>`, `git rev-list --parents -n1 HEAD` shows exactly `mergeParent` and `mergeJobTip` as parents, no tracked file is changed, no Git operation is pending, and step 2's test passes for the paths of `git diff-tree -r -z --no-renames --name-only HEAD <mergeParent>`: `git reset --keep <mergeParent>`, then restore the copies. Otherwise keep the merge. Report and stick.
 
    **Restoring copies:** first check every one: its destination is absent or holds what `mergeParent` has there, and neither it nor any folder above it is a symlink. If any fails, copy none; report it and keep `main-copies/`.
-7. `update` stage `merged` with `merge` `{"mode":"local","commit":"<HEAD>","tested_commit":"<sha|null>"}`, then [closeout](closeout.md) if opted in, then `git worktree remove <path>` and `git branch -d factory/<id>`. Never force; report what stays. Move tracked tickets to Done (the rule for `auto` mode: after the merge, when the user says `/nitm:factory approve`).
+7. `update` stage `merged` with `merge` `{"mode":"local","commit":"<HEAD>","tested_commit":"<sha|null>"}`, then [closeout](closeout.md) if opted in, then `git worktree remove <path>` and `git branch -d factory/<id>`. Never force; report what stays. Update existing tickets now per [tracking](tracking.md).
 
 ## Acceptance
 

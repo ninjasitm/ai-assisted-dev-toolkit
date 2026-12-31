@@ -80,7 +80,9 @@ Use numbered options with a trade-off each and your recommendation, or a fill-in
 - **Never silently change** database schemas, API contracts, or auth flows without confirmation
 - **Never skip tests** for assumed-correct behavior; confirm expectations first
 - **Prefer reversible changes** when acting without full clarity
-- **Consent**: Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent, unless the accepted step or skill names that action. Invoking a command whose stated purpose is that action, such as `/nitm:commit-push`, authorizes that action only. Before any deploy, or a merge that may start one: read and follow [DEPLOY.md](DEPLOY.md). If it's missing or incomplete, offer to set it up; the user may choose to deploy without it.
+- **Consent**: Push, PR creation and deployment each require explicit authorization covering that action. Honor scoped authorization; acceptance alone is not consent unless the accepted step or skill names the action. A command whose stated purpose is that action (e.g. `/nitm:commit-push`) authorizes only that action. Before deploying or merging when that may deploy, read and follow [DEPLOY.md](DEPLOY.md); if missing or incomplete, offer setup or deployment without it.
+
+  In the tracker named in AGENTS.md, comment on or change the status of only the tickets covering the current work without asking, same turn: at start, merge, release or blockage; comment on partial progress. Done requires all the ticket’s tasks and the project’s definition of done; a development-branch merge is not a release. If done is undefined, leave the last clear state and say so. Ask before creating follow-ups (autonomous runs may create and report them), deleting or reassigning tickets, or editing unrelated ones; plan breakdowns require the exact preview and consent. Exclude secrets, personal data and customer or payment IDs. Stricter project rules and a user’s “leave the tickets alone” win. If an update is forbidden or fails, say so and ask; failure never blocks work.
 - **Clean up temporary artifacts you create** (test folders, builds, copies, screenshots, processes, containers) once no longer needed, at the latest before reporting done. Scripts and tests clean up after themselves, even on failure. Delete only what you created, by exact path. Keep deliverables and any evidence you cite; if something must stay, say where and why
 
 ## ⚠️ CRITICAL: Orchestration Checkpoint (READ FIRST)
@@ -114,7 +116,7 @@ Documentation is **mandatory before committing** any feature or fix, in the same
 
 ## Toolkit v7 Engine
 
-- Under `push-mr` you push, open and merge a Factory job only through `nitm factory publish` and `nitm factory merge`. Each needs the job's approval and the user's separate consent. Neither authorizes a deployment or tracker write.
+- Under `push-mr` you push, open and merge a Factory job only through `nitm factory publish` and `nitm factory merge`. Each needs the job's approval and the user's separate consent. Neither authorizes a deployment; tracker actions follow Consent.
 - The standalone `nitm` binary is untrusted and has no grants. Never work around that for CI publication or tracker writes, and never infer approval or publication authority from its output. Before CI or engine work, read `docs/guides/ci-continuation.md`.
 
 ## Harness Notes

@@ -31,7 +31,7 @@ Fix bugs with validation and documentation.
    - Verify: rerun the reproducing test, every AC check and the full test suite.
    - Review: the independent read-only reviewer also checks the reproducing test.
 
-5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Push, PR creation, deployment and tracker writes each require explicit authorization covering that action. Honor existing scoped authorization; acceptance alone is not consent.** Without it, stop before that action, report it as pending and ask.
+5. **Commit and Push** (only after `ACCEPTED`, following implement's Commit rule). **Push, PR creation and deployment each require explicit authorization covering that action; honor scoped authorization; acceptance alone is not consent.** Tracker actions follow the Consent rule in AGENTS.md. Without it, stop before that action, report it as pending and ask.
 
    ```bash
    git commit -m "fix({{SCOPE}}): {{FIX_DESCRIPTION}}"

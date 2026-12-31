@@ -31,7 +31,7 @@ All stories and tasks MUST belong to an Epic. Before creating tickets:
 
 1. **Explicit parent:** use the Epic the requirement names or is linked from.
 2. **Search** for a matching Epic (MCP first, then CLI), in priority order: same feature area (domain), same system component, current or upcoming sprint/release, related keywords in title or description.
-3. **Fallback:** use an existing "Maintenance" or "Tech Debt" Epic; if none exists, create one (`Maintenance & Improvements - <current quarter>`: technical improvements, bug fixes and maintenance; labels `maintenance`, `tech-debt`). If discovery was offline or incomplete, create nothing and report it. Tracker writes, this Epic included, need the calling flow's approval.
+3. **Fallback:** use an existing "Maintenance" or "Tech Debt" Epic; if none exists, create one (`Maintenance & Improvements - <current quarter>`: technical improvements, bug fixes and maintenance; labels `maintenance`, `tech-debt`). If discovery was offline or incomplete, create nothing and report it. Creating this Epic follows the calling flow's approval and the Consent rule in AGENTS.md.
 4. **Report** in every creation report:
 
 ```

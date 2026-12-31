@@ -30,7 +30,7 @@ for (const layout of ['src/repo', 'src/monorepo']) {
     assert.match(agents, /Clean up temporary artifacts you create/);
     assert.match(agents, /Delete only what you created, by exact path\. Keep deliverables and any evidence you cite/);
     assert.match(agents, /Ask first\*\* before adding or upgrading dependencies/);
-    assert.match(agents, /tracker writes each require explicit authorization[^\n]*acceptance alone is not consent/);
+    assert.match(agents, /Push, PR creation and deployment each require explicit authorization[^\n]*acceptance alone is not consent/);
     assert.match(agents, /Never silently change\*\* database schemas, API contracts, or auth flows/);
   });
 }
