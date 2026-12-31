@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -287,6 +288,80 @@ func TestDeleteRacesDelivery(t *testing.T) {
 		}
 	}
 	t.Log("deleted", deleted)
+}
+
+func TestReadWindowsCellAccessDenied(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		code       syscall.Errno
+		deleted    bool
+		persistent bool
+	}{
+		{"pruning", 5, true, false},
+		{"gone", 5, true, false},
+		{"replaced", 5, true, false},
+		{"live_denied", 5, false, true},
+		{"live_recovered", 5, false, false},
+		{"sharing_violation", 32, false, false},
+		{"lock_violation", 33, false, false},
+		{"delete_pending", 303, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Inject Windows errors from opening the listed cell version, even on Linux.
+			denied := &fs.PathError{Op: "openat", Path: "4", Err: tt.code}
+			var want error
+			if tt.deleted {
+				want = errDeleted
+			} else if tt.persistent {
+				want = denied
+			}
+			r, d := changesAsked(t)
+			j := r.job()
+			f := &factoryRun{stateDir: r.storeDir, store: r.store()}
+			dir := f.cellDir(j, d.DecisionID)
+			live := cell{Owner: "ses_1"}
+			if err := f.writeVersion(dir, 3, live); err != nil {
+				t.Fatal(err)
+			}
+			attempts := 0
+			got, version, err := f.readWindowsCell(j, func() (cell, int, error) {
+				attempts++
+				if attempts > 1 {
+					if tt.persistent {
+						again := *denied
+						return cell{}, 4, &again
+					}
+					return f.readVersion(dir)
+				}
+				switch tt.name {
+				case "pruning":
+					r.edit(func(n *state.Job) { n.Attributes[attrPruning] = "2020-01-01T00:00:00Z" })
+				case "gone":
+					if out := r.clean(pruneAll); len(out.Done) != 1 {
+						t.Fatalf("cleanup did not delete the job: %+v", out)
+					}
+				case "replaced":
+					if err := f.store.DeleteJob(j.ID, j.Revision); err != nil {
+						t.Fatal(err)
+					}
+					replacement, err := f.store.CreateJob(j)
+					if err != nil || replacement.Incarnation == j.Incarnation {
+						t.Fatalf("job was not replaced: %q, %v", replacement.Incarnation, err)
+					}
+				}
+				return cell{}, 4, denied
+			})
+			if err != want {
+				t.Errorf("read error = %v, want %v", err, want)
+			}
+			if !tt.deleted && attempts < 2 {
+				t.Errorf("read attempted %d time(s) for a live job, want another attempt", attempts)
+			}
+			if want == nil && (got != live || version != 4) {
+				t.Errorf("read returned %+v at version %d, want %+v at version 4", got, version, live)
+			}
+		})
+	}
 }
 
 func TestMirrorRoundsShareDeadline(t *testing.T) {
