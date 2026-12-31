@@ -24,6 +24,7 @@ The shipped files contain `{{...}}` placeholders that are not configured for thi
 | FACTORY_FEATURE_PATHS | `docs/features` | `docs/features` |
 | MERGE_MODE | `push-mr`: publish approved jobs to `dev` | `local` |
 | PREVIEW_MERGE | `{"enabled": false, "stack": null, "deployCommand": null, "deployAgent": null, "healthChecks": []}` | enabled, no stack |
+| RETRO | `on` | `off` |
 
 Additional rules that apply on top of the shipped skill:
 
