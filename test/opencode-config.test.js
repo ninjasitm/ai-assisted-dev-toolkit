@@ -18,7 +18,7 @@ const preservedSettings = {
   lsp: true,
 };
 const skills = ['.agents/skills', '.claude/skills'];
-// Toolkit-owned config registers no plugins (DCP removed in v7); user plugins are preserved at install.
+// The templates register no plugins (DCP removed in v7); user plugins are preserved at install.
 const plugins = [];
 
 for (const [name, file, template] of [
@@ -43,15 +43,16 @@ for (const [name, file, template] of [
     assert.ok(Array.isArray(config.skills), 'skills must use the native V2 array');
     assert.equal(Object.hasOwn(config, 'plugin'), false, 'legacy plugin key must be absent');
     if (!template) {
-      // Root intentionally removed external plugin registration in commit 7750629.
-      assert.equal(Object.hasOwn(config, 'plugins'), false, 'root must not register plugins');
+      // The root uses its own published setup plugin, at a pinned version, and registers nothing else.
+      assert.equal(config.plugins.length, 1, 'root must register only its own setup plugin');
+      assert.match(config.plugins[0], /^nitm-ai-assisted-dev-toolkit@\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
     }
     const { commands, ...otherSettings } = config;
     assert.ok(commands && typeof commands === 'object');
     assert.deepEqual(otherSettings, {
       ...preservedSettings,
       skills,
-      ...(template ? { plugins } : {}),
+      plugins: template ? plugins : config.plugins,
     });
   });
 }
