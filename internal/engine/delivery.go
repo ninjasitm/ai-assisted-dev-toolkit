@@ -14,12 +14,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/contract"
+	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/filereplace"
 	"github.com/ninjasitm/ai-assisted-dev-toolkit/internal/state"
 )
 
@@ -69,7 +72,33 @@ func (f *factoryRun) slotDir(session string) string {
 
 // readCell returns the newest version and its number; no file is version 0.
 func (f *factoryRun) readCell(j state.Job, decisionID string) (cell, int, error) {
-	return f.readVersion(f.cellDir(j, decisionID))
+	dir := f.cellDir(j, decisionID)
+	if runtime.GOOS == "windows" {
+		return f.readWindowsCell(j, func() (cell, int, error) { return f.readVersion(dir) })
+	}
+	return f.readVersion(dir)
+}
+
+func (f *factoryRun) readWindowsCell(j state.Job, read func() (cell, int, error)) (cell, int, error) {
+	// Numbers, not syscall names, so this builds and is tested off Windows.
+	const accessDenied, deletePending = syscall.Errno(5), syscall.Errno(303)
+	c, version, err := read()
+	original := err
+	// ponytail: Windows retry sleeps can overrun a caller's deadline by up to 150 ms per refused read; pass in the budget if that matters.
+	for delay := 10 * time.Millisecond; ; delay *= 2 {
+		if !errors.Is(err, accessDenied) && !errors.Is(err, deletePending) && !filereplace.DeleteSharing(err) {
+			return c, version, err
+		}
+		now, checkErr := f.jobOf(j.ID)
+		if errors.Is(checkErr, state.ErrNotFound) || checkErr == nil && (now.Incarnation != j.Incarnation || now.Attributes[attrPruning] != "") {
+			return c, version, errDeleted
+		}
+		if delay > 80*time.Millisecond {
+			return c, version, original
+		}
+		time.Sleep(delay)
+		c, version, err = read()
+	}
 }
 
 func (f *factoryRun) readVersion(dir string) (c cell, version int, err error) {
