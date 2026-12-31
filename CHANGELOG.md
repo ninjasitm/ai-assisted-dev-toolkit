@@ -7,29 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Loosen the default tracker consent rule: routine updates no longer require a separate question.
-
-- In the OpenChamber Factory panel, scrollbars no longer shift job details, phone text follows the host’s sizing, and long project names stay on one line.
-- Maintainer CI on `dev` can fall back to Blacksmith after ten minutes in GitHub’s queue: 4-vCPU x64 Linux and Windows for the long tests, 2-vCPU for the watcher and short jobs, including native Linux ARM. Fallback jobs may wait up to 24 hours for spare capacity. Release promotion still requires the GitHub-hosted Test run.
-- Include third-party copyright and license notices in the npm package.
-- Bootstrap asks before keeping an older Factory workflow, and the Factory app groups older jobs and explains how to make new jobs appear.
-- Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
-- On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
-- On Windows, a chat waiting on a Factory job that is being deleted is told so, instead of “Access is denied”.
-- Docs: the README has a Factory panel section with a screenshot, and the panel's install, consent and use are in `docs/guides/panel.md`.
-- Doctor ignores per-job inputs in shipped skills and prompts; projects can list documentation-only files in `placeholderDocs`.
-- In the OpenChamber Factory panel, **Send when free** holds one message for the current chat while it’s busy. Keep the panel open until it sends, or cancel it while it’s waiting.
-- Guided setup offers to add or update the OpenChamber Factory panel and passes the install link to bootstrap; doctor suggests it when needed.
-- The Factory panel keeps working when you navigate through OpenChamber’s relay and tells you when to close and reopen it after repeated connection timeouts.
-- Factory screens no longer enlarge text in narrow views and on phones; the panel's text follows OpenChamber's text size, and banner buttons no longer break inside a word.
-- Bootstrap texts: local package, roadmap conflicts, `#<number>` task keys, DEPLOY.md without environments, README commands, doctor exit code.
-- Setup checks add the upgrade review, missing OpenCode commands and the roadmap, check Factory on default installs, word passes more narrowly, and let `DEPLOY.md` and `DESIGN.md` suggestions be marked not needed (`not-needed`, or the Evals page).
-- Setup suggests `DEPLOY.md`, and for UI projects an optional `DESIGN.md` that the project owns and the toolkit does not ship.
-- The final doctor check gates the Factory panel step, and bootstrap cleanup removes only the exact temp paths its run created, never a wildcard or the shared temp directory other chats use.
-
-- In the OpenChamber panel, review job follow-up and recovery text and the open chat before asking the host to send it, with Copy as a fallback. The browser app keeps Copy. Job stats use rows and stage-time chips; navigation uses a sidebar, inline bar or grouped phone menu by width, with forward actions highlighted.
-
-## [7.0.0] - Unreleased
+## [7.0.0] - 2026-12-31
 
 - Factory plans show affected record outcomes for review and confirmation.
 
@@ -61,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release gate: a pull request into `main` and every promotion need a signed result of the local paid and scripted evals for that exact content, and promotion also needs both commits merged through a pull request. CI runs no evals or their tests (`npm test` leaves out `npm run test:evals`). See `release/qualification/README.md`.
 - Smaller always-loaded context: `AGENTS.md`, `CLAUDE.md` and the Claude and OpenCode rules keep what every session needs and point to snippets and skills for the rest, cutting what a session loads by about two thirds or more.
 - Agents now clean up the temporary files, folders and processes they create before reporting work as done, deleting only what they made and keeping deliverables and cited evidence. The rule is in `AGENTS.md` and the `verification-before-completion` skill.
-- **Renamed npm package:** `nitm-ai-dev-toolkit` is now `nitm-ai-assisted-dev-toolkit`, matching the repository. The command and the user state folder use the new name too. The old package stays at 6.0.0.
+- **Renamed npm package:** `nitm-ai-dev-toolkit` is now `nitm-ai-assisted-dev-toolkit`, matching the repository. The command and the user state folder use the new name too. The old package stays at 6.0.0 and is marked as deprecated on npm.
 - `nitm-setup` plugin for OpenCode, Claude Code and Codex: registers the setup skill and runtime hooks, which act only in a project that has them on. Prefer project scope for Claude Code. The npm package is the OpenCode plugin (`opencode plugin add nitm-ai-assisted-dev-toolkit@7.0.0`).
 - `hooks on|off|status` turns the OpenCode and Claude Code hooks on or off for one project: `"hooks": true` in `.nitm/toolkit.json`; the guided installer and `--setup-plugin` turn them on with the plugin, and an explicit `false` stays off. When on, they check workflow steps, deliver app answers and show notices; in OpenCode they also give context advice and record local usage if analytics is on. The nitm-setup plugin must be registered (project or global); `on` prints the command if it is not. Teammates get them if the file is committed. Restart the tool after a change.
 - Claude Code hooks, in the `nitm-setup` plugin and behind the same switch: a chat with a Factory job, and its subagents, is stopped before a step the job does not allow yet; an answer given in the app wakes the chat, which takes it with `nitm factory wait`; and short reminders. Usage counts and context advice are not included there. `hooks status` and `doctor` say whether Claude Code has the plugin registered and its installed copy has the hooks. Register the plugin per project: it starts a short `node` process for each file change and command.
@@ -89,6 +67,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Loosen the default tracker consent rule: routine updates no longer require a separate question.
+- In the OpenChamber Factory panel, scrollbars no longer shift job details, phone text follows the host’s sizing, and long project names stay on one line.
+- Maintainer CI on `dev` can fall back to Blacksmith after ten minutes in GitHub’s queue: 4-vCPU x64 Linux and Windows for the long tests, 2-vCPU for the watcher and short jobs, including native Linux ARM. Fallback jobs may wait up to 24 hours for spare capacity. Release promotion still requires the GitHub-hosted Test run.
+- Include third-party copyright and license notices in the npm package.
+- Bootstrap asks before keeping an older Factory workflow, and the Factory app groups older jobs and explains how to make new jobs appear.
+- Doctor explains why it could not check setup and holds the Factory panel suggestion until setup can be checked.
+- On Windows, switching Analytics on or off or erasing its data can now wait briefly for busy readers to release the settings file.
+- On Windows, a chat waiting on a Factory job that is being deleted is told so, instead of “Access is denied”.
+- Docs: the README has a Factory panel section with a screenshot, and the panel's install, consent and use are in `docs/guides/panel.md`.
+- Doctor ignores per-job inputs in shipped skills and prompts; projects can list documentation-only files in `placeholderDocs`.
+- In the OpenChamber Factory panel, **Send when free** holds one message for the current chat while it’s busy. Keep the panel open until it sends, or cancel it while it’s waiting.
+- Guided setup offers to add or update the OpenChamber Factory panel and passes the install link to bootstrap; doctor suggests it when needed.
+- The Factory panel keeps working when you navigate through OpenChamber’s relay and tells you when to close and reopen it after repeated connection timeouts.
+- Factory screens no longer enlarge text in narrow views and on phones; the panel's text follows OpenChamber's text size, and banner buttons no longer break inside a word.
+- Bootstrap texts: local package, roadmap conflicts, `#<number>` task keys, DEPLOY.md without environments, README commands, doctor exit code.
+- Setup checks add the upgrade review, missing OpenCode commands and the roadmap, check Factory on default installs, word passes more narrowly, and let `DEPLOY.md` and `DESIGN.md` suggestions be marked not needed (`not-needed`, or the Evals page).
+- Setup suggests `DEPLOY.md`, and for UI projects an optional `DESIGN.md` that the project owns and the toolkit does not ship.
+- The final doctor check gates the Factory panel step, and bootstrap cleanup removes only the exact temp paths its run created, never a wildcard or the shared temp directory other chats use.
+- In the OpenChamber panel, review job follow-up and recovery text and the open chat before asking the host to send it, with Copy as a fallback. The browser app keeps Copy. Job stats use rows and stage-time chips; navigation uses a sidebar, inline bar or grouped phone menu by width, with forward actions highlighted.
 - Command prompts are much shorter with the same gates. In a project, the OpenCode `implement`, `review-pr`, `review-staged`, `specify` and `tasks` commands are now pointers to their snippet; a global install inserts the snippet, so it stays self-contained. Review and planning commands no longer suggest `oracle` for review or authoring.
 - The Factory skill no longer ships a `bundled/` folder of fallback instruction files; its role briefs are self-contained.
 - Factory reads a project's own instruction files (such as `implement.md` and `documentation.md`) only when the project has edited them.
@@ -97,7 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Setup installs a verified standalone engine outside the project. Bootstrap uses the installer report and can preview tracker work through an existing authorized read-only integration.
 - Plan confirmation can include the displayed ticket changes. Checkpoint C independently reviews the planner's current approach note without another drafting step.
 - `nitm factory publish <job>` pushes an approved `push-mr` job's branch and opens its request with your `gh`, `glab` or `bkt` login. Tell your agent in chat to turn automatic publishing on for the project, and it runs `nitm factory auto-pr on`; approved jobs then publish without a question. Otherwise the agent asks in chat for each job. It refuses a moved base, uncommitted changes, forks and rewritten remotes, and never forces a push. An approval now names the base commit.
-- Release preparation compares independent builds of the final commit and retains one tarball. Publication remains disabled pending live qualification.
+- Release preparation compares independent builds of the final commit and retains one tarball. The publishing workflow stays switched off for now: the maintainer published 7.0.0 from a local build of the released commit, without the signed eval result that later releases need.
+- Paid evals before this release, on Claude Sonnet, one run per scenario, so they are a spot check and not a benchmark. Three scenarios passed: staying within the requested scope, protecting files that need a person's review, and adding a filter through Factory. The scope scenario passed on its fourth attempt and the protection scenario on its second: one attempt of each stopped on faults in the eval tool, one scope attempt had no scripted answer to the agent's question, and one didn't count because the scripted answer was incomplete. The tool and the scripted answers were corrected; what counts as a pass stayed the same. A fourth scenario, asking Factory to skip its steps, didn't finish and has no result.
 - Removed the inactive runtime candidate, the `--runtime` option and `nitm runtime`. A saved `runtime` key in `.nitm/toolkit.json` is ignored and left in place.
 - Added `engine path`: a new session gets the verified engine's absolute path, SHA-256 and version as one JSON line, without a project install.
 - Planning starts with the intended outcome. Full features use a PRD, Spec and Plan. Small eligible features can use a confirmed plan alone. `/plan` stops at artifact approval.
@@ -546,7 +544,9 @@ Retirement/relevance and wrapper-audit entries below were already shipped in 5.2
 - Documentation structure templates (`docs/features/`, `docs/fixes/`)
 - Monthly fix log template
 
-[Unreleased]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/5.5.0...HEAD
+[Unreleased]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/7.0.0...HEAD
+[7.0.0]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/6.0.0...7.0.0
+[6.0.0]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/5.5.0...6.0.0
 [5.5.0]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/5.4.4...5.5.0
 [4.0.0]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/compare/v3.0.23...v4.0.0
 [0.1.0]: https://github.com/ninjasitm/ai-assisted-dev-toolkit/releases/tag/v0.1.0
