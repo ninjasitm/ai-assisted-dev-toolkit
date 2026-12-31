@@ -6,10 +6,10 @@ import { start } from '../../../internal/factoryui/web/app/app.js';
 import { setDiagramSource } from '../../../internal/factoryui/web/app/diagram.js';
 
 const HOST = {
-  NO_SERVICE: 'Allow the Factory service in Settings → Extensions, then retry.',
-  NOT_GRANTED: 'Allow the Factory service in Settings → Extensions, then retry.',
+  NO_SERVICE: 'The Factory service isn’t allowed yet (Settings → Extensions).',
+  NOT_GRANTED: 'The Factory service isn’t allowed yet (Settings → Extensions).',
   DISABLED: 'The Factory extension is paused in Settings.',
-  UNSUPPORTED: 'This OpenChamber is too old for Factory. Update it.',
+  UNSUPPORTED: 'This OpenChamber is too old for Factory.',
 };
 const HOST_CODES = new Set([
   'HOST_UNAVAILABLE', 'HOST_TIMEOUT', 'HOST_REJECTED', 'DISCONNECTED', 'DISABLED', 'BAD_PATH',
@@ -69,7 +69,7 @@ export function createPanelTransport(host) {
     const first = directory === undefined;
     directory = value;
     epoch += 1;
-    if (waiting) clearQueue(waiting.inFlight ? 'The open chat changed while sending. Check where the message went.' : 'The project changed, so the waiting message was cancelled.');
+    if (waiting) clearQueue(waiting.inFlight ? 'The open chat changed while sending, so the message may be in another chat.' : 'The project changed, so the waiting message was cancelled.');
     if (recentSend) uncertainDestination();
     missedChecks = 0;
     session = null; // the chat known so far was said of the folder before
@@ -166,7 +166,7 @@ export function createPanelTransport(host) {
     // Nothing has left yet. Only an answer may be a retry of one that did.
     const mayRepeat = path === '/api/answer' || path === '/api/evals/exercise';
     if (asked !== epoch) throw switched(mayRepeat);
-    if (!directory) throw fail('no_project', 'Open a project to see its jobs.');
+    if (!directory) throw fail('no_project', 'Jobs appear here when a project is open.');
     if (project !== undefined && project !== directory) throw switched(mayRepeat);
     // The host takes the path and its parameters apart. Only an exercise's news has one.
     const [route, after] = path.split('?after=');
@@ -232,7 +232,7 @@ export function createPanelTransport(host) {
   function uncertainDestination() {
     recentSend = null;
     clearTimeout(receiptTimer);
-    notice = 'The open chat changed while sending. Check where the message went.';
+    notice = 'The open chat changed while sending, so the message may be in another chat.';
     chatMoved();
   }
   const snapshot = (value) => JSON.stringify(value, (_key, item) => item && !Array.isArray(item) && typeof item === 'object'
@@ -272,14 +272,14 @@ export function createPanelTransport(host) {
         item.blocked = item.revision === revision;
         item.since = item.blocked || session?.id !== item.id || session.busy ? null : Date.now();
         chatMoved();
-      } else if (attempt.destinationChanged) clearQueue('The open chat changed while sending. Check where the message went.');
+      } else if (attempt.destinationChanged) clearQueue('The open chat changed while sending, so the message may be in another chat.');
       else if (result.sent) {
         recentSend = item;
         clearTimeout(receiptTimer);
         receiptTimer = setTimeout(() => { if (recentSend === item) recentSend = null; }, 3000);
         clearQueue('Sent to chat.');
       }
-      else if (result.why === 'unknown') clearQueue('OpenChamber did not answer, so it may have been sent. Check the chat before sending again.');
+      else if (result.why === 'unknown') clearQueue('OpenChamber did not answer, so it may have been sent.');
       else if (!['loading', 'unconfirmed', 'switched', 'none', 'sending'].includes(result.why)) clearQueue('The waiting message could not be sent.');
     } finally {
       item.checking = false;
@@ -368,7 +368,7 @@ export function createPanelTransport(host) {
         await Promise.allSettled(requests);
         if (!current() || round.replied || ++missedChecks < 3) throw error;
         throw {
-          ...fail(error.code, 'The host connection is not answering. Close and reopen the panel. (HOST_TIMEOUT)'),
+          ...fail(error.code, 'The host connection is not answering. Closing and reopening the panel restarts it. (HOST_TIMEOUT)'),
           reopen: true,
         };
       }
