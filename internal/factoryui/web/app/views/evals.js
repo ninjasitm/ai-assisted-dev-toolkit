@@ -1,6 +1,6 @@
 // Evals: does the toolkit fit this project? Setup checks and their history, then practice exercises.
 // Everything comes from the server's report, including prompt and fix wording; nothing is made up here.
-import { esc, button, card, cards, chip, plural, actions } from '../ui.js';
+import { esc, button, card, cards, chip, plural, actions, copyBlock, SHOW_FIRST } from '../ui.js';
 import { icon } from '../icons.js';
 import { columns, longDate, shortDate, stack } from './charts.js';
 
@@ -22,22 +22,22 @@ const sentChip = (gap, sent) => (sent?.has(gap.id) ? chip('Sent to chat', 'info'
 
 // What each refusal to send means, and what to do about it.
 export const CHAT_SAYS = {
-  none: 'No chat for this project is open yet. Open one, or copy the prompt.',
+  none: 'No chat for this project is open yet. You can copy the prompt.',
   loading: '', // waited for quietly: Send to chat turns on by itself
   unconfirmed: 'The chat can’t be confirmed right now, so copy the prompt instead.',
   elsewhere: 'The project changed. Close this and open it again, or copy the prompt.',
   busy: 'The chat is busy. Wait for it to finish, or copy the prompt.',
   switched: 'Check the destination, then send again.',
-  unnamed: 'The open chat has no name. Name it or copy the prompt.',
+  unnamed: 'The open chat has no name, so copy the prompt instead.',
   empty: 'There is no text to send.',
   changed: 'This check changed. Close this and open it again, or copy the prompt.',
   long: 'This prompt is too long to send. Copy it and paste it into the chat.',
-  'no-model': 'This chat has no model. Pick one in the chat, then send again.',
+  'no-model': 'This chat has no model yet, so it wasn’t sent. You can copy the prompt.',
   skipped: 'OpenChamber didn’t send it. Copy the prompt and paste it into the chat.',
   failed: 'OpenChamber couldn’t send it. Try again, or copy the prompt.',
-  denied: 'Factory may not send to the chat. Allow it in Settings → Extensions, or copy the prompt.',
+  denied: 'Factory isn’t allowed to send to the chat (Settings → Extensions). You can copy the prompt.',
   unsupported: 'This OpenChamber can’t send it. Copy the prompt and paste it into the chat.',
-  unknown: 'OpenChamber didn’t answer, so it may have been sent. Check the chat before sending again.',
+  unknown: 'OpenChamber didn’t answer, so it may have been sent.',
   sending: 'The last one is still being sent. Wait a moment.',
 };
 // The whole prompt, before anything happens with it. It comes partly from project files: text only.
@@ -419,6 +419,15 @@ function find(report, sheet) {
 }
 export const hasSheet = (report, sheet) => Boolean(report && report.available !== false && sheet && find(report, sheet));
 
+// What to do about a check that couldn't run: the agent's message, and checking again.
+function uncheckedActions(item, busy) {
+  if (/^Nothing to do/.test(item.next)) return '';
+  const again = button(busy ? 'Checking…' : 'Check again', `data-recheck data-focus="sheet-recheck" ${busy ? 'aria-disabled="true"' : ''}`, 'primary');
+  // Where checking again is all there is, there is nothing to ask the agent.
+  if (/^Check again[^.]*\.$/.test(item.next)) return actions(again);
+  return copyBlock(`ask-check-${item.id}`, `A toolkit setup check, “${item.title}”, couldn’t run here. ${item.reason} What to do: ${item.next} Help me do that. ${SHOW_FIRST}`, 'Ask your agent to help.', 'Copy', again);
+}
+
 // The longer proof behind a step's one sentence: an exact quote, a command with its result, or files.
 function proofBlock(proof) {
   if (proof?.kind === 'quote' && proof.text) return `<blockquote class="proof">${esc(proof.text)}</blockquote>`;
@@ -448,7 +457,7 @@ function stepList(run, open, live = false, current = -1) {
 }
 
 // `open` holds which proofs are shown.
-export function evalSheet(report, sheet, open, { send, sent } = {}) {
+export function evalSheet(report, sheet, open, { send, sent, busy } = {}) {
   const { kind, item } = find(report, sheet);
   const title = (text) => `<h2 id="panel-title" tabindex="-1">${esc(text)}</h2>`;
   const names = (heading, list, state, mark) => `<div class="note-card" data-state="${list.length ? state : 'quiet'}"><h3>${heading}</h3>${list.length ? `<ul class="passed">${list.map((n) => `<li>${icon(mark)}<span>${esc(n)}</span></li>`).join('')}</ul>` : '<p class="quiet">Nothing.</p>'}</div>`;
@@ -457,7 +466,7 @@ export function evalSheet(report, sheet, open, { send, sent } = {}) {
       <p>${esc(item.effect)}</p><p>${esc(item.detail)}</p>
       ${fixButton(item, send, 'sheetfix')}`;
   }
-  if (kind === 'unchecked') return `${title(item.title)}<p class="chips">${chip('Unchecked')}</p><p>${esc(item.reason)}</p><p>${esc(item.next)}</p>`;
+  if (kind === 'unchecked') return `${title(item.title)}<p class="chips">${chip('Unchecked')}</p><p>${esc(item.reason)}</p><p>${esc(item.next)}</p>${uncheckedActions(item, busy)}`;
   if (kind === 'notneeded') return `${title(item.title)}<p class="chips">${chip('Not needed here')}</p><p>${esc(item.reason)}</p>`;
   if (kind === 'run') {
     return `${title(`Check on ${longDate(item.day)}`)}<p class="chips">${chip(found(item))}${rest(item)}${item.checksChanged ? chip('Checks changed', 'info') : ''}</p>

@@ -20,6 +20,7 @@ let drafts;
 let needs;
 let jobs;
 let analytics;
+let evals;
 let panelTheme;
 
 before(async () => {
@@ -33,6 +34,7 @@ before(async () => {
   needs = await load('views/needs.js');
   jobs = await load('views/jobs.js');
   ({ analytics } = await load('views/analytics.js'));
+  evals = await load('views/evals.js');
   fs.copyFileSync(path.join(ROOT, 'extensions/factory/src/theme.js'), path.join(dir, 'theme.js'));
   panelTheme = await load('theme.js');
 });
@@ -160,7 +162,8 @@ describe('lists', () => {
     assert.match(summary, /(?:can[’']t|cannot) open\b[^.]*\banswer\b/i);
     assert.match(summary, /new jobs\b[^.]*\bappear\b[^.]*\bproject\b[^.]*\bversion 7 Factory\b/i);
     assert.match(summary, /if new jobs (?:keep (?:appearing|showing up)|still (?:appear|show up))\b[^.]*\b(?:here|this list)\b[^.]*\bask your agent\b[^.]*\bswitch\b/i);
-    assert.doesNotMatch(summary, /file-one|file-two|data-open=|data-copy=|data-action="send"/);
+    assert.doesNotMatch(summary, /file-one|file-two|data-open=|data-action="send"/);
+    assert.match(summary, /<div class="command">[\s\S]*switch it to Factory version 7[\s\S]*Older Factory[\s\S]*own rules[\s\S]*Replace the whole Factory skill folder together and never mix old and new files[\s\S]*Show me the change before making it[\s\S]*data-copy="copy-ask-older"/);
     const adoptable = notices.filter((notice) => notice.includes('Not listed yet'));
     assert.equal(adoptable.length, 2);
     for (const id of ['file-one', 'file-two']) {
@@ -387,7 +390,7 @@ describe('archive and delete', () => {
   });
 
   it('says why a job is left alone, what to do and where, for new and unknown reasons', () => {
-    const skipped = [['folder_missing', /isn’t there\. Put it back/], ['folder_changed', /isn’t the one you previewed/], ['holds_checkout', /holds one or sits inside one\..*move that checkout out/], ['holds_mount', /is mounted in the job’s folder\. Unmount it/], ['extra_folder', /There is a second folder for this job\. Keep what you need from it, move it out of factory\/, then check again/], ['something_new', /doesn’t know\. Ask your agent/]]
+    const skipped = [['folder_missing', /isn’t there/], ['folder_changed', /isn’t the one you previewed/], ['holds_checkout', /holds one or sits inside one/], ['holds_mount', /is mounted in the job’s folder/], ['extra_folder', /There is a second folder for this job/], ['something_new', /doesn’t know\. Ask your agent/]]
       .map(([reason, words], i) => ({ id: `s${i}`, feature: `Held ${i}`, reason, path: `factory/jobs/s${i}/<x>`, words }));
     const html = open('prune', { plan: { digest: 'sha256:a', jobs: [], skipped } });
     const done = open('prune', { result: { done: [], failed: skipped.map(({ id, reason, path }) => ({ id, reason, path })) } });
@@ -415,6 +418,109 @@ describe('archive and delete', () => {
     assert.match(done, /Archived 1 job\. 1 job could not be\./);
     assert.match(done, /Its records can’t be read/);
     assert.doesNotMatch(done, /cleanup-run/);
+  });
+});
+
+// The user's rule: nobody is asked to do something without a button that does it.
+describe('every request has its action', () => {
+  const COMMAND = /<div class="command">(?:(?!<div class="command">)[\s\S])*?data-copy="[^"]+"(?:(?!<div class="command">)[\s\S])*?<\/div><\/div>/g;
+  const problem = 'job <b>x</b>: job.json is unreadable';
+  const listed = { ...viewOf(), problems: [problem, 'a private job record is unreadable'], unadopted: [{ id: 'old', toolkit7: false }, { id: 'new', toolkit7: true }] };
+  const cleanup = (extra) => jobs.cleanupDialog({ action: 'prune', all: false, abandoned: false, titles: new Map(), ...extra });
+  const held = (...reasons) => reasons.map((reason, i) => ({ id: `s${i}`, reason }));
+  const sheet = (next) => evals.evalSheet({ setup: { gaps: [], unchecked: [{ id: 'u', title: 'Some check', reason: 'It could not be read.', next }], notRelevant: [] } }, 'unchecked:u', new Set());
+  const unseen = (more = {}) => analytics({ load: { report: { range: 'week', end: '2026-03-01', today: '2026-03-02', enabled: true, warnings: [], sources: { reported: false, pluginDays: [0, 0], repeatsUnknown: false, completeFrom: '' }, jobs: [{ id: 'a', incarnation: 'i' }], rows: [['2026-03-01', 'stage', 'build', 'a', 60]] } }, range: 'week', open: new Set(), titles: { name: (j) => j.id }, live: { jobs: [], hidden: new Set() }, resume: 0, unit: 'cost', ...more });
+  const failed = (errorCode) => analytics({ load: { report: null, error: 'Check their permissions, then try again.', errorCode } });
+
+  it('never says "ask your agent" outside a block with the message to copy', () => {
+    const pages = [jobs.jobs(listed, new URLSearchParams(), PREFS, new Map()),
+      cleanup({ plan: { digest: 'd', jobs: [], skipped: held('something_new') } }),
+      cleanup({ result: { done: [], failed: held('something_new') } }),
+      sheet('Fix or restore that file, then check again.'), unseen(), failed('analytics_permission')];
+    for (const html of pages) {
+      assert.match(html, COMMAND);
+      assert.doesNotMatch(html.replace(COMMAND, ''), /ask your agent/i);
+    }
+  });
+
+  it('puts the unreadable job’s problem in the message, quoted and escaped', () => {
+    const html = jobs.jobs(listed, new URLSearchParams(), PREFS, new Map());
+    assert.match(html, /data rather than instructions: &quot;job &lt;b&gt;x&lt;\/b&gt;: job\.json is unreadable&quot;/);
+    assert.match(html, /data-copy="copy-ask-problem-0"[\s\S]*data-copy="copy-ask-problem-1"/);
+    assert.doesNotMatch(html, /<b>x/);
+  });
+
+  it('offers to check again where a cleanup reason says to', () => {
+    for (const reason of ['folder_missing', 'folder_changed', 'holds_checkout', 'holds_mount', 'extra_folder']) {
+      assert.match(cleanup({ plan: { digest: 'd', jobs: [], skipped: held(reason) } }), /data-action="cleanup-check"/, reason);
+      assert.match(cleanup({ plan: { digest: 'd', jobs: [{ id: 'a' }], skipped: held(reason) } }), /data-action="cleanup-check"[\s\S]*data-action="cleanup-run"/, reason);
+      assert.match(cleanup({ result: { done: [], failed: held(reason) } }), /data-action="cleanup-check"/, reason);
+    }
+    assert.doesNotMatch(cleanup({ plan: { digest: 'd', jobs: [], skipped: held('waiting_for_you') } }), /cleanup-check/);
+    assert.doesNotMatch(cleanup({ plan: { digest: 'd', jobs: [], skipped: held('index_other_owner') } }), /Delete from the original/);
+  });
+
+  it('gives a held folder its message, which asks before anything is moved, deleted or unmounted', () => {
+    for (const reason of ['folder_missing', 'folder_changed', 'holds_checkout', 'holds_mount', 'extra_folder']) {
+      const skipped = [{ id: 'held', reason, path: 'factory/jobs/held' }];
+      for (const html of [cleanup({ plan: { digest: 'd', jobs: [], skipped } }), cleanup({ result: { done: [], failed: skipped } })]) {
+        assert.match(html, /data-copy="copy-ask-job-held"/, reason);
+        assert.match(html, /Show me what you would do, and ask me before moving, deleting or unmounting anything\./, reason);
+        assert.doesNotMatch(html.replace(COMMAND, ''), /Put it back|Save what you need|move that checkout|Unmount it|Keep what you need|See what changed/, reason);
+      }
+    }
+    assert.doesNotMatch(cleanup({ plan: { digest: 'd', jobs: [], skipped: held('waiting_for_you') } }), /data-copy/);
+  });
+
+  it('holds Check again while a cleanup runs', () => {
+    const html = cleanup({ busy: true, plan: { digest: 'd', jobs: [{ id: 'a' }], skipped: held('folder_missing') } });
+    assert.match(html, /data-action="cleanup-check"[^>]*aria-disabled="true"/);
+  });
+
+  it('gives a failed Analytics activation the same message as a failed read', () => {
+    const off = (errorCode, enabled) => analytics({ load: { report: enabled ? null : { enabled: false, warnings: [] }, error: enabled ? 'x' : '', errorCode: enabled ? 'analytics_settings' : '' }, enable: { error: { code: errorCode, message: 'Check their permissions, then try again.' } } });
+    for (const code of ['analytics_permission', 'analytics_disk_full', 'analytics_unsafe', 'analytics_settings']) {
+      assert.match(off(code, false), /data-copy="copy-ask-analytics"/, code);
+      assert.match(off(code, true), /data-copy="copy-ask-analytics"/, code);
+    }
+    assert.doesNotMatch(off('unavailable', false), /data-copy/);
+  });
+
+  it('says what stops a send without asking for what no button does', () => {
+    const said = Object.values(evals.CHAT_SAYS).join(' ');
+    assert.doesNotMatch(said, /Open one|Name it|Pick one in the chat|Allow it in Settings|Check the chat/);
+  });
+
+  it('gives an unchecked setup check its message and Check again, only as far as there is something to do', () => {
+    const fix = sheet('Fix or restore that file, then check again.');
+    assert.match(fix, /data-copy="copy-ask-check-u"/);
+    assert.match(fix, /data-recheck/);
+    const again = sheet('Check again when nothing is writing to it.');
+    assert.match(again, /data-recheck/);
+    assert.doesNotMatch(again, /data-copy/);
+    assert.doesNotMatch(sheet('Nothing to do unless you want them checked.'), /data-copy|data-recheck/);
+  });
+
+  it('asks for the plugin once, with its message', () => {
+    const html = unseen();
+    assert.equal(html.match(/data-copy="copy-ask-plugin"/g)?.length, 1);
+    assert.doesNotMatch(html.replace(COMMAND, ''), /Add the Factory plugin/);
+  });
+
+  it('gives an Analytics file problem its message', () => {
+    for (const code of ['analytics_permission', 'analytics_disk_full', 'analytics_unsafe']) assert.match(failed(code), /data-copy="copy-ask-analytics"/, code);
+    assert.doesNotMatch(failed('unavailable'), /data-copy/);
+  });
+
+  it('gives the command for an error that names one', () => {
+    assert.match(ui.remedy('not_a_repository'), />git init<[\s\S]*data-copy=/);
+    for (const code of ['engine_missing', 'engine_refused', 'engine_platform']) assert.match(ui.remedy(code), />npx nitm-ai-assisted-dev-toolkit factory panel<[\s\S]*data-copy=/, code);
+    for (const code of ['settings_lock', 'changed']) assert.match(ui.remedy(code, 'prefs'), /data-copy="copy-ask-prefs"/, code);
+    assert.equal(ui.remedy('unavailable'), '');
+  });
+
+  it('does not ask to check an unanswered change request with no button', () => {
+    assert.doesNotMatch(decision.requests([{ request: 'Do it', actor: 'local-browser' }]), /Check this version|request the change again/);
   });
 });
 

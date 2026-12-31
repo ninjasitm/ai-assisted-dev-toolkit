@@ -350,6 +350,8 @@ textarea { resize: vertical; min-height: 3.5rem; }
 .command { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; justify-items: start; width: 100%; min-width: 0; }
 .command .terminal { width: 100%; font-size: calc(.8125 * var(--type)); }
 main > .command { margin: .5rem 0 1rem; }
+/* The app’s own messages are long: they scroll, so the page under them stays in reach. */
+.command [id^="copy-ask-"] { max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; }
 blockquote { padding-left: .75rem; border-left: 1px solid var(--control); white-space: pre-wrap; }
 
 

@@ -507,7 +507,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await run('probe.fail = null');
     await until(async () => !(await banner()), 'recovered without pressing Retry');
     await run('probe.fail = "HOST_TIMEOUT"');
-    await until(async () => /Close and reopen the panel\./.test(await banner()), 'advice after three missed checks', 320);
+    await until(async () => /Closing and reopening the panel restarts it\./.test(await banner()), 'advice after three missed checks', 320);
     assert.match(await banner(), /\(HOST_TIMEOUT\)/);
     assert.equal(await guest('main [data-action="refresh"]'), false);
   });
@@ -691,9 +691,9 @@ describe('screens against a slow server', { skip: SKIP }, () => {
   // ---------- Archive and delete ----------
 
   it('shows the latest list and deletes exactly once', async () => {
-    world.plan = (options) => ({ ...options, digest: `sha256:${options.all}`, skipped: [],
+    world.plan = (options) => ({ ...options, digest: `sha256:${options.all}`, skipped: [{ id: 'kept', reason: 'folder_missing' }],
       jobs: [{ id: 'old', feature: options.all ? 'Latest list' : 'Earlier list', stage: 'merged', closedAt: AT }] });
-    await open();
+    await visit('/panel.html'); // the panel, where the message can also be sent
     assert.ok(!(await has('[data-focus="actions"]')), 'Actions is on the Jobs page only');
     await click('[data-nav="jobs"]');
     assert.ok(await run(`document.querySelectorAll('[data-focus="actions"]').length === 1 && Boolean(document.querySelector('#main .page-title [data-focus="actions"]'))`));
@@ -714,12 +714,51 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     await run(`for (let i = 0; i < 3; i += 1) document.querySelector('${run1}').click()`);
     await click(run1);
     await wait(150);
+    // Nothing else starts while it runs: no new look, and so no second delete.
+    const held = world.held.length;
+    await run(`document.querySelector('#cleanup [data-action="cleanup-check"]')?.click()`);
+    await wait(150);
+    assert.equal(world.held.length, held, 'no new preview while deleting');
+    assert.equal(await run(`document.querySelector('#cleanup [data-action="cleanup-check"]').getAttribute('aria-disabled')`), 'true');
+    // Nor is its message sent: that would take the dialog from under the deletion.
+    const sendIt = '#cleanup [data-send-text="copy-ask-job-kept"]';
+    assert.equal(await run(`document.querySelector('${sendIt}').getAttribute('aria-disabled')`), 'true');
+    await click(sendIt);
+    await wait(150);
+    assert.ok(!(await has('#cleanup [data-focus="run"][data-action="ask-confirm"]')), 'no message opens while deleting');
     assert.equal(world.posts.length, 1);
     assert.equal(world.posts[0].digest, 'sha256:true');
     releaseAll('cleanup');
     await see('#cleanup', /Deleted 1 job/);
     assert.equal(world.posts.length, 1);
   });
+
+  for (const how of ['cancel', 'send']) {
+    it(`returns to the cleanup dialog after a message opened from it: ${how}`, async () => {
+      world.plan = (options) => ({ ...options, digest: 'sha256:h', jobs: [], skipped: [{ id: 'held', feature: 'Held', reason: 'folder_missing', path: 'factory/jobs/a-rather-long-folder-name-for-a-held-job' }] });
+      await device(390, 844, true, async () => {
+      await visit('/panel.html');
+      await go('jobs');
+      await click('[data-focus="actions"]');
+      await click('[data-cleanup="prune"]');
+      const action = '#cleanup [data-send-text="copy-ask-job-held"]';
+      await until(() => has(action), 'Send to chat in the cleanup dialog');
+      assert.ok(await run('innerWidth === 390 && document.documentElement.scrollWidth <= 390'), `no sideways scroll: ${await run('[innerWidth, document.documentElement.scrollWidth]')}`);
+      await click(action);
+      await until(async () => (await run(`document.querySelector('#cleanup [data-focus="run"]')?.getAttribute('aria-disabled')`)) === null, 'ready');
+      await click(how === 'cancel' ? '#cleanup [data-focus="cancel"]' : '#cleanup [data-focus="run"]');
+      await until(() => has(action), 'the cleanup dialog again');
+      assert.ok(await has('#cleanup[open]'));
+      assert.ok(await run(`document.activeElement === document.querySelector('${action}')`), 'focus back on its button');
+      await click('#cleanup [data-action="cleanup-close"]');
+      await until(async () => !(await has('#cleanup[open]')), 'closed');
+      // The keyboard works again: the Actions menu opens with an arrow.
+      await run(`document.querySelector('[data-focus="actions"]').focus()`);
+      await press1('ArrowDown', 40);
+      await until(() => has('[role="menu"]'), 'the menu by keyboard');
+      });
+    });
+  }
 
   // ---------- Analytics ----------
 
@@ -1948,7 +1987,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
       // Said by the host after the click. The dialog stays, with Copy.
       let count = 0;
       for (const [set, pattern] of [['result = "no-model"', /no model/], ['result = "skipped"', /didn’t send it/], ['result = "failed"', /couldn’t send it/],
-        ['error = "SESSION_BUSY"', /busy/], ['error = "NOT_GRANTED"', /Settings → Extensions/], ['error = "UNSUPPORTED"', /This OpenChamber can’t send it/], ['error = "HOST_TIMEOUT"', /may have been sent/]]) {
+        ['error = "SESSION_BUSY"', /busy/], ['error = "NOT_GRANTED"', /isn’t allowed to send to the chat \(Settings → Extensions\)/], ['error = "UNSUPPORTED"', /This OpenChamber can’t send it/], ['error = "HOST_TIMEOUT"', /may have been sent/]]) {
         await run(`Object.assign(window.chat, { result: 'sent', error: null }); window.chat.${set}`);
         await press();
         count += 1;
@@ -3306,7 +3345,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
     });
   });
 
-  for (const kind of ['unpublished', 'blocked', 'saved', 'followup', 'file']) {
+  for (const kind of ['unpublished', 'blocked', 'saved', 'followup', 'file', 'older']) {
     it(`confirms the ${kind} text before sending it from the panel`, async () => {
       Object.assign(world.job, { pending: [], history: [], blocked: [] });
       let id;
@@ -3326,13 +3365,16 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         world.job.stage = 'merged';
         world.job.history = [{ ...answered('d1', ['changes']), kind: 'acceptance', feedback: 'Fix the edge case.', delivery: 'saved' }];
         id = 'copy-followup';
+      } else if (kind === 'older') {
+        world.unadopted = [{ id: 'old-job', toolkit7: false }];
+        id = 'copy-ask-older';
       } else {
         world.unadopted = [{ id: 'file-job', toolkit7: true }];
         id = 'copy-adopt-file-job';
       }
       await device(390, 844, true, async () => {
         await visit('/panel.html');
-        if (kind === 'file') await go('jobs');
+        if (kind === 'file' || kind === 'older') await go('jobs');
         else {
           await go('jobs');
           if (kind === 'followup') await click('[data-focus="toggle-closed"]');
@@ -3344,6 +3386,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         const expected = await run(`document.querySelector(${JSON.stringify(source)}).textContent`);
         const action = `[data-send-text="${id}"]`;
         await until(() => has(action), 'Send to chat');
+        assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'), 'no sideways scroll on a phone');
         assert.ok(await run(`document.querySelector(${JSON.stringify(action)}).classList.contains('primary')`));
         assert.equal(await has(`[data-copy="${id}"]`), false);
         await run(`document.querySelector(${JSON.stringify(action)}).focus()`);
@@ -3369,7 +3412,7 @@ describe('screens against a slow server', { skip: SKIP }, () => {
         await visit('/#abcdefghijklmnopqrstuvwxyz');
         await go('jobs');
         if (kind === 'followup') await click('[data-focus="toggle-closed"]');
-        if (kind !== 'file') {
+        if (kind !== 'file' && kind !== 'older') {
           await click('main button.card');
           await until(() => has('#panel:not([hidden])'), 'browser job details');
         }

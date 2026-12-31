@@ -214,7 +214,7 @@ describe('panel adapter', () => {
         await client.refresh();
         assert.equal(client.getState().error.reopen === true, i === 2);
       }
-      assert.match(client.getState().error.message, /close and reopen/i);
+      assert.match(client.getState().error.message, /closing and reopening the panel/i);
       await client.refresh();
       assert.equal(client.getState().error, null);
       for (const code of ['HOST_TIMEOUT', 'HOST_TIMEOUT', 'HOST_REJECTED', 'HOST_TIMEOUT']) {
@@ -362,6 +362,7 @@ describe('panel adapter', () => {
       assert.equal(client.getState().view, null);
       assert.equal(client.getState().stale, false);
       assert.equal(client.getState().error.code, 'no_project');
+      assert.doesNotMatch(client.getState().error.message, /^Open /);
     } finally { client.dispose(); }
   });
 });
@@ -783,7 +784,7 @@ describe('sending a fix to the chat', () => {
       assert.deepEqual(double.destinations, [A.id]);
     });
 
-    it('tells the user to check where it went if the host reports another chat before acknowledging', async (t) => {
+    it('says the message may be in another chat if the host reports one before acknowledging', async (t) => {
       const { double, transport, advance } = await queue(t);
       const prompt = gate();
       double.wait = prompt.promise;
@@ -796,7 +797,7 @@ describe('sending a fix to the chat', () => {
       prompt.open();
       await settle();
       assert.equal(transport.chatQueue().waiting, null);
-      assert.match(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+      assert.match(transport.chatQueue().notice, /may be in another chat/i);
       assert.doesNotMatch(transport.chatQueue().notice, /sent (?:it )?to [“"‘']?Tidy up/i);
       await advance(2000);
       assert.equal(double.sends.length, 1, 'an uncertain destination does not authorize another send');
@@ -812,7 +813,7 @@ describe('sending a fix to the chat', () => {
       await advance(500);
       double.talk(other);
       await settle();
-      assert.match(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+      assert.match(transport.chatQueue().notice, /may be in another chat/i);
       assert.equal(transport.chatQueue().waiting, null);
       double.talk(A);
       await advance(2000);
@@ -870,7 +871,7 @@ describe('sending a fix to the chat', () => {
       assert.deepEqual(double.destinations, [A.id, A.id]);
       assert.equal(transport.chatQueue().waiting, null);
       assert.match(transport.chatQueue().notice, /\bsent to chat\b/i);
-      assert.doesNotMatch(transport.chatQueue().notice, /check[^.!?\n]*(?:where|which chat)/i);
+      assert.doesNotMatch(transport.chatQueue().notice, /may be in another chat/i);
     });
 
     for (const [label, invalidate] of [

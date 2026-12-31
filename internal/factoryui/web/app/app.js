@@ -1,6 +1,6 @@
 // Shell, routing and events. Knows nothing about where data comes from: it is given a client.
 import { analyticsActivation, analyticsReportWhenReady } from './client.js';
-import { esc, button, clock, counted, pendingDecisions, needsCount, titleOf, kindOf, toResume, WAITING, STAGES, actions, repairSends, repairKey } from './ui.js';
+import { esc, button, clock, counted, pendingDecisions, needsCount, titleOf, kindOf, toResume, WAITING, STAGES, actions, repairSends, repairKey, remedy } from './ui.js';
 import { icon, logo } from './icons.js';
 import * as drafts from './drafts.js';
 import { sync, isOptional, useStore, noteMerge } from './decision.js';
@@ -112,6 +112,7 @@ export function start(client, { inPanel = false } = {}) {
   let checks = freshChecks();
   let note = null;
   let prefsError = '';
+  let prefsCode = '';
   let prefsGeneration = 0;
   let prefsScreenGeneration = 0;
   let prefsTrigger = '';
@@ -156,6 +157,7 @@ export function start(client, { inPanel = false } = {}) {
     }, (error) => {
       if (generation !== prefsGeneration || screen !== prefsScreenGeneration) return;
       prefsTrigger = trigger;
+      prefsCode = error?.code ?? '';
       prefsError = `Your setting wasn’t saved.${error?.message ? ` ${error.message}` : ''}`;
       saidEl.textContent = prefsError;
       render();
@@ -199,7 +201,7 @@ export function start(client, { inPanel = false } = {}) {
     slots.forEach((node, i) => container.querySelector(`[data-slot="${i}"]`)?.replaceWith(node()));
     if (canSendText) for (const el of container.querySelectorAll('[data-copy]')) {
       const id = el.dataset.copy;
-      if (!/^copy-(tell-|resume$|followup$|adopt-)/.test(id)) continue;
+      if (!/^copy-(tell-|resume$|followup$|adopt-|ask-)/.test(id)) continue;
       el.dataset.sendText = id;
       delete el.dataset.copy;
       el.querySelector('span').textContent = 'Send to chat';
@@ -678,6 +680,12 @@ export function start(client, { inPanel = false } = {}) {
     const { from } = ask;
     ask.admission?.abort();
     ask = null;
+    // Opened from the cleanup dialog: back to it, on the button it was opened with.
+    if (cleanup && dialogEl.open) {
+      paintCleanup();
+      dialogEl.querySelector(`[data-focus="${from}"]`)?.focus();
+      return;
+    }
     if (dialogEl.open) dialogEl.close();
     dialogEl.replaceChildren();
     (appEl.querySelector(`[data-focus="${from}"]`) ?? panelEl.querySelector(`[data-focus="${from}"]`) ?? appEl.querySelector('.ex-bar [data-focus]') ?? document.getElementById('view-title'))?.focus();
@@ -889,11 +897,11 @@ export function start(client, { inPanel = false } = {}) {
     const news = note ? button(note.text, `data-open="${esc(note.item)}" data-focus="note"`, 'news') : '';
     const checked = state.checkedAt ? ` Last checked ${clock(state.checkedAt)}.` : '';
     const retry = state.error?.reopen ? '' : actions(button('Retry', 'data-action="refresh" data-focus="refresh"', 'primary'));
-    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${retry}</div>` : '';
+    const stale = showStale && view ? `<div class="banner" role="status">${icon('info')}<span>Not updating. ${esc(state.error?.message ?? '')}${esc(checked)} Answering is off until it reconnects; drafts are kept.</span>${retry}</div>${remedy(state.error?.code)}` : '';
     const unsaved = view && !state.writable ? '<p class="saving">Settings can’t be saved, so changes last until you close this.</p>' : '';
     let body;
     if (view) body = tab === 'analytics' ? statsPage() : tab === 'evals' ? checksPage() : tab === 'jobs' ? jobs(view, route.query, shown(), hidden, Boolean(menu) && menu !== 'theme', narrow) : needs(view, hidden, client, shown(), narrow);
-    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${retry}`;
+    else if (state.error) body = `<header class="view-head"><h1 tabindex="-1" id="view-title">${state.error.code === 'no_project' ? 'No project open' : 'Couldn’t load your jobs'}</h1><p class="lead">${esc(state.error.message)}</p></header>${remedy(state.error.code)}${retry}`;
     else body = '<header class="view-head"><h1 tabindex="-1" id="view-title">Factory jobs</h1><p class="lead" role="status">Loading your jobs…</p></header>';
     // Behind the navbar the views are a full screen of their own; beside the page they are the sidebar's.
     const views = `<nav aria-label="Views"><ul>${nav}</ul></nav>`;
@@ -907,7 +915,7 @@ export function start(client, { inPanel = false } = {}) {
         ${folded ? '' : views}
         <div class="foot">${bar ? '' : news}${bar ? '' : unsaved}</div>
       </div></header>
-      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error><span>${esc(prefsError)}</span>${button('Dismiss', 'data-action="prefs-dismiss" data-focus="prefs-dismiss"', 'link')}</div>` : ''}</main></div>`;
+      <main id="main">${stale}${bar ? news : ''}${body}${bar ? unsaved : ''}${prefsError ? `<div class="banner prefs-error" data-pref-error><span>${esc(prefsError)}</span>${button('Dismiss', 'data-action="prefs-dismiss" data-focus="prefs-dismiss"', 'link')}</div>${remedy(prefsCode, 'prefs')}` : ''}</main></div>`;
   }
 
   function syncQueue() {
@@ -1209,7 +1217,7 @@ export function start(client, { inPanel = false } = {}) {
     lastSheet = id;
     framePanel(true);
     const back = current() === 'analytics' && id.startsWith('job:') && route.query.get('s');
-    const body = current() === 'evals' ? evalSheet(checks.load.report, id, checks.open, { send: Boolean(client.sendFix), sent: sentNow() })
+    const body = current() === 'evals' ? evalSheet(checks.load.report, id, checks.open, { send: Boolean(client.sendFix), sent: sentNow(), busy: checks.busy })
       : id.startsWith('job:') ? archivedSheet(statsContext(), id.slice(4), jobTitles()) : listSheet(statsContext(), jobTitles());
     const html = frame(head(null, { ...ui, canBack: Boolean(back) }), body);
     if (html !== paintedPanel) { paintedPanel = html; paint(panelEl, html); }
@@ -1283,7 +1291,10 @@ export function start(client, { inPanel = false } = {}) {
   dialogEl.addEventListener('scroll', cue, true);
 
   function paintCleanup() {
+    if (ask) return; // a message opened from it has the dialog; closing that brings it back
     paint(dialogEl, cleanupDialog(cleanup));
+    // Sending takes over the dialog, so it waits for the cleanup to end. Copy stays.
+    if (cleanup.busy) for (const el of dialogEl.querySelectorAll('[data-send-text]')) el.setAttribute('aria-disabled', 'true');
     cue();
     // Focus starts on Cancel, and never drops out of the dialog.
     if (document.activeElement === dialogEl || !dialogEl.contains(document.activeElement)) dialogEl.querySelector('[data-focus="cancel"]')?.focus();
@@ -1311,7 +1322,7 @@ export function start(client, { inPanel = false } = {}) {
   async function previewCleanup(note, error = '') {
     const current = cleanup;
     const seq = (current.seq += 1);
-    Object.assign(current, { plan: null, note, error: '', busy: false });
+    Object.assign(current, { plan: null, result: null, note, error: '', busy: false });
     paintCleanup();
     const { action, all, abandoned } = current;
     let plan = null;
@@ -1344,7 +1355,7 @@ export function start(client, { inPanel = false } = {}) {
     if (cleanup !== current) return;
     Object.assign(current, { busy: false, result });
     paintCleanup();
-    dialogEl.querySelector('[data-focus="cancel"]')?.focus();
+    if (!ask) dialogEl.querySelector('[data-focus="cancel"]')?.focus();
   }
 
   dialogEl.addEventListener('cancel', (event) => {
@@ -1482,7 +1493,7 @@ export function start(client, { inPanel = false } = {}) {
     else if (data.action === 'fix-copy') copyFix();
     else if (data.action === 'cleanup-close') { if (!cleanup.busy) closeCleanup(); }
     else if (data.action === 'cleanup-run') runCleanup();
-    else if (data.action === 'cleanup-check') previewCleanup('');
+    else if (data.action === 'cleanup-check') { if (!cleanup.busy) previewCleanup(''); }
     else if (data.themeChoice) { closeMenu(true); savePrefs({ theme: data.themeChoice }); }
     else if (data.retry) docs.retry(data.retry);
     else if (data.layout) savePrefs({ [narrow ? PHONE[data.pref] : data.pref]: data.layout });
@@ -1513,7 +1524,7 @@ export function start(client, { inPanel = false } = {}) {
       ui.zoom = data.zoom === 'fit' ? 1 : Math.min(3, Math.max(0.5, ui.zoom + (data.zoom === 'in' ? 0.5 : -0.5)));
       const image = panelEl.querySelector('.image-stage img');
       if (image) image.dataset.scale = ui.zoom * 100;
-    } else if (data.sendText) openText(el, data.focus);
+    } else if (data.sendText) { if (!cleanup?.busy) openText(el, data.focus); }
     else if (data.copy) copyText(el, data.copy);
     else if (data.repair) sendRepair(el.dataset);
     else if (data.action === 'send') sendAnswer(el.closest('form'));
