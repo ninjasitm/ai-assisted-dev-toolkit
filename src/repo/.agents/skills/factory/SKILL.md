@@ -39,7 +39,7 @@ Read [engine](references/engine.md) first. Then open each file only when you rea
 
 [intake](references/intake.md) → [spec-plan](references/spec-plan.md) → [build](references/build.md) → [review](references/review.md) → [merge](references/merge.md)
 
-Only when it applies: [plan-only](references/plan-only.md) route, [in-place](references/in-place.md) build, [parallel builders or parked tasks](references/lanes.md), [tracked tickets](references/tracking.md), [PREVIEW_MERGE active](references/preview-merge.md), [push-mr](references/push-mr.md), [retro or learn](references/closeout.md), [no subagents or an unusual harness](references/harnesses.md), [roadmap, tracker sync, CI](references/engine-extra.md).
+Only when it applies: [plan-only](references/plan-only.md) route, [in-place](references/in-place.md) build, [parallel builders or parked tasks](references/lanes.md), [tracked jobs or jobs with an existing ticket](references/tracking.md), [PREVIEW_MERGE active](references/preview-merge.md), [push-mr](references/push-mr.md), [retro or learn](references/closeout.md), [no subagents or an unusual harness](references/harnesses.md), [roadmap, tracker sync, CI](references/engine-extra.md).
 
 ## Dispatching agents
 

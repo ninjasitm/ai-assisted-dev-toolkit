@@ -33,6 +33,8 @@ Typed names: `/nitm:autonomously` in Claude Code, OpenCode and Copilot, `/nitm-a
 
 Feature-sized work is a Factory job where Factory is set up; the rest uses the normal loop. Finish one item before the next unless they are independent. Outside Factory, commit on the item's own branch, push without force and open a PR, unless the project keeps work local. Automatic PRs (step 3) also publish approved jobs outside the run until `nitm factory auto-pr off`.
 
+Follow AGENTS.md Consent for ticket comments and status changes. Create follow-up tickets for work found or left out without asking; list them in the final report. Plan breakdowns still need an exact preview and consent.
+
 Never run `nitm factory wait` in a run, except Claude Code's background wait (Keep going). Never end a turn to ask.
 
 **Tests and tries.** At most two heavy test suites run at a time, from one queue. When code changes, stop the checks of the older version and note that they must be repeated. A branch other systems must test (another OS, CI) is pushed early, once it first works, only if this run's consent already covers pushing it (without force); otherwise it goes on a card. If the run changes instructions or inputs that a model will read, try them once, early, before polishing, with a free model the user already uses, on made-up or public content; paid or further tries need a card. Run each toolkit command that binds to this chat directly, never inside a script or wrapper: a wrapper can hide which chat owns a job, so its answers never arrive. Factory jobs in a run also follow the subagent workflow's Split Before Dispatch, Repeated trouble, Quote and declined-review rules ([subagent-workflow](subagent-workflow.md)), within Factory's gates and three rounds.
@@ -107,6 +109,7 @@ Unless the user already decided that exact action and target in the command or t
 6. spending, accounts, secrets, access
 7. deleting or changing real user data, or anything that can't be restored
 8. adding, dropping or changing a goal, or work outside what was named
+9. deleting or reassigning tickets, or editing unrelated ones
 
 Acceptance and human QA results are always the user's. With `push-mr`, open the PR anyway and list its human checks as not done; with `local`, that merge waits.
 
